@@ -1,0 +1,21 @@
+schema_version = "1.0.0"
+
+id = "sidequest_connect"
+version = "1.0.0"
+name = "SIDEQUEST CONNECT"
+tagline = "Connect Blender 4.2+ to SIDEQUEST 3D Studio with PKCE auth, static QA checks, and versioned uploads"
+maintainer = "SIDEQUEST NETWORK"
+type = "add-on"
+
+website = "https://networkofgta.ai.studio"
+tags = ["Import-Export", "Pipeline", "3D View"]
+
+blender_version_min = "4.2.0"
+
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+[permissions]
+network = "Authenticate with SIDEQUEST via PKCE browser OAuth and upload/download 3D assets"
+files = "Read local .blend / exported asset files for inspection and upload, and save downloaded assets"

@@ -1,0 +1,389 @@
+SIDEQUEST NETWORK — STAGING INFRASTRUCTURE COMPLETION & REAL DEPLOYMENT EXECUTION
+
+MISSION
+
+The previous verification report confirms that most application code and API tests pass locally.
+
+However:
+
+- Staging is NOT deployed.
+- Production still runs an older build.
+- Stable production secrets are not configured.
+- Blender uploads currently use ephemeral /tmp storage.
+- Rate limiting currently uses process memory.
+- Real browser E2E testing has not been completed.
+- FiveM, OBS, Blender and OAuth integrations are not fully verified.
+
+Your mission is to resolve these blockers and deploy a genuinely working STAGING version.
+
+Continue using the current SIDEQUEST NETWORK codebase. Do not create a replacement project.
+
+IMPORTANT: Do not deploy to the production domain during this task. Complete Staging first.
+
+PHASE 1 — RECOVER THE WORKSPACE AND ESTABLISH A FINAL BASELINE
+
+Start in a fresh responsive workspace session.
+
+Do not assume that the previous frozen container still has reliable filesystem state.
+
+Inspect the current Git revision and working tree. Preserve all previous successful code changes.
+
+Run these commands sequentially, not concurrently:
+
+1. "npx tsc --noEmit"
+2. ESLint using the existing project command.
+3. Production build using the existing project configuration.
+4. Each existing Node.js test suite individually.
+5. OBS Bridge tests.
+6. Blender Python syntax checks.
+7. HTTP route verification against the locally running server.
+
+Do not launch Chromium alongside Next.js and all test suites inside the previous 4 GB memory-limited container.
+
+Record exact command results, exit codes, timestamps and tested Git revision.
+
+If any test fails, repair the underlying cause and rerun it.
+
+Do not claim that tests run before the final code changes prove the final revision.
+
+PHASE 2 — REMOVE EPHEMERAL PRODUCTION SECRET FALLBACKS
+
+Inspect:
+
+- src/lib/oauth.ts
+- src/lib/crypto-vault.ts
+- Authentication and session code.
+- Every code path using SESSION_SECRET.
+- Every code path using INTEGRATION_ENCRYPTION_KEY.
+
+The previous report detected "getProcessEphemeralSecret()" fallbacks.
+
+Determine exactly when these fallbacks are used.
+
+Requirements:
+
+1. Development may have a clearly documented local-only convenience mechanism.
+2. Staging and Production must require stable, persistent secrets.
+3. Missing required secrets must cause a safe startup/configuration failure or disable the affected integration securely.
+4. Never silently generate a new encryption key in Production.
+5. Never log secrets.
+6. Ensure the same stable secret is available to all application instances.
+7. Validate key format and strength against the actual existing encryption implementation.
+8. Document the safe generation and configuration procedures.
+9. Check whether encrypted credentials already exist before changing any key.
+10. Do not rotate an existing encryption key without a tested migration/decryption strategy.
+
+Configure secrets through Google Cloud Secret Manager where authorized.
+
+At minimum, verify:
+
+- SESSION_SECRET
+- INTEGRATION_ENCRYPTION_KEY
+
+Audit all other required environment variables from actual code paths, not assumptions.
+
+Do not assume GEMINI_API_KEY is required for the entire application. Determine which features genuinely depend on it and distinguish optional AI functionality from core application startup.
+
+Verify the application's actual database variable names. The code currently documents SQL_DB_NAME, not SQL_DATABASE.
+
+Do not ask the user to paste secrets into chat.
+
+PHASE 3 — IMPLEMENT PERMANENT FILE STORAGE FOR BLENDER ASSETS
+
+Inspect:
+
+"app/api/integrations/blender/upload/route.ts"
+
+The current upload path uses:
+
+"/tmp/sidequest-assets"
+
+This must not be used as permanent production asset storage.
+
+Implement secure Google Cloud Storage integration.
+
+Requirements:
+
+- Use a dedicated storage bucket.
+- Use server-side credentials or an attached service identity.
+- Do not embed service account private keys in client-side code.
+- Validate file type and actual file contents.
+- Enforce file-size limits.
+- Enforce per-user and per-project upload authorization.
+- Use safe object naming.
+- Prevent path traversal and filename collisions.
+- Keep private assets private by default.
+- Use short-lived signed URLs only when needed.
+- Do not expose bucket credentials or public object URLs for private files.
+- Preserve audit records and ownership metadata.
+- Handle upload failures without falsely reporting success.
+- Support reliable retrieval after application restarts and new deployments.
+
+Add integration tests using an isolated staging bucket or an appropriate cloud test environment.
+
+If real GCS credentials are unavailable, finish the implementation and tests possible locally, then report exactly what remains blocked. Do not claim a real GCS upload was verified.
+
+PHASE 4 — REPLACE PROCESS-LOCAL RATE LIMITING
+
+Inspect:
+
+"src/lib/rate-limit.ts"
+
+Determine which API routes use it.
+
+Implement shared rate limiting through a production-appropriate distributed backend, preferably Redis/Memorystore if supported by the existing hosting configuration.
+
+Requirements:
+
+- Shared counters across application instances.
+- Correct expiration and window calculations.
+- Atomic updates where necessary.
+- Per-user and per-IP controls where appropriate.
+- Safe behavior when the backend is unavailable.
+- Appropriate 429 responses and Retry-After behavior.
+- Tests for concurrent requests and multiple application instances.
+- No silent bypass of critical security rate limits.
+
+Do not claim distributed rate limiting works when only an in-memory test has passed.
+
+For local development, a separate local adapter may be retained.
+
+If Staging must temporarily run without Redis, clearly constrain its deployment to an explicitly documented single-instance test configuration. Do not classify this as production-ready.
+
+PHASE 5 — VERIFY DATABASE READINESS AND MIGRATIONS
+
+The previous report observed an empty Cloud SQL development database.
+
+Verify:
+
+- The actual database instance and database name.
+- The intended staging database is isolated from production.
+- The complete expected schema exists.
+- Required migrations have been applied.
+- Indexes and foreign-key constraints exist.
+- Application database permissions are correct.
+- Read and write operations work.
+- Transaction rollback works.
+- Application startup does not accidentally modify production data.
+
+Review:
+
+"migrations/0001_qa_remediation.sql"
+
+And every other pending database migration.
+
+Do not execute a migration merely because it has a filename suggesting remediation.
+
+Compare the migration against the current schema and data.
+
+Determine whether the migration is already applied, safe, idempotent or destructive.
+
+Run migrations first on the isolated staging database.
+
+Do not clean or truncate any production tables.
+
+Improve "/api/health" if necessary so its database health check:
+
+- Reuses the application's shared database connection pool.
+- Does not create an unclosed pool on each request.
+- Reports database connectivity accurately.
+- Does not expose SQL credentials or internal details.
+
+A successful "SELECT 1" alone must not be described as proof that the entire application schema is healthy.
+
+PHASE 6 — CREATE AND DEPLOY A REAL STAGING ENVIRONMENT
+
+Inspect the actual Google Cloud Run and AI Studio deployment configuration.
+
+Identify the correct project, service, region and authorized deployment mechanism from existing project settings.
+
+Do not invent project identifiers or deployment commands.
+
+Prepare a separate Staging service with:
+
+- Its own staging APP_URL.
+- Its own stable session secret.
+- Its own encryption key.
+- A dedicated staging database.
+- A dedicated GCS staging bucket.
+- A shared rate-limit backend.
+- Staging OAuth callback URLs.
+- Correct HTTPS configuration.
+- Appropriate logs and health checks.
+
+Verify that application startup uses the intended configuration.
+
+If cloud permissions or billing authorization are missing, provide the exact requirement and stop before performing an unauthorized cloud operation.
+
+Do not point Staging at the production database.
+
+Deploy Staging only after the local baseline and required staging configuration are ready.
+
+Record the actual staging URL and deployed revision.
+
+PHASE 7 — REAL BROWSER E2E IN A SEPARATE ENVIRONMENT
+
+The previous 4 GB container froze when Chromium ran alongside Next.js.
+
+Do not repeat the same execution strategy.
+
+Use an external CI runner, a separate browser-testing environment or another environment with sufficient resources.
+
+Install or use a compatible Playwright/Chromium setup there.
+
+Run actual browser tests against the deployed Staging URL.
+
+Test:
+
+- Registration and login.
+- Logout and session expiration.
+- All 17 actual platform roles.
+- Sidebar navigation.
+- Direct navigation to all 14 routes.
+- Browser Back and Forward.
+- Forms and validation.
+- All visible buttons.
+- Dropdowns.
+- Modals and Escape behavior.
+- Notifications.
+- Messages.
+- Search and filters.
+- FIXLOOP submission and triage.
+- Community joining and moderation.
+- Server creation and team membership.
+- Developer resource creation and release.
+- Creator workflows.
+- Asset Studio workflows.
+- Permission-denied states.
+- Mobile responsive behavior.
+- Arabic RTL.
+- English LTR.
+- Keyboard navigation and focus rings.
+
+Test the most important full user journeys, not just route loading.
+
+Capture failure evidence and screenshots for visual failures.
+
+If the external browser runner cannot be accessed, explicitly report BLOCKED. Do not substitute jsdom SSR checks for actual browser rendering.
+
+PHASE 8 — VERIFY ALL SEVENTEEN ROLES
+
+Use separate staging accounts for all actual ALL_PLATFORM_ROLES entries.
+
+Verify each role's real user journey through the browser, backend and database.
+
+Do not mark a role fully browser-verified based only on API-level tests.
+
+For each role, report:
+
+- Successful login.
+- Correct workspace.
+- Correct page visibility.
+- Successful permitted actions.
+- Rejected unauthorized actions.
+- Correct data persistence.
+- Correct cross-organization isolation.
+- Correct logout.
+- Any role-specific missing feature.
+
+Fix all confirmed defects and rerun the affected browser tests.
+
+PHASE 9 — VERIFY EXTERNAL INTEGRATIONS WHERE REAL DEPENDENCIES EXIST
+
+Keep truthful status for all integrations.
+
+FiveM:
+Test against a real FXServer staging instance if available.
+
+OBS:
+Test OBS Bridge against a running OBS Studio WebSocket v5 instance on the supported operating system.
+
+Blender:
+Install and test inside Blender 4.2+.
+
+YouTube:
+Use genuine Google OAuth credentials and the exact staging callback URI.
+
+Discord, GitHub and Twitch:
+Use actual developer application credentials and test real OAuth and external API operations.
+
+Do not mark any integration Connected without a genuine successful connection.
+
+Do not use mock responses to establish runtime success.
+
+If a physical application or credential is unavailable, mark the runtime test BLOCKED and list exactly what is needed.
+
+PHASE 10 — STAGING ACCEPTANCE GATE
+
+Do not declare Staging ready until:
+
+- Final TypeScript check passes.
+- ESLint passes.
+- Production build passes.
+- All relevant automated tests pass.
+- Database migrations are verified.
+- Stable secrets are configured.
+- Persistent storage works.
+- Distributed rate limiting works, or a documented single-instance staging restriction is in place.
+- Core browser workflows pass.
+- Role-based access boundaries pass.
+- All core routes work.
+- Critical user-facing buttons and forms work.
+- No critical security issue remains.
+
+Create a complete role × feature matrix.
+
+Classify every feature as:
+
+WORKING
+PARTIAL
+BROKEN
+BLOCKED
+NOT IMPLEMENTED
+NOT APPLICABLE
+
+Do not use WORKING unless actual execution evidence exists.
+
+PHASE 11 — PRODUCTION PLAN ONLY
+
+Do not deploy Production in this task.
+
+Prepare a production release plan including:
+
+- Verified staging revision.
+- Exact pending production migrations.
+- Production secrets and Secret Manager configuration.
+- Production database backup procedure.
+- GCS production bucket configuration.
+- Redis/Memorystore production configuration.
+- Production OAuth callback URIs.
+- Cloud Run scaling and concurrency configuration.
+- Rollback strategy.
+- Required external software and integration tests.
+- Remaining feature limitations.
+
+Do not execute destructive migrations, modify production records, or switch production traffic.
+
+The production release must require a separate explicit authorization.
+
+FINAL REPORT
+
+Return:
+
+1. Final local verification evidence.
+2. Exact staging deployment URL and revision, if deployed.
+3. Database and migration status.
+4. Stable secret configuration status.
+5. GCS upload test evidence.
+6. Distributed rate-limit test evidence.
+7. Real browser E2E evidence.
+8. Seventeen-role browser and API verification matrix.
+9. External integration status.
+10. Remaining blockers.
+11. Production release checklist.
+
+Never claim that the platform is fully operational based solely on a successful build or API test.
+
+Start by recovering the workspace and verifying the current revision. Then work sequentially through the phases.
+
+The objective is a real, persistent, secure and browser-tested Staging deployment of SIDEQUEST NETWORK, not another local-only success report.

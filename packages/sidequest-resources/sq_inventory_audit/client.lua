@@ -1,0 +1,2 @@
+-- sq_inventory_audit client.lua
+-- Intentionally minimal: all reconciliation and anomaly tracking executes on the server.

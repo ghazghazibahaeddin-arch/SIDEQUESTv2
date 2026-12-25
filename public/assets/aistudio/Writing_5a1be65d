@@ -1,0 +1,1471 @@
+CRITICAL ADDITION — SIDEQUEST OBS PRODUCTION STUDIO & BLENDER 3D ASSET STUDIO
+
+EXPAND OBS AND BLENDER INTO FIRST-CLASS PRODUCT EXPERIENCES
+
+هذه إضافة إلزامية إلى مواصفات SIDEQUEST NETWORK السابقة.
+
+لاحظت أن OBS وBlender لم يحصلا على حقهما من التصميم والوظائف والتعاون داخل المنصة.
+
+لا أريد أن يكون OBS مجرد زر Connect داخل Creator Hub، ولا أن يكون Blender مجرد Add-on لرفع الملفات.
+
+أريد بناء تجربتين متكاملتين:
+
+1. SIDEQUEST OBS Production Studio.
+2. SIDEQUEST Blender 3D Asset Studio.
+
+كل واحدة لها واجهة ومساحة ومشاريع وأعضاء وعمليات وتوثيق وتكاملات وإشعارات وصلاحيات مستقلة.
+
+لكن لا تعملان كجزيرتين منفصلتين. يجب أن تتصلا بـ Creator Hub وServer OS وDeveloper Workbench وCommunity OS وFIXLOOP وSocial Hub وDiscover.
+
+الهدف هو بناء سلسلة إنتاج وتعاون حقيقية:
+
+Creator → OBS → Live/Recording → Clips → Social Hub → Community → Server.
+
+3D Artist → Blender → Asset Project → Developer → Resource → Server Testing → FIXLOOP → Approved Asset Version.
+
+لا تكتفِ بإضافة أسماء هذه الوحدات إلى القوائم. أنشئ الوظائف والـ APIs وقواعد البيانات وسير العمل والاختبارات المناسبة.
+
+---
+
+PART A — OBS PRODUCTION STUDIO
+
+A1. ما هي OBS Production Studio؟
+
+أنشئ وحدة متخصصة داخل SIDEQUEST لصناع المحتوى والستريمرز وفرق الإنتاج.
+
+اسمها:
+
+SIDEQUEST OBS Production Studio
+
+وظيفتها إدارة بيئة إنتاج البث والتسجيل باستخدام OBS Studio من خلال اتصال محلي آمن.
+
+لا تجعلها بديلاً عن OBS نفسه.
+
+OBS هو البرنامج الذي يدير الالتقاط والمشاهد والمصادر والبث والتسجيل.
+
+أما SIDEQUEST فهي طبقة إدارة وتعاون ومراقبة وأتمتة مرتبطة به.
+
+يجب أن يستطيع صانع المحتوى تشغيل OBS على جهازه، ثم إدارة معلومات الإنتاج وربطها بحسابه ومساحاته ومجتمعاته من SIDEQUEST.
+
+A2. من سيستخدم هذه المساحة؟
+
+- Twitch Streamer.
+- YouTube Live Creator.
+- Gaming Creator.
+- FiveM Streamer.
+- Video Producer.
+- OBS Scene Designer.
+- Stream Moderator.
+- Production Assistant.
+- Content Team.
+- Community Manager.
+
+ليس من الضروري أن يكون كل مستخدم OBS Streamer بنفسه.
+
+قد يكون هناك Producer يدير المشاهد، وModerator يتابع التفاعل، وCreator يظهر في البث.
+
+A3. العلاقة مع Creator Hub
+
+اجعل OBS Production Studio جزءاً رئيسياً من Creator Hub.
+
+يستطيع المستخدم إنشاء Creator Workspace واحدة وربط:
+
+- Twitch Channel.
+- YouTube Channel.
+- OBS Installation 1.
+- OBS Installation 2.
+- Production Profiles متعددة.
+- Discord Announcement Webhook.
+- SIDEQUEST Browser Overlays.
+
+لا تجبره على إنشاء Creator Workspace جديدة لكل برنامج OBS.
+
+لكن اسمح له بإدارة عدة OBS Instances أو أجهزة إنتاج عند الحاجة.
+
+مثال:
+
+Creator Workspace: Baha Gaming
+
+Channels:
+
+- Twitch: BahaLive.
+- YouTube: Baha Gaming.
+
+OBS Instances:
+
+- Main PC.
+- Streaming Laptop.
+- Secondary Studio.
+
+Production Profiles:
+
+- FiveM Live.
+- Just Chatting.
+- YouTube Recording.
+- Special Event.
+- Community Interview.
+
+كل Instance وكل Profile له إعداداته وحالته وسجلاته الخاصة.
+
+A4. OBS Production Studio — Exact UI
+
+أنشئ Dashboard مخصصة تحتوي على:
+
+Header
+
+- OBS Production Studio.
+- Current Creator Workspace.
+- Active OBS Instance.
+- Connection State.
+- Active Production Profile.
+- Create Production Session.
+- Notifications.
+- Workspace Switcher.
+
+Summary Cards
+
+- Connected OBS Devices.
+- Current Scene.
+- Streaming Status.
+- Recording Status.
+- Active Production Sessions.
+- Recent Recordings.
+- Pending Production Tasks.
+- Overlay Status.
+
+لا تعرض قيمة أو حالة إذا لم يتم الحصول عليها من OBS أو Local Agent فعلياً.
+
+Sidebar
+
+1. Overview.
+2. OBS Devices.
+3. Production Sessions.
+4. Scenes & Sources.
+5. Stream Control.
+6. Recording Manager.
+7. Audio Studio.
+8. Browser Overlays.
+9. Graphics & Assets.
+10. Automation.
+11. Event Timeline.
+12. Clip Markers.
+13. Content Projects.
+14. Team & Roles.
+15. Diagnostics.
+16. Activity Logs.
+17. Settings.
+
+A5. OBS Devices
+
+أنشئ صفحة لإدارة أجهزة OBS المتصلة.
+
+لكل جهاز اعرض:
+
+- Device Name.
+- Operating System إذا كان معروفاً.
+- OBS Version.
+- WebSocket Version.
+- Local Agent Version.
+- Connection Status.
+- Current Scene.
+- Stream State.
+- Recording State.
+- Last Successful Connection.
+- Last Error.
+- Pairing Status.
+
+الأجهزة قد تكون:
+
+- Main PC.
+- Laptop.
+- Studio PC.
+- Production Room.
+
+اسمح بإضافة أكثر من جهاز.
+
+كل جهاز يتطلب Pairing منفصلاً وصلاحيات واضحة.
+
+لا تعتبر الجهاز Connected لمجرد أن المستخدم كتب عنوان IP أو Port.
+
+يجب إجراء اتصال حقيقي واختبار Authentication.
+
+A6. Secure OBS Bridge
+
+استخدم OBS WebSocket المدمج في OBS Studio 28+ عندما يكون مدعوماً.
+
+تحقق من النسخة الفعلية بدلاً من افتراضها.
+
+صمم Local Bridge أو Local Agent يتعامل مع OBS.
+
+المعمارية:
+
+SIDEQUEST Web Dashboard
+↓
+Authenticated SIDEQUEST Session
+↓
+Local SIDEQUEST OBS Agent
+↓
+Authenticated Local OBS WebSocket
+↓
+OBS Studio
+
+لا تجعل Browser يتصل عشوائياً ببرنامج OBS عبر الإنترنت.
+
+لا تفتح OBS WebSocket للعالم.
+
+لا تخزن OBS Password في Browser Local Storage.
+
+لا تكشف كلمات المرور في Server Logs أو Error Messages.
+
+استخدم:
+
+- Secure Pairing.
+- Password Authentication.
+- Encrypted Local Configuration عند توفرها.
+- Device Identity.
+- Session Tokens قصيرة العمر.
+- Permission Scopes.
+- Audit Logs.
+- Disconnect.
+- Revoke Pairing.
+
+اجعل إعدادات المصادقة متوافقة مع توثيق OBS الرسمي.
+
+A7. Scenes & Sources
+
+أنشئ واجهة تعرض مشاهد OBS الفعلية.
+
+Features:
+
+- Scene List.
+- Current Scene.
+- Scene Collection Information.
+- Scene Sources.
+- Source Visibility.
+- Scene Switching.
+- Source Status.
+- Scene Preview إذا كان من الممكن جلبه بصورة صحيحة.
+- Scene Notes.
+- Scene Tags.
+- Scene Production Profile.
+
+اعرض المشاهد التي يعيدها OBS فقط.
+
+لا تنشئ Scenes وهمية في Dashboard.
+
+يمكن أن يطلب المستخدم تغيير المشهد من SIDEQUEST إذا كان:
+
+- الجهاز مقترناً.
+- الاتصال فعالاً.
+- المستخدم يمتلك صلاحية التحكم.
+- العملية مسموحاً بها.
+
+اعرض تأكيداً قبل الإجراءات الحساسة.
+
+A8. Stream Control
+
+اعرض:
+
+- Stream Status.
+- Active Platform Profile.
+- Start/Stop Status.
+- Stream Uptime إن توفر.
+- Current Scene.
+- Connection Errors.
+- Reconnection Events.
+
+لا ترسل أمر Start Stream أو Stop Stream من مستخدم عادي دون صلاحية.
+
+لا تعرض Stream Live إلا بعد التحقق من OBS أو منصة البث من مصدر فعلي.
+
+يمكن استخدام Twitch API وYouTube API للتحقق من معلومات القناة والبث عندما تكون الصلاحيات والواجهات اللازمة متاحة.
+
+لا تخلط حالة OBS Streaming مع حالة Twitch Live أو YouTube Live. قد يكون OBS متصلاً بينما لا يوجد بث خارجي ناجح.
+
+اعرض الحالتين بشكل منفصل.
+
+A9. Recording Manager
+
+أنشئ إدارة لتسجيلات OBS المحلية.
+
+Features:
+
+- Recording State.
+- Start/Stop Recording إذا دعم API ذلك.
+- Recording History عند توفر معلوماتها.
+- Recording File Metadata.
+- File Size.
+- Recording Duration.
+- Recording Profile.
+- Local File Location إذا سمح المستخدم.
+- Import Recording into Creator Project.
+- Upload Selected Recording بعد موافقة المستخدم.
+- Storage Usage.
+- Export Information.
+
+لا تدّعِ وجود تسجيل أو ملف إذا لم يتم العثور على الملف فعلياً.
+
+لا ترفع فيديوهات ضخمة تلقائياً.
+
+اسمح للمستخدم بتحديد الملفات التي يريد رفعها.
+
+اجعل Upload Resumable عند توفر بنية تخزين مناسبة.
+
+A10. Audio Studio
+
+أنشئ صفحة لمراقبة مصادر الصوت المتاحة عبر OBS:
+
+- Audio Inputs.
+- Audio Outputs.
+- Mute State.
+- Volume Level إذا كان مدعوماً.
+- Monitoring State إذا كان مدعوماً.
+- Audio Source Name.
+- Source Errors.
+- Audio Activity إذا كانت هناك وسيلة موثوقة لقراءتها.
+
+لا تجعل المتصفح يحاول تغيير إعدادات النظام الصوتية مباشرة.
+
+أي تغيير يجب أن يمر عبر OBS WebSocket أو Local Agent وبصلاحية صحيحة.
+
+A11. Browser Overlay Studio
+
+هذه ميزة مهمة لربط Creator Hub بالبث.
+
+أنشئ Overlay Studio يستطيع المستخدم من خلاله إنشاء Widgets تظهر داخل OBS Browser Sources.
+
+أمثلة Widgets:
+
+- SIDEQUEST Creator Profile.
+- Live Status.
+- Current Event.
+- Community Announcement.
+- Campaign Progress.
+- Event Countdown.
+- Recent Public Activity.
+- FIXLOOP Resolution Update إذا اختار صاحب السيرفر نشرها.
+- Server Information.
+- Approved Sponsor Information.
+- Viewer Participation Panel عندما تتوفر بيانات حقيقية وصلاحياتها.
+
+Overlay Builder UI
+
+يعرض:
+
+- Widget Gallery.
+- Theme.
+- Layout.
+- Position.
+- Colors.
+- Typography.
+- Visibility.
+- Preview.
+- Browser Source URL.
+- Copy URL.
+- Revoke Overlay.
+- Regenerate Token.
+
+أنشئ Tokens خاصة بالـ Overlay:
+
+- Limited Scope.
+- Limited Data.
+- Revocable.
+- غير قابلة للوصول إلى Private Account Data.
+- لا تحتوي Master Secrets.
+
+يجب ألا يؤدي تسريب Overlay URL إلى كشف حساب المستخدم أو رسائله أو إعدادات OBS.
+
+A12. Automation & Events
+
+أنشئ Event Automation Engine خاصاً بـ OBS.
+
+أمثلة:
+
+عندما يبدأ البث:
+
+- سجل Production Event.
+- حدث Creator Status.
+- انشر Go-Live Announcement في SIDEQUEST إذا سمح Creator.
+- أرسل Discord Announcement إذا كان Webhook مهيأً.
+- أظهر Live Widget في Overlay.
+- حدث Social Feed.
+
+عندما يتوقف البث:
+
+- حدث حالة Creator.
+- سجل End Time.
+- أغلق Production Session.
+- احفظ Event Summary.
+
+عندما يبدأ Recording:
+
+- سجل Recording Event.
+- أنشئ Clip Project Draft عند اختيار المستخدم.
+
+عندما يتغير Scene:
+
+- سجّل Scene Event اختيارياً.
+- لا تنشره للجمهور إلا إذا وافق المستخدم.
+
+يجب أن يكون لكل Automation:
+
+- Trigger.
+- Conditions.
+- Actions.
+- Permissions.
+- Enabled/Disabled.
+- Execution History.
+- Last Result.
+- Error Handling.
+
+لا تنفذ Automation متكررة بسبب WebSocket Reconnect أو Webhook Duplicate.
+
+استعمل Idempotency.
+
+A13. Clip Markers & Creator Workflow
+
+أريد أن يستطيع Creator وضع علامات زمنية أثناء البث أو بعده.
+
+Features:
+
+- Add Marker.
+- Marker Title.
+- Timestamp.
+- Event Tag.
+- Notes.
+- Related Campaign.
+- Related Server.
+- Related Project.
+- Export Marker List.
+
+يمكن ربط Marker بـ Clip على Twitch أو فيديو على YouTube عندما يوجد Resource أو API يسمح بذلك.
+
+لا تدّعِ أنك أنشأت Clip حقيقياً لمجرد وجود Marker.
+
+فرّق بين:
+
+- OBS Recording Marker.
+- Twitch Clip.
+- YouTube Video Timestamp.
+- SIDEQUEST Clip Draft.
+
+A14. Collaboration and Team
+
+أريد تعاوناً حقيقياً بين أعضاء فريق Creator.
+
+Roles:
+
+- Creator Owner.
+- Producer.
+- Scene Designer.
+- Stream Operator.
+- Video Editor.
+- Moderator.
+- Overlay Designer.
+- Analyst.
+- Viewer.
+
+لكل دور صلاحيات.
+
+أمثلة:
+
+Producer:
+
+- يرى الأجهزة.
+- يدير Production Sessions.
+- يراجع المشاهد.
+- ينفذ عمليات ضمن الصلاحيات.
+
+Scene Designer:
+
+- يعد المشاهد والـ Assets.
+- لا يستطيع بدء البث ما لم يحصل على صلاحية.
+
+Moderator:
+
+- يرى أدوات المشاركة والإعلانات.
+- لا يستطيع تغيير OBS Configuration.
+
+Viewer:
+
+- يرى حالة الإنتاج المسموح بها فقط.
+
+يمكن لكل عضو:
+
+- إنشاء Task.
+- إسناد Task.
+- مشاركة Scene Design.
+- مشاركة Overlay.
+- مناقشة Production Session.
+- إضافة Feedback.
+- متابعة Changes.
+
+أي تحكم في OBS الفعلي يجب أن يخضع لRole Permission وتأكيد العمليات الحساسة.
+
+A15. Creator / Server Collaboration Using OBS
+
+أريد مسار تعاون مباشر مع Server OS.
+
+مثال:
+
+1. Server Owner ينشئ Community Event.
+2. Creator يرتبط بالحدث.
+3. Creator ينشئ Production Session داخل OBS Studio.
+4. Producer يجهز Scenes.
+5. OBS Overlay يعرض معلومات الحدث.
+6. يبدأ البث.
+7. SIDEQUEST يحدث حالة البث.
+8. المجتمع يستقبل Announcement.
+9. تظهر روابط البث في Server Profile عند السماح.
+10. يتم حفظ Markers أو Clips المرتبطة بالحدث.
+11. بعد البث، Creator يشارك ملخصاً ومقاطع.
+
+كل ذلك مرتبط بـ:
+
+- Campaign ID.
+- Event ID.
+- Creator Workspace ID.
+- Server Workspace ID.
+- OBS Instance ID.
+
+لا تنشئ نسخاً منفصلة من نفس الحدث.
+
+A16. OBS Testing
+
+اختبر OBS فعلياً:
+
+- Install Supported OBS.
+- Enable WebSocket.
+- Pairing.
+- Valid Password.
+- Invalid Password.
+- List Scenes.
+- List Sources.
+- Change Scene.
+- Stream Status.
+- Recording Status.
+- Start/Stop Recording في بيئة اختبار.
+- Disconnect.
+- Reconnect.
+- OBS Restart.
+- Multiple OBS Instances.
+- Invalid Permissions.
+- Revoked Device.
+- Token Expiry.
+- Local Agent Shutdown.
+- Overlay Loading.
+- Overlay Token Revocation.
+
+سجل:
+
+- OBS Version.
+- OS.
+- WebSocket Version.
+- Agent Version.
+- Test Time.
+- Test Evidence.
+
+لا تجعل 11/11 Unit Tests دليلاً على اتصال حقيقي.
+
+---
+
+PART B — BLENDER 3D ASSET STUDIO
+
+B1. ما هي Blender 3D Asset Studio؟
+
+أنشئ مساحة إنتاج متكاملة لفناني 3D.
+
+اسمها:
+
+SIDEQUEST Blender 3D Asset Studio
+
+ليست مجرد أداة لتوصيل Blender بحساب SIDEQUEST.
+
+هي نظام لإدارة المشاريع ثلاثية الأبعاد، والتعاون والمراجعة والفحص وإدارة الإصدارات وربط الأصول بمشاريع المطورين وأصحاب السيرفرات.
+
+B2. المستخدمون
+
+- 3D Artists.
+- MLO Developers.
+- Vehicle Modelers.
+- EUP Creators.
+- Texture Artists.
+- Material Artists.
+- Animation Artists.
+- Technical Artists.
+- Asset Reviewers.
+- Developer Teams.
+- Server Owners.
+
+B3. Blender Workspace Concept
+
+كل مستخدم يستطيع إنشاء 3D Workspace.
+
+يمكن أن يحتوي على:
+
+- عدة مشاريع.
+- عدة أعضاء.
+- عدة Blender Devices.
+- Asset Libraries.
+- Models.
+- Textures.
+- Materials.
+- Renders.
+- Previews.
+- Exports.
+- Reviews.
+- Tasks.
+- Releases.
+
+يمكن أن تكون لدى الفنان مساحة شخصية وأخرى لفريق Studio.
+
+لا تجبر المستخدم على Workspace منفصلة لكل نوع أصل.
+
+B4. Blender Main Dashboard UI
+
+Header:
+
+- 3D Asset Studio.
+- Workspace Switcher.
+- Current Project.
+- Blender Connection State.
+- Create Project.
+- Upload Asset.
+- Notifications.
+
+Cards:
+
+- Active Projects.
+- Assets.
+- Pending Reviews.
+- QA Findings.
+- Published Versions.
+- Active Collaborators.
+- Storage Usage.
+- Connected Blender Instances.
+
+Sidebar:
+
+1. Overview.
+2. My 3D Projects.
+3. Asset Library.
+4. Models.
+5. MLO Projects.
+6. Vehicles.
+7. EUP Projects.
+8. Props & Objects.
+9. Textures & Materials.
+10. Animations.
+11. Blender Connect.
+12. QA & Validation.
+13. Previews & Renders.
+14. Version Control.
+15. Reviews.
+16. Tasks & Collaboration.
+17. Developer Handoffs.
+18. Server Requests.
+19. Documentation.
+20. Team.
+21. Settings & Billing.
+
+لا تجعل جميع أقسام Asset Types صفحات فارغة.
+
+استعمل Filterable Asset Library عند مشاركة نفس البيانات والعمليات.
+
+B5. 3D Project Creation
+
+عند إنشاء مشروع، اختر:
+
+- General 3D Project.
+- MLO.
+- Vehicle.
+- EUP.
+- Prop.
+- Character.
+- Texture Pack.
+- Animation.
+- Custom Asset.
+
+ثم:
+
+- Name.
+- Description.
+- Target Platform.
+- Target Framework أو Game Asset Type عندما ينطبق.
+- Blender Version.
+- Units.
+- Dependencies.
+- Team.
+- Visibility.
+- Linked Server أو Developer Project.
+
+لا تفرض إعدادات FiveM على مشروع Blender عام.
+
+B6. Project Workspace
+
+كل مشروع يحتوي على:
+
+Overview
+
+- Project Status.
+- Current Version.
+- Asset Type.
+- Assigned Team.
+- Last Activity.
+- QA Status.
+- Pending Tasks.
+
+Files
+
+- .blend.
+- .fbx.
+- .obj.
+- .glb عند دعم المشروع.
+- Textures.
+- Materials.
+- Exports.
+- Preview Images.
+- Documentation.
+
+تحقق من صيغ الملفات المدعومة فعلياً.
+
+لا تعد بدعم صيغة دون اختبار استيرادها وتصديرها.
+
+Scene & Asset Metadata
+
+عندما يوفر Blender Add-on المعلومات:
+
+- Object Count.
+- Mesh Count.
+- Materials.
+- Textures.
+- Dimensions.
+- Polygon Information.
+- Collection Names.
+- Missing References.
+- Linked Assets.
+
+لا تعرض أرقاماً غير متاحة أو مستنتجة بطريقة مضللة.
+
+Versions
+
+- Version Number.
+- Uploaded By.
+- Date.
+- File Hash.
+- Changelog.
+- Preview.
+- QA Status.
+- Review Decision.
+
+لا تجعل Version جديدة تستبدل القديمة دون تاريخ.
+
+B7. Blender Add-on / Extension
+
+أنشئ Add-on احترافياً باسم:
+
+SIDEQUEST Blender Connect.
+
+يجب أن يظهر Panel داخل Blender.
+
+الـ Panel يحتوي على:
+
+1. Login / Connect.
+2. Current SIDEQUEST Account.
+3. Current Workspace.
+4. Current 3D Project.
+5. Project Files.
+6. Upload Asset.
+7. Sync Metadata.
+8. Generate Preview.
+9. Run QA.
+10. View Findings.
+11. Upload Version.
+12. Download Assigned Task.
+13. Review Request.
+14. Disconnect.
+
+استخدم Browser Authentication Flow مناسباً مثل PKCE إذا كان هذا هو المسار الموجود والمختبر.
+
+لا تجعل Blender برنامج تسجيل دخول مستقل.
+
+لا تحفظ Tokens مكشوفة.
+
+تحقق من صلاحية المستخدم على Workspace والمشروع قبل كل عملية.
+
+اجعل المستخدم يستطيع اختيار المشاريع التي يربطها بـ Blender.
+
+لا ترفع ملف .blend كاملاً في كل مرة عندما يكفي رفع Metadata أو ملفات معدلة، إذا كانت تقنية المزامنة تدعم ذلك بأمان.
+
+B8. Blender Instance Management
+
+اسمح بتوصيل أكثر من Blender Instance.
+
+لكل Instance:
+
+- Device Name.
+- Blender Version.
+- Operating System.
+- Add-on Version.
+- Connected Account.
+- Current Project.
+- Last Sync.
+- Connection State.
+- Diagnostics.
+
+يجب أن تكون كل Instance قابلة للإلغاء.
+
+لا تعتبر وجود Add-on في Database دليلاً على اتصال Blender حي.
+
+B9. Asset Library
+
+أنشئ مكتبة منظمة للأصول.
+
+Categories:
+
+- Vehicles.
+- Props.
+- Buildings.
+- Interior Components.
+- MLO.
+- EUP.
+- Characters.
+- Textures.
+- Materials.
+- Animations.
+- Miscellaneous.
+
+Filters:
+
+- Asset Type.
+- Creator.
+- Project.
+- Version.
+- Status.
+- Compatible Pipeline.
+- License/Ownership Metadata.
+
+لكل Asset:
+
+- Preview.
+- Metadata.
+- Dependencies.
+- Version.
+- Owner.
+- Contributors.
+- Documentation.
+- Usage Permission.
+
+لا تجعل Asset خاصة بمشروع تظهر في المكتبة العامة.
+
+B10. 3D Quality Assurance
+
+أنشئ QA Engine.
+
+افحص ما يمكن فحصه فعلياً:
+
+- Missing Textures.
+- Missing Linked Files.
+- Invalid File References.
+- Empty Objects.
+- Object Naming.
+- Collection Structure.
+- Non-Manifold Mesh Checks عندما يكون ذلك مناسباً.
+- Duplicate Objects.
+- Material References.
+- Texture Resolution.
+- File Size.
+- Export Preparation.
+- Unit Configuration.
+- Basic Mesh Statistics.
+- Unsupported Nodes أو Features عند التصدير.
+
+لا تعتبر Static QA بديلاً عن اختبار الأصل داخل اللعبة أو أداة الاستيراد المستهدفة.
+
+قسّم QA إلى:
+
+- Blender File Validation.
+- Asset Structure Validation.
+- Export Validation.
+- FiveM/Target Pipeline Validation.
+- In-Game Validation عند وجود بيئة حقيقية.
+
+كل نتيجة:
+PASS / FAIL / WARNING / BLOCKED / NOT TESTED.
+
+B11. Preview and Review System
+
+أنشئ مساحة للمراجعة.
+
+تدعم:
+
+- Preview Images.
+- Rendered Views.
+- Turntable Preview عندما يتم إنشاؤه فعلياً.
+- Asset Notes.
+- Review Comments.
+- Revision Requests.
+- Approval.
+- Rejection.
+- Version Comparison.
+
+اسمح للفنان بمشاركة Preview مع:
+
+- Developer.
+- Server Owner.
+- Team Members.
+- Client حسب الصلاحيات.
+
+لا تجعل العميل يحتاج تنزيل ملف .blend لمجرد رؤية Preview.
+
+لكن لا تعرض Preview وكأنها نسخة قابلة للتحرير.
+
+B12. Export and Delivery Pipeline
+
+أنشئ Export Profiles بحسب نوع الأصل.
+
+مثلاً:
+
+- General Model Export.
+- Vehicle Asset Pipeline.
+- MLO Asset Pipeline.
+- EUP Asset Pipeline.
+- Texture Export.
+
+لكن لا تخترع إعدادات تصدير FiveM غير صحيحة.
+
+تحقق من الأدوات والنسخ والصيغ والإعدادات المطلوبة لكل Pipeline.
+
+عند Export:
+
+- احفظ ملف المصدر.
+- احفظ Export Artifact.
+- سجل الإصدار.
+- سجل Dependencies.
+- سجل الإعدادات.
+- سجل نتيجة QA.
+- سجل من نفذ العملية.
+
+لا تدّعِ أن كل MLO أو Vehicle يمكن تصديره من Blender وحده دون بقية أدوات خط الإنتاج المطلوبة.
+
+B13. Blender Collaboration
+
+Roles:
+
+- Workspace Owner.
+- Project Lead.
+- 3D Artist.
+- Modeler.
+- Texture Artist.
+- Technical Artist.
+- QA Reviewer.
+- Developer Guest.
+- Server Owner Guest.
+- Viewer.
+
+Features:
+
+- Assign Task.
+- Task Board.
+- Comments.
+- Review Requests.
+- Approval.
+- Change Requests.
+- Project Discussion.
+- File Permissions.
+- Version Ownership.
+- Activity History.
+
+يستطيع Developer إضافة Task للفنان من Developer Workbench.
+
+مثال:
+
+Developer Project يحتاج Vehicle Model.
+
+يرسل:
+
+- Asset Brief.
+- Reference Images.
+- Required Dimensions.
+- Target Format.
+- Required Textures.
+- Deadline.
+- Linked Resource.
+
+يستقبل الفنان المهمة داخل 3D Asset Studio.
+
+بعد اكتمالها:
+
+- يرفع Preview.
+- يطلب Review.
+- يرفع Version.
+- المطور يراجع الأصل.
+- يربطه بمشروعه.
+- صاحب السيرفر يجربه في Test Environment.
+- إذا ظهر خطأ، يتم فتح FIXLOOP Issue مرتبط بالـ Asset Version.
+
+كل شيء يجب أن يرتبط بـ:
+
+- Task ID.
+- 3D Project ID.
+- Asset Version ID.
+- Developer Project ID.
+- Server Workspace ID.
+- FIXLOOP Issue ID إن وجد.
+
+B14. Server Owner Collaboration
+
+اسمح لصاحب السيرفر بطلب أصل جديد.
+
+من Server OS:
+
+Create Asset Request.
+
+المستخدم يحدد:
+
+- Asset Category.
+- Description.
+- Reference Images.
+- Target Framework/Pipeline.
+- Required Format.
+- Budget/Contract Reference إذا كان مناسباً وفق قواعد المنتج.
+- Priority.
+- Visibility.
+
+تظهر المهمة لدى فنان 3D أو فريق مختار.
+
+صاحب السيرفر يرى:
+
+- Request Status.
+- Assigned Artist.
+- Preview.
+- QA Results.
+- Approved Version.
+- Delivery Notes.
+
+لا تنشئ وساطة دفع أو Escrow تجاري غير مدعوم داخل المنصة.
+
+يمكن أن تعمل إدارة الطلب والمناقشة والمراجعة دون ادعاء وجود خدمة دفع أو تعاقد غير منفذة.
+
+B15. Integration with FiveM Developer Workbench
+
+يجب أن يستطيع المطور:
+
+- ربط Developer Project بـ 3D Asset Project.
+- إضافة Asset Dependency.
+- تحديد Asset Version.
+- تحديد Export Version.
+- مشاهدة QA Report.
+- طلب Revision.
+- إنشاء Release يعتمد على Asset Version محددة.
+- إدراج Preview في Documentation.
+- ربط FIXLOOP Issue بأصل معين.
+
+لا تسمح بتغيير Asset Version المستخدمة في Release دون سجل.
+
+B16. Blender and Community / Social Hub
+
+الفنان يستطيع:
+
+- مشاركة Portfolio.
+- نشر WIP إذا اختار.
+- نشر Final Renders.
+- مشاركة Changelog.
+- استقبال Feedback.
+- إنشاء Showcase.
+- نشر Tutorials.
+- تنظيم Asset Review Event.
+
+صاحب السيرفر يستطيع:
+
+- متابعة الفنان.
+- عرض Portfolio.
+- طلب مشروع.
+- مشاركة الأصل مع فريقه.
+
+المطور يستطيع:
+
+- متابعة الفنان.
+- عرض أعمال متوافقة مع مشاريعه.
+- طلب تعاون.
+
+لا تجعل المشاريع Private تظهر في Discover.
+
+B17. Blender Billing and Quotas
+
+افحص الخطة الحالية.
+
+التقرير السابق يقول إن 3D Asset Studio يستخدم Developer Plan بسعر $19.
+
+لا تفرض اشتراكاً ثانياً على المستخدم تلقائياً.
+
+حدد:
+
+- Project Quotas.
+- Asset Storage.
+- Upload Quotas.
+- Blender Device Limits.
+- Team Seats.
+- Version History.
+- QA Runs.
+- Preview/Renders Storage.
+
+قرر هل هذه الحصص مشتركة مع Developer Workspace أم مستقلة.
+
+اعرض الاستهلاك بوضوح.
+
+لا تخصم نفس Storage أو Seat مرتين.
+
+---
+
+PART C — OBS + BLENDER + CREATOR + SERVER + DEVELOPER COLLABORATION
+
+هذه من أهم متطلبات التحديث.
+
+لا أريد OBS وBlender يعملان فقط داخل صفحتيهما.
+
+يجب أن يصبحا جزءاً فعلياً من دورة العمل بين جميع المستخدمين.
+
+C1. Creator Uses OBS and Blender Together
+
+مثال:
+
+1. Creator لديه Creator Workspace.
+2. يربط Twitch.
+3. يربط YouTube.
+4. يربط OBS Main PC.
+5. يفتح OBS Production Studio.
+6. يختار FiveM Live Profile.
+7. يستعمل Overlay من SIDEQUEST.
+8. يبدأ البث.
+9. SIDEQUEST تحدث Live Status.
+10. تظهر الإعلانات في Social Hub.
+11. يصل الإعلان إلى Community المختارة.
+12. يمكن ربط Live Event بـ Server.
+13. Creator يضع Clip Markers.
+14. بعد البث، ينظم التسجيل والـ Clips.
+15. Blender Artist يستطيع إنشاء Graphics أو 3D Scene Assets مرتبطة بنفس الحملة.
+16. المحتوى النهائي ينشر في ملف Creator.
+
+C2. Blender Artist Works With FiveM Developer
+
+1. Developer ينشئ Resource Project.
+2. يحتاج Model أو MLO أو Vehicle Asset.
+3. يرسل Asset Request.
+4. الفنان يستقبل المهمة داخل Blender Workspace.
+5. يفتح المشروع عبر Blender Add-on.
+6. ينشئ أو يعدل الأصل.
+7. يرسل Preview.
+8. المطور يراجع.
+9. الفنان يصدر Version.
+10. المطور يربط Asset Version بالمورد.
+11. Resource يدخل QA.
+12. Server Owner يختبر الإصدار.
+13. إذا فشل، تفتح FIXLOOP Issue.
+14. المشكلة ترجع إلى الفنان أو المطور حسب مصدرها.
+15. يتم إصدار Revision.
+16. السيرفر يعيد الاختبار.
+
+C3. OBS + Server Owner + Creator Campaign
+
+1. Server Owner ينشئ Event.
+2. يربطه بـ Community.
+3. يدعو Creator.
+4. Creator يوافق.
+5. Creator يجهز OBS Session.
+6. OBS يستخدم Browser Overlay للحدث.
+7. يبدأ البث.
+8. يتحدث Event Status.
+9. يحصل أعضاء المجتمع على إشعار.
+10. يظهر Stream Link في Server Profile وفق الصلاحيات.
+11. يتم تسجيل Campaign Metrics المسموحة.
+12. بعد انتهاء الحدث، يتم نشر Summary.
+
+C4. Blender + OBS
+
+اسمح لصانع المحتوى باستعمال أصول 3D التي أُنشئت في Blender داخل OBS Production Workflow:
+
+- Scene Backgrounds.
+- Branding Graphics.
+- Intro/Outro Assets.
+- Custom Overlay Elements.
+- Animated Visuals إذا تم تجهيزها بصيغة يدعمها OBS.
+- Event Visual Packages.
+
+لا تجعل Blender يتصل مباشرة بOBS دون حاجة.
+
+استعمل Asset Export Pipeline:
+Blender → Exported Graphic/Media → SIDEQUEST Asset → OBS Browser Source أو Media Source حسب النوع.
+
+يجب أن يكون لكل Asset:
+
+- Owner.
+- Version.
+- Usage Permission.
+- License Metadata.
+- Format.
+- Resolution.
+- File Hash.
+
+لا تستعمل ملفات مشروع الفنان دون موافقته.
+
+C5. OBS + FIXLOOP
+
+يمكن أن تنشأ مشكلة إنتاج أثناء بث حدث مرتبط بسيرفر.
+
+مثال:
+
+- Overlay لا يعمل.
+- Server Status لا يتحدث.
+- Announcement مكرر.
+- Stream Connection فقد الاتصال.
+
+اسمح بإنشاء FIXLOOP Issue من Production Session.
+
+يجب ربط:
+
+- OBS Device.
+- Session.
+- Overlay.
+- Event.
+- Error Logs المسموح بها.
+- Creator.
+- Server.
+- Issue ID.
+
+لا ترفع OBS Password أو أي بيانات مصادقة إلى FIXLOOP.
+
+C6. Blender + FIXLOOP
+
+إذا فشل Asset في:
+
+- QA.
+- Export.
+- Test Environment.
+- Integration with Developer Project.
+
+يمكن فتح Issue مرتبط بـ:
+
+- Asset.
+- Version.
+- Project.
+- Artist.
+- Developer.
+- Server.
+
+يجب أن يختلف Asset Defect عن FiveM Runtime Bug، حتى يعرف الفريق هل المشكلة من الموديل أم من كود المورد.
+
+---
+
+PART D — SHARED WORKSPACE EXPERIENCE
+
+D1. Shared Objects
+
+استخدم كيانات موحدة للعلاقات:
+
+- Account.
+- Workspace.
+- Membership.
+- Project.
+- Server.
+- Creator Channel.
+- OBS Instance.
+- Blender Instance.
+- Asset.
+- Resource.
+- Campaign.
+- Event.
+- Task.
+- Issue.
+- Release.
+- Notification.
+- Conversation.
+
+لا تنشئ نسخاً منفصلة لنفس Event أو Asset أو Issue في أماكن متعددة.
+
+D2. Deep Links
+
+أمثلة:
+
+- Creator Notification → OBS Session.
+- Server Issue → FIXLOOP Issue.
+- Developer Task → 3D Asset Project.
+- Blender Review → Asset Version.
+- OBS Event → Campaign.
+- Campaign → Creator Channel.
+- Server Report → Resource Project.
+- Release Notification → Developer Release.
+
+كل Deep Link يجب أن:
+
+- يتحقق من الصلاحيات.
+- يفتح Workspace الصحيح.
+- لا يكشف بيانات خاصة.
+- يعمل عبر Refresh.
+- يعمل عند تبديل المساحات ثم العودة.
+
+D3. Unified Activity Feed
+
+اعرض نشاطاً مترابطاً:
+
+- Creator started a production session.
+- New OBS Overlay created.
+- Blender Asset Preview submitted.
+- Developer requested asset review.
+- Server tested a resource update.
+- FIXLOOP Issue resolved.
+- Creator published a video.
+- Community Event completed.
+
+كل Activity يجب أن يحترم Visibility.
+
+D4. Shared Teams
+
+لا تنشئ عضويات متكررة بلا داعٍ.
+
+يمكن أن يكون المستخدم عضواً في:
+
+- Creator Team.
+- Server Staff Team.
+- Developer Project Team.
+- 3D Project Team.
+
+لكن لكل Membership دور مختلف وصلاحيات منفصلة.
+
+مثلاً:
+المستخدم قد يكون Producer في Creator Workspace، وViewer في Server Workspace، و3D Artist في Project آخر.
+
+لا ترث صلاحياته بين المساحات تلقائياً.
+
+---
+
+PART E — REQUIRED REAL TESTS
+
+E1. OBS End-to-End Tests
+
+استخدم OBS مثبتاً فعلياً.
+
+اختبر:
+
+- Pair Device.
+- Authentication.
+- Retrieve Scenes.
+- Retrieve Sources.
+- Change Scene.
+- Read Stream State.
+- Read Recording State.
+- Start/Stop Recording في بيئة اختبار.
+- Reconnect.
+- OBS Restart.
+- Multiple Devices.
+- Role Authorization.
+- Overlay.
+- Automation.
+- Event Webhooks.
+- Deep Links.
+- Disconnect and Revoke.
+
+اعرض الاختبارات التي تحتاج تدخلاً يدوياً من المستخدم بدلاً من اختلاقها.
+
+E2. Blender End-to-End Tests
+
+استخدم Blender فعلياً مع نسخ محددة معلنة.
+
+اختبر:
+
+- Install Add-on.
+- Enable Add-on.
+- Authenticate.
+- Select Workspace.
+- Create Project.
+- Upload Asset.
+- Generate Preview.
+- Synchronize Metadata.
+- Run QA.
+- Receive Findings.
+- Submit Review.
+- Publish Version.
+- Download Assigned Task.
+- Disconnect.
+- Token Expiry.
+- Reconnect.
+
+E3. Cross-Workspace Tests
+
+اختبر:
+
+1. Creator creates OBS Session and links Campaign.
+2. Server Owner links Community Event to Campaign.
+3. Creator adds Blender-generated overlay asset.
+4. Blender Artist shares approved asset.
+5. OBS loads generated Browser/Media source.
+6. Stream starts.
+7. Community receives notification.
+8. Server Profile displays event link.
+9. Creator publishes post.
+10. FIXLOOP handles any resulting technical issue.
+
+اختبر أيضاً مسار Blender Artist → Developer → Server Owner → FIXLOOP.
+
+E4. Report Evidence
+
+لكل اختبار سجل:
+
+- Component.
+- Version.
+- Environment.
+- User Role.
+- Workspace.
+- Steps.
+- Expected Result.
+- Actual Result.
+- PASS/FAIL/BLOCKED/NOT TESTED.
+- Evidence.
+
+لا تجعل عدد اختبارات Unit يساوي عدد تكاملات ناجحة.
+
+---
+
+PART F — FINAL REQUIRED DESIGN AND REPORT
+
+في التقرير النهائي، خصص قسماً كاملاً لـ OBS Production Studio، وقسماً كاملاً لـ Blender 3D Asset Studio.
+
+لا تضعهما في جدول صغير تحت Integrations.
+
+لكل منهما اشرح:
+
+- الهدف.
+- المستخدمون.
+- الواجهة.
+- Sidebar.
+- جميع Tabs.
+- الأدوات.
+- المشاريع.
+- الأعضاء.
+- الصلاحيات.
+- التكامل المحلي.
+- التفاعل مع بقية SIDEQUEST.
+- الاشتراك والحصص.
+- القيمة الفعلية للمستخدم.
+- ما تم بناؤه.
+- ما تم اختباره فعلياً.
+- ما هو NOT TESTED.
+
+ثم اشرح:
+
+- OBS ↔ Creator.
+- OBS ↔ Community.
+- OBS ↔ Server.
+- OBS ↔ Social Hub.
+- OBS ↔ FIXLOOP.
+- Blender ↔ Developer.
+- Blender ↔ Server.
+- Blender ↔ FIXLOOP.
+- Blender ↔ OBS.
+- Blender ↔ Community.
+
+لا تعتبر المهمة مكتملة إذا كان OBS وBlender مجرد Connections ظاهرة في صفحة Integrations.
+
+يجب أن يكون لكل منهما مساحة متكاملة ومنتج واضح وقيمة حقيقية للمستخدم.
+
+ابدأ بفحص التنفيذ الحالي للتكاملين، ثم حدد ما هو موجود بالفعل وما هو ناقص، ثم أكمل البنية والواجهات والربط والاختبارات مع الحفاظ على كل الوحدات الموجودة في SIDEQUEST NETWORK.

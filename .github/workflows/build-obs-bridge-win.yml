@@ -1,0 +1,78 @@
+name: Build SIDEQUEST OBS Bridge (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish Windows .exe installers to a GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: 'GitHub Release tag (e.g. obs-bridge-v1.0.0)'
+        required: false
+        default: 'obs-bridge-v1.0.0'
+        type: string
+  push:
+    tags:
+      - 'obs-bridge-v*'
+    paths:
+      - 'packages/sidequest-obs-bridge/**'
+      - '.github/workflows/build-obs-bridge-win.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: packages/sidequest-obs-bridge
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Electron & electron-builder
+        shell: pwsh
+        run: |
+          Copy-Item -Force package.manifest.json package.json
+          npm install --no-audit --no-fund
+
+      - name: Verify OBS WebSocket v5 syntax & unit tests
+        run: |
+          node --check src/main.js src/obs-ws-v5.js src/credential-store.js src/preload.js src/renderer/renderer.js
+          npm test
+
+      - name: Build Windows NSIS Installer & Portable Executable
+        run: npm run build:win
+
+      - name: Generate SHA-256 Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\*.exe | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          } | Out-File -Encoding utf8 dist\SHA256SUMS.txt
+
+      - name: Upload Windows Installer Workflow Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidequest-obs-bridge-win-x64
+          path: |
+            packages/sidequest-obs-bridge/dist/*.exe
+            packages/sidequest-obs-bridge/dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release with Windows Installers
+        if: startsWith(github.ref, 'refs/tags/obs-bridge-v') || inputs.publish_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
+          name: SIDEQUEST OBS Bridge ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
+          generate_release_notes: true
+          files: |
+            packages/sidequest-obs-bridge/dist/*.exe
+            packages/sidequest-obs-bridge/dist/SHA256SUMS.txt

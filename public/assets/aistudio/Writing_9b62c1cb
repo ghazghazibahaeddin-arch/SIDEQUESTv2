@@ -1,0 +1,1775 @@
+SIDEQUEST NETWORK — Complete Product & Development Master Prompt
+
+1. Product Vision
+
+Build a complete, modern, scalable, multi-sided SaaS platform called SIDEQUEST NETWORK.
+
+Tagline:
+
+Connect Players. Power Communities. Improve Every Server.
+
+SIDEQUEST is a unified ecosystem for the FiveM and GTA community. It connects ordinary players, FiveM server owners, resource developers, 3D artists, map and MLO creators, Discord community owners, streamers, content creators, and managed FiveM hosting providers.
+
+The platform must not be a simple bug-reporting website, Discord bot, server directory, social network clone, or resource marketplace.
+
+It must combine:
+
+1. FIXLOOP — A cross-server issue reporting, troubleshooting, developer support, and fix verification network.
+2. Player Network — Player identity, profiles, achievements, contributions, saved servers, and community participation.
+3. Social Hub — A complete gaming-focused social network where users can post, communicate, follow people, discuss GTA and FiveM, and join communities.
+4. Server OS — An operations, diagnostics, resource management, and community management workspace for FiveM server owners.
+5. Developer Workbench — A professional development, version management, resource documentation, compatibility testing, and issue management workspace.
+6. Creator Hub — A workspace for streamers, YouTubers, editors, and gaming content creators.
+7. Community OS — Discord community management, tickets, moderation, onboarding, events, and analytics.
+8. Asset Creator Studio — A workspace for 3D artists, MLO creators, map designers, and asset developers.
+9. Managed Operations — Tools for managed FiveM service providers and hosting businesses.
+10. Network Intelligence — A shared connection layer that links servers, players, developers, resources, issues, fixes, communities, and creators.
+
+The platform should initially focus on FiveM and the existing GTA V ecosystem. It must not claim compatibility with GTA VI multiplayer, direct GTA VI integration, or unpublished Rockstar APIs.
+
+Build the system with a modular architecture so that future games and platforms can be supported without rebuilding the entire application.
+
+---
+
+2. Main Product Structure
+
+Create the following main navigation:
+
+- Home
+- Social
+- Discover
+- FIXLOOP
+- Servers
+- Developers
+- Creators
+- Communities
+- Messages
+- Notifications
+- My Profile
+- Workspace
+- Settings
+
+The navigation should adapt to the user's account type, permissions, and selected workspace.
+
+A user may have multiple roles simultaneously. For example, the same person can be a player, developer, server owner, streamer, and Discord community administrator.
+
+Do not create separate accounts for each role.
+
+Use one identity with multiple profiles and workspaces.
+
+Main Homepage
+
+Create a personalized homepage containing:
+
+- A welcome section.
+- Recently followed creators.
+- Followed servers.
+- Latest community discussions.
+- Trending FiveM discussions.
+- New resource releases.
+- Recently resolved issues.
+- Open issues affecting followed resources.
+- Recommended servers.
+- Recommended developers.
+- Upcoming community events.
+- Popular posts.
+- Suggested people to follow.
+- Quick access to report a problem.
+- Quick access to create a post.
+- Recently active communities.
+
+The homepage must be useful for ordinary players, not only developers or administrators.
+
+---
+
+3. FIXLOOP — Core Product
+
+FIXLOOP is the central technical product of SIDEQUEST.
+
+Its purpose is to connect players who encounter problems, server owners who need to diagnose them, and developers who need accurate information to reproduce and fix them.
+
+A. Player Reporting System
+
+Create a simple and powerful player-facing reporting system.
+
+Players must be able to report problems through:
+
+- A FiveM in-game resource.
+- A web reporting page.
+- A Discord integration.
+- A personal issue tracking page.
+
+The FiveM in-game reporting resource should be lightweight, configurable, and non-invasive.
+
+Provide an example command such as "/sqreport", configurable by server administrators.
+
+Reporting Features
+
+- One-click report.
+- Report categories.
+- Guided issue description.
+- Screenshot attachment.
+- Optional video attachment.
+- Optional reproduction steps.
+- Optional resource or feature selection.
+- Optional map location information.
+- Server identification.
+- Report timestamp.
+- Priority suggestion.
+- Duplicate detection.
+- Anonymous reporting where enabled.
+- Automatic reference number.
+- Report status tracking.
+- Follow-up comments.
+- Player confirmation after a fix.
+- Issue notification preferences.
+- Report history.
+- Public or private issue visibility depending on the server's configuration.
+
+Report Categories
+
+- UI and NUI problems.
+- Resource malfunction.
+- Script errors.
+- Gameplay bugs.
+- Map problems.
+- MLO issues.
+- Collision problems.
+- Vehicle problems.
+- Performance problems.
+- Crashes and disconnections.
+- Inventory problems.
+- Jobs and missions.
+- Other issues.
+
+The reporting interface should be simple enough that a casual player can use it without technical knowledge.
+
+Player Report Experience
+
+After submitting a report, the player receives:
+
+- Issue reference ID.
+- Private tracking link.
+- Current status.
+- Expected next step where known.
+- Ability to add more information.
+- Ability to confirm or dispute the resolution.
+
+A player must be able to submit a basic report without creating a SIDEQUEST account.
+
+Creating an account should unlock contribution history, saved reports, profile achievements, and additional features.
+
+---
+
+B. Server Owner Issue Console
+
+Build a professional dashboard for FiveM server owners.
+
+The dashboard should provide:
+
+Issue Inbox
+
+- All reported issues.
+- Filters by category.
+- Filters by severity.
+- Filters by resource.
+- Filters by version.
+- Filters by date.
+- Filters by status.
+- Duplicate grouping.
+- Search.
+- Assignment to staff.
+- Internal notes.
+- Player communication.
+- Developer communication.
+- Issue escalation.
+- Priority management.
+- Resolution deadlines.
+- Activity history.
+
+Issue Lifecycle
+
+Support these statuses:
+
+- New.
+- Needs Triage.
+- Investigating.
+- Awaiting Player Information.
+- Assigned to Developer.
+- Fix in Progress.
+- Fix Released.
+- Awaiting Verification.
+- Resolved.
+- Duplicate.
+- Won't Fix.
+- Reopened.
+
+Every status change must be stored in an auditable history.
+
+Resource Registry
+
+For each resource installed or registered by a server owner, store:
+
+- Resource name.
+- Developer.
+- Current declared version.
+- Framework.
+- Dependencies.
+- Requirements.
+- Installation source.
+- Official product link.
+- Documentation link.
+- Support link.
+- Last update.
+- Compatibility information.
+- Known issues.
+- Historical incidents.
+
+Server Diagnostics
+
+Display authorized operational information:
+
+- Server status.
+- Uptime.
+- CPU usage.
+- Memory usage.
+- Disk usage.
+- Network latency.
+- Resource warnings.
+- Restart events.
+- Crash incidents.
+- Database status.
+- Resource performance information where technically available.
+
+Server Health Dashboard
+
+Create an easy-to-understand overall health view.
+
+Do not invent a universal health score without showing its calculation.
+
+Show the actual components:
+
+- Connectivity.
+- Performance.
+- Current incidents.
+- Resource compatibility.
+- Last diagnostic report.
+- Backup status.
+- Monitoring connection status.
+
+Public Server Status Page
+
+Each server owner can create a customizable public status page with:
+
+- Server name.
+- Logo.
+- Description.
+- Current availability.
+- Public incidents.
+- Resolved incidents.
+- Maintenance announcements.
+- Recent technical updates.
+- Report issue button.
+- Discord link.
+- Website link.
+- Community information.
+
+The owner must control which operational information is public.
+
+Multi-Server Management
+
+Allow one organization to manage multiple FiveM servers.
+
+Include:
+
+- Server switching.
+- Centralized issue inbox.
+- Cross-server reports.
+- Permissions.
+- Resource inventory.
+- Aggregate analytics.
+- Incident management.
+- Organization roles.
+
+---
+
+4. FIXLOOP NETWORK INTELLIGENCE
+
+This is the most important long-term competitive advantage.
+
+Build a network that detects similar issues across participating servers without exposing private server information.
+
+Cross-Server Issue Correlation
+
+The system should identify reports that may describe the same problem.
+
+Compare:
+
+- Resource name.
+- Resource version.
+- Framework.
+- Framework version.
+- FiveM Artifact information.
+- Dependencies.
+- Error signatures.
+- Reproduction steps.
+- Diagnostic metadata.
+- Issue category.
+
+Group similar reports into a possible shared incident.
+
+Do not automatically declare the root cause without evidence.
+
+Display confidence and explain the signals used.
+
+Shared Issue Intelligence
+
+When a developer releases a fix, participating server owners who authorized notifications about that resource should be informed.
+
+Include:
+
+- Number of related reports.
+- Affected versions.
+- Tested environments.
+- Known workarounds.
+- Fix status.
+- Fix release reference.
+- Independent validation results.
+
+Private data must never become public just because it is part of a network-wide incident.
+
+Fix Verification
+
+A developer cannot mark an issue as verified merely by declaring it fixed.
+
+The platform must distinguish:
+
+- Developer says fixed.
+- Fix released.
+- Server tested the fix.
+- Player confirmed the problem disappeared.
+- Independently reproduced and validated.
+- Verification inconclusive.
+
+Allow multiple participating servers to test an available fix.
+
+Issue Intelligence Reports
+
+Generate useful reports for developers and server owners:
+
+- Most frequently reported issues.
+- Issues by version.
+- Issues by framework.
+- Regression patterns.
+- Frequently affected resources.
+- Mean time to resolution.
+- Recurring incidents.
+- Fix success rate.
+- Unresolved issues.
+- Reopened issues.
+
+Use aggregated and anonymized information where possible.
+
+---
+
+5. Developer Workbench
+
+Create a full workspace for FiveM developers and resource creators.
+
+A. Developer Profile
+
+Every developer can create a professional profile containing:
+
+- Name or studio name.
+- Profile image.
+- Biography.
+- Skills.
+- Framework experience.
+- Programming languages.
+- Projects.
+- Resources.
+- Supported environments.
+- Portfolio.
+- Documentation.
+- Release history.
+- Support availability.
+- Official marketplace links.
+- GitHub links when authorized.
+- Contact options.
+
+B. Resource Management
+
+Each resource should have its own page.
+
+Include:
+
+- Resource name.
+- Description.
+- Developer.
+- Current version.
+- Version history.
+- Change logs.
+- Requirements.
+- Dependencies.
+- Framework compatibility.
+- FiveM Artifact compatibility.
+- Installation guide.
+- Configuration guide.
+- Known issues.
+- Documentation.
+- Support.
+- Official acquisition link.
+- Release status.
+
+C. Compatibility Lab
+
+Create a testing workspace for resources.
+
+The developer must be able to define a test environment:
+
+- Framework.
+- Framework version.
+- FiveM Artifact.
+- Database.
+- Dependencies.
+- Resource configuration.
+- Test scenario.
+
+Test for:
+
+- Startup errors.
+- Missing dependencies.
+- Configuration errors.
+- Lua errors.
+- JavaScript/NUI errors.
+- Resource initialization.
+- Database connection.
+- Performance warnings.
+- Framework compatibility.
+- Regression after updates.
+
+Display test status:
+
+- Tested and Passed.
+- Tested with Warnings.
+- Failed.
+- Not Tested.
+- Inconclusive.
+
+Every test must record its environment and date.
+
+Never display an untested compatibility claim as verified.
+
+D. Release Management
+
+- Create releases.
+- Manage versions.
+- Publish release notes.
+- Mark beta releases.
+- Mark stable releases.
+- Track known issues.
+- Link fixes to issues.
+- Deprecate old versions.
+- Notify affected servers.
+- Link to official distribution channels.
+
+E. GitHub Integration
+
+Where authorized:
+
+- Connect repositories using official OAuth.
+- Link GitHub issues.
+- Link Pull Requests.
+- Display release information.
+- Track commit references.
+- Associate a fix with a release.
+- Synchronize issue status where supported.
+
+Do not request repository access beyond the necessary permissions.
+
+F. Developer Support Center
+
+- Support inbox.
+- Customer questions.
+- Issue assignments.
+- Support documentation.
+- Frequently asked questions.
+- Reproduction bundles.
+- Release support.
+- Maintainer teams.
+- Customer communication.
+
+The platform must complement official distribution channels, not operate an unauthorized store that sells or licenses third-party FiveM server content.
+
+---
+
+6. 3D Creator Studio — Maps, MLOs, and Assets
+
+Create a specialized workspace for:
+
+- FiveM map creators.
+- MLO creators.
+- 3D model artists.
+- Texture artists.
+- Prop creators.
+- Environment designers.
+- Vehicle asset creators where permitted.
+
+Artist Profiles
+
+- Portfolio.
+- Skills.
+- Projects.
+- Images.
+- Video previews.
+- Software used.
+- Asset types.
+- Project history.
+- Official publication links.
+- Contact information.
+
+Asset Project Management
+
+For each project include:
+
+- Project name.
+- Project owner.
+- Team members.
+- Project files.
+- Versions.
+- Preview images.
+- Documentation.
+- Dependencies.
+- File size.
+- Texture information.
+- LOD information.
+- Collision information.
+- Performance notes.
+- Testing results.
+- Revision history.
+
+Asset Quality Assurance
+
+Build automated checks for:
+
+- File integrity.
+- Missing files.
+- Texture sizes.
+- Polygon count.
+- Mesh warnings.
+- LOD validation.
+- Collision validation.
+- Material validation.
+- Resource size.
+- Model structure.
+- Project dependencies.
+
+Display precisely what was checked and what was not checked.
+
+Map QA
+
+- Map performance tests.
+- Collision tests.
+- Interior checks.
+- Model validation.
+- LOD checks.
+- Asset loading.
+- Preview environments.
+- Test reports.
+- Version comparisons.
+
+Collaboration
+
+- Tasks.
+- Comments.
+- Review requests.
+- Approval workflow.
+- File revisions.
+- Team roles.
+- Project status.
+- Delivery checklist.
+
+Provide official acquisition links for third-party assets. Do not distribute, resell, or sublicense content created by other creators through an unauthorized marketplace.
+
+---
+
+7. Managed FiveM Operations
+
+Create a dedicated workspace for managed hosting businesses and technical service providers.
+
+Provider Console
+
+- Multi-tenant management.
+- Customer accounts.
+- Server instances.
+- Resource allocation.
+- Customer permissions.
+- Server status.
+- Infrastructure usage.
+- Backup status.
+- Incidents.
+- Support tickets.
+- Service plans.
+- Usage reporting.
+
+Operational Automation
+
+Where supported by authorized APIs:
+
+- Provision a customer server.
+- Configure a service.
+- Start or stop an authorized server.
+- Restart.
+- Monitor.
+- Back up.
+- Restore.
+- Schedule maintenance.
+- Deploy approved updates.
+- Roll back a deployment.
+- Notify customers.
+
+Provider Analytics
+
+- Active customers.
+- Active servers.
+- Infrastructure usage.
+- Server uptime.
+- Incident history.
+- Support workload.
+- Response times.
+- Renewal information.
+- Capacity usage.
+
+White-Label Portal
+
+Allow eligible providers to customize the customer-facing interface with their own brand.
+
+Support:
+
+- Company logo.
+- Brand colors.
+- Custom domain if supported.
+- Customer support links.
+- Service descriptions.
+- Billing information.
+- Service status.
+
+Do not claim to provide authorized hosting services unless the required platform authorization has been established.
+
+---
+
+8. Community OS — Discord Communities
+
+Create a professional Discord community management product.
+
+Connect through official Discord OAuth and Bot APIs.
+
+Discord Connection
+
+- OAuth login.
+- Guild connection.
+- Bot installation.
+- Permission management.
+- Connection health.
+- Reconnection.
+- Role synchronization where authorized.
+- Audit history.
+
+Onboarding
+
+- Welcome messages.
+- Rules acceptance.
+- Language selection.
+- Interest selection.
+- Role assignment.
+- Custom forms.
+- Server application links.
+- SIDEQUEST PASS integration.
+- New-member guidance.
+
+Ticket System
+
+- General support.
+- Application tickets.
+- Bug reports.
+- Developer support.
+- Purchases and billing support.
+- Complaints.
+- Appeals.
+- Private staff tickets.
+
+Features:
+
+- Automatic ticket assignment.
+- Ticket priorities.
+- Staff notes.
+- Attachments.
+- History.
+- Status tracking.
+- Response time analytics.
+- Escalation.
+- Ticket archive.
+
+Moderation
+
+- Spam detection.
+- Link filtering.
+- Raid detection.
+- Warning history.
+- Staff permissions.
+- Moderation logs.
+- Appeal system.
+- Abuse reports.
+- Moderation analytics.
+
+Keep moderation records scoped to the community that created them. Do not create a shared public blacklist of people.
+
+Community Events
+
+- Event calendar.
+- Attendance.
+- Registrations.
+- Reminders.
+- Discord event integration where supported.
+- Community announcements.
+- Creator events.
+- Challenge registration.
+
+Community Analytics
+
+- New members.
+- Active members.
+- Member retention.
+- Membership churn.
+- Event participation.
+- Ticket workload.
+- Support resolution time.
+- Engagement.
+- Referral sources.
+
+---
+
+9. Creator Hub — Streamers and Content Creators
+
+Build a full creator management workspace.
+
+Creator Profile
+
+- Public creator page.
+- Social links.
+- Twitch and YouTube connections.
+- Content category.
+- Languages.
+- Audience information where available.
+- Community links.
+- Upcoming streams.
+- Challenges.
+- Events.
+- Portfolio.
+
+Campaign Builder
+
+Creators can build challenges and community events.
+
+Include:
+
+- Campaign title.
+- Description.
+- Rules.
+- Start and end dates.
+- Participation requirements.
+- Submission requirements.
+- Evidence review.
+- Leaderboard.
+- Participant management.
+- Campaign analytics.
+- Public shareable link.
+
+Streamer Live Tools
+
+- OBS browser overlays.
+- Live challenge leaderboard.
+- Participant highlights.
+- Live polls.
+- Community progress bar.
+- Event countdown.
+- Result notifications.
+- Submission queue.
+- Moderation tools.
+
+Creator Analytics
+
+- Campaign visits.
+- Starts.
+- Completions.
+- Verified submissions.
+- Shares.
+- Referrals.
+- Returning participants.
+- Engagement.
+- Community growth.
+
+Creator Clip Studio
+
+For content the creator has rights to process:
+
+- Video upload.
+- Audio transcription.
+- Moment detection.
+- Scene segmentation.
+- Vertical cropping.
+- Captions.
+- Arabic and English subtitles.
+- Brand templates.
+- Thumbnail generation.
+- Titles and descriptions.
+- Batch exports.
+- Review and approval.
+
+Respect the rights of creators, publishers, and platforms. Do not scrape or process arbitrary videos without proper permissions.
+
+---
+
+10. SOCIAL HUB — A Complete Gaming Social Network
+
+This is a major product module, not a small comments section.
+
+Create a dedicated social area where all SIDEQUEST users can interact even when they are not reporting issues or managing servers.
+
+The Social Hub should become a daily destination for the GTA and FiveM community.
+
+A. Social Home Feed
+
+Create a personalized feed showing content from:
+
+- Friends.
+- Followed players.
+- Developers.
+- Server owners.
+- FiveM communities.
+- Streamers.
+- 3D creators.
+- Managed providers.
+- Followed resources.
+- Followed projects.
+- Discussion groups.
+
+Users must be able to switch between:
+
+- For You.
+- Following.
+- FiveM.
+- GTA.
+- Servers.
+- Developers.
+- Creators.
+- Discussions.
+- Trending.
+
+Use a transparent ranking system based on relevance, recency, selected interests, and meaningful engagement.
+
+Do not optimize solely for outrage or controversy.
+
+B. Post Creation
+
+Users should be able to create:
+
+1. Text posts.
+2. Image posts.
+3. Video posts or permitted video links.
+4. Screenshot posts.
+5. Polls.
+6. Questions.
+7. Discussion posts.
+8. Technical announcements.
+9. Resource update posts.
+10. Server announcements.
+11. Project updates.
+12. Bug and issue discussions.
+13. Tutorials.
+14. Showcases.
+15. Event invitations.
+16. Creator highlights.
+17. Map and MLO previews.
+18. Work-in-progress development posts.
+
+Every post should support:
+
+- Text formatting.
+- Images.
+- Video previews where allowed.
+- Links.
+- Hashtags.
+- User mentions.
+- Server mentions.
+- Resource mentions.
+- Project references.
+- Visibility settings.
+- Comments.
+- Reactions.
+- Sharing.
+- Bookmarks.
+- Editing.
+- Deletion.
+- Reporting.
+
+Allow posts to reference existing SIDEQUEST objects.
+
+For example, a developer can publish a post directly linked to a resource release or resolved FIXLOOP issue.
+
+C. Social Interactions
+
+Implement:
+
+- Like and reactions.
+- Comment threads.
+- Reply to comments.
+- Reposts or shares.
+- Quote posts.
+- Bookmarks.
+- Follow users.
+- Follow organizations.
+- Follow developers.
+- Follow servers.
+- Follow resources.
+- Mention users.
+- Hashtags.
+- Trending discussions.
+- Post views where appropriate.
+- Report posts.
+- Block users.
+- Mute users.
+- Hide content.
+- Community rules.
+
+D. Friends & Connections
+
+Create two distinct relationship systems:
+
+- Following: one-way subscription to public content.
+- Friends: mutual connection for closer communication.
+
+Include:
+
+- Friend requests.
+- Accept and decline.
+- Remove friend.
+- Mutual friends.
+- Suggested people.
+- Shared communities.
+- Recently interacted users.
+- Friend activity preferences.
+- Privacy controls.
+
+E. Direct Messaging
+
+Build a secure private messaging system.
+
+Features:
+
+- One-to-one conversations.
+- Group chats.
+- Text messages.
+- Image attachments.
+- Permitted video links.
+- File attachments with type and size restrictions.
+- Message replies.
+- Reactions.
+- Read receipts with privacy controls.
+- Message requests.
+- Block and report.
+- Conversation search.
+- Mute conversations.
+- Archive conversations.
+- Unread counters.
+- Notifications.
+
+Allow users to control who can message them:
+
+- Everyone.
+- Friends only.
+- Followed users.
+- Nobody.
+
+Provide anti-spam protection and abuse reporting.
+
+F. Communities & Groups
+
+Users can create or join dedicated groups.
+
+Examples:
+
+- Arabic FiveM Community.
+- QBCore Developers.
+- Qbox Developers.
+- ESX Developers.
+- MLO Creators.
+- Map Artists.
+- Vehicle Creators.
+- Server Owners.
+- GTA Roleplay Players.
+- Streamer Communities.
+- FiveM Beginners.
+- Troubleshooting Groups.
+
+Each community should have:
+
+- Name.
+- Description.
+- Logo.
+- Cover image.
+- Categories.
+- Public, private, or invite-only visibility.
+- Members.
+- Roles.
+- Posts.
+- Discussions.
+- Rules.
+- Moderators.
+- Events.
+- Announcements.
+- Community search.
+- Join requests where required.
+
+Community owners can create channels such as:
+
+- General.
+- Help.
+- Questions.
+- Resources.
+- Showcase.
+- News.
+- Announcements.
+- Off-topic.
+- Events.
+
+Do not make communities dependent on Discord. They should work inside SIDEQUEST as independent social spaces.
+
+G. Social Search
+
+Users can search for:
+
+- People.
+- Posts.
+- Hashtags.
+- Communities.
+- Servers.
+- Developers.
+- Resources.
+- Events.
+- Discussions.
+- Tutorials.
+
+Add filters by category, relevance, recency, language, and engagement.
+
+H. Social Notifications
+
+Create a unified notification center for:
+
+- New followers.
+- Friend requests.
+- Messages.
+- Mentions.
+- Comments.
+- Replies.
+- Reactions.
+- Reposts.
+- Community invitations.
+- Event reminders.
+- Resource releases.
+- Issue updates.
+- Server announcements.
+- Developer responses.
+- Campaign participation.
+
+Users must be able to control each notification type.
+
+I. Social Safety & Moderation
+
+Provide:
+
+- Report post.
+- Report comment.
+- Report message.
+- Report profile.
+- Block and mute.
+- Spam prevention.
+- Rate limits.
+- Automated moderation assistance.
+- Human moderation queues.
+- Appeals.
+- Moderator roles.
+- Community-level moderation.
+- Admin-level moderation.
+- Evidence retention policies.
+- Privacy-safe enforcement.
+
+Do not expose private conversations to community owners or unrelated administrators.
+
+Do not create a global user blacklist.
+
+J. Social Engagement Tools
+
+Add features that encourage genuine interaction:
+
+- Weekly discussion prompts.
+- Featured community discussions.
+- Developer AMAs.
+- Server showcase posts.
+- Map and MLO showcases.
+- Community challenges.
+- Creator Q&A.
+- Resource update announcements.
+- Solved issue highlights.
+- Community polls.
+- Collaboration requests.
+
+The Social Hub must connect naturally to FIXLOOP, Server OS, Developer Workbench, and Creator Hub.
+
+It must not feel like a separate generic social application.
+
+---
+
+11. The Three Core Organic Growth Engines
+
+These are mandatory, first-class features of the platform.
+
+They must be designed into the product architecture from the beginning.
+
+Growth Engine 1 — Player Pass: One Identity Across Communities
+
+Create a portable player profile.
+
+Players receive a public or private profile link.
+
+The profile can contain:
+
+- Basic identity.
+- Selected interests.
+- Community memberships.
+- Approved participation credentials.
+- Verified contributions.
+- Challenge history.
+- Developer or creator achievements where relevant.
+- Portfolio links.
+
+A player joining a server can share only the information required by that server.
+
+The receiving server can issue a scoped credential that the player may reuse elsewhere.
+
+The player controls consent, visibility, duration, and revocation.
+
+The Pass must not claim to verify Rockstar, PlayStation, or Xbox account ownership without authorized integrations.
+
+Growth Engine 2 — Verified Resource Stack
+
+Create a unique public technical profile for every participating resource.
+
+It should show:
+
+- Developer.
+- Current declared release.
+- Supported frameworks.
+- Dependencies.
+- Compatibility tests.
+- Test environments.
+- Last test date.
+- Known issues.
+- Resolved issues.
+- Official acquisition link.
+- Documentation.
+- Support.
+
+Developers can embed a Resource Status Widget in their documentation.
+
+Server owners can connect their environment and participate in authorized compatibility testing.
+
+Players benefit indirectly because they can see clearer information about the server's technical environment.
+
+This feature must increase trust without allowing developers to purchase a fake verification badge.
+
+Growth Engine 3 — FIXLOOP Issue Network
+
+Each participating server can install an optional reporting resource.
+
+Players can report issues easily.
+
+Similar issues can be grouped across participating servers when permitted.
+
+Developers receive structured reports.
+
+Server owners can follow fixes.
+
+Players can confirm resolutions.
+
+Public issue pages and status links bring users into the network.
+
+The system must preserve server privacy and separate private incidents from publicly shared technical information.
+
+---
+
+12. Search & Discovery
+
+Create a central search system that can search:
+
+- Servers.
+- Communities.
+- Players.
+- Developers.
+- Creators.
+- Managed providers.
+- Resources.
+- Issues.
+- Fixes.
+- Maps.
+- MLO projects.
+- Events.
+- Posts.
+- Discussions.
+- Tutorials.
+
+Use semantic search where useful.
+
+Example queries:
+
+- Find a serious Arabic FiveM Roleplay server.
+- Find a QBCore developer.
+- Find a tested inventory resource.
+- Find an MLO creator specializing in interiors.
+- Find a FiveM hosting provider.
+- Find active GTA communities.
+- Find a tutorial about resource performance.
+- Find open issues involving a specific resource.
+
+Results must include clear relevance signals, not paid placement disguised as objective ranking.
+
+---
+
+13. Integration Ecosystem
+
+Design official and permission-based integrations.
+
+Potential integrations:
+
+- Discord OAuth2 and Bot API.
+- FiveM custom resource.
+- txAdmin where supported.
+- GitHub.
+- OBS Browser Source.
+- Hosting providers' APIs.
+- Twitch APIs.
+- YouTube APIs.
+- Email.
+- Webhooks.
+- Blender workflows where feasible.
+- Cfx public marketplace links.
+- Tebex integrations only within authorized capabilities.
+
+Every integration must have:
+
+- Permission scopes.
+- Connection status.
+- Revocation.
+- Error reporting.
+- Audit log.
+- Rate limits.
+- Data collection disclosure.
+
+Do not claim an API integration exists when it has not been implemented and tested.
+
+---
+
+14. Roles and Permissions
+
+Create role-based access control for the full platform.
+
+Roles:
+
+- Player.
+- Creator.
+- Streamer.
+- Community Owner.
+- Community Moderator.
+- Server Owner.
+- Server Administrator.
+- Server Staff.
+- Developer.
+- Developer Team Member.
+- 3D Artist.
+- Asset Team Member.
+- Managed Provider.
+- Provider Support Agent.
+- SIDEQUEST Moderator.
+- SIDEQUEST Administrator.
+- Enterprise Organization Owner.
+
+A single user can hold several roles.
+
+Allow organizations to create workspaces and invite team members.
+
+Sensitive operations require elevated permissions and audit logs.
+
+---
+
+15. Monetization
+
+Use a multi-sided SaaS model.
+
+Players
+
+Keep core participation free:
+
+- Account.
+- Player profile.
+- Basic social network.
+- Public server discovery.
+- Issue reporting.
+- Community participation.
+- Basic credentials.
+
+Optional premium features may include advanced organization of personal data and additional personalization.
+
+Creators
+
+Paid subscriptions for:
+
+- More campaigns.
+- Advanced analytics.
+- Team management.
+- OBS overlays.
+- Advanced community tools.
+- Media workflows.
+
+Community Owners
+
+Paid plans for:
+
+- Automation.
+- Advanced analytics.
+- Ticket management.
+- Multi-community management.
+- Advanced moderation workflows.
+
+Server Owners
+
+Paid plans for:
+
+- Multi-server management.
+- Advanced diagnostics.
+- Issue intelligence.
+- Resource inventory.
+- Monitoring history.
+- Deployment workflows where authorized.
+
+Developers
+
+Paid plans for:
+
+- Compatibility testing capacity.
+- Release management.
+- Team workspaces.
+- Issue intelligence.
+- Customer support management.
+- Advanced reporting.
+
+Managed Providers
+
+Paid enterprise plans for:
+
+- Multi-tenant control.
+- Customer management.
+- Operational automation.
+- Provider analytics.
+- White-label portals where allowed.
+
+Do not create an unauthorized marketplace for paid third-party FiveM server content.
+
+Resource acquisition and distribution must use the official channels and applicable licensing arrangements. FiveM server payment and monetization workflows must respect the current Creator Platform License Agreement and approved Tebex requirements.
+
+---
+
+16. Technical Architecture
+
+Build the platform as a modular, secure, scalable SaaS application.
+
+Choose an implementation stack based on demonstrated compatibility and team expertise.
+
+Suggested components:
+
+Frontend
+
+- Modern responsive web application.
+- Accessible design.
+- Component-based frontend.
+- Real-time interfaces where justified.
+- Mobile-first layouts.
+- RTL support.
+- Arabic and English localization.
+- Dark and light themes.
+
+Backend
+
+- Typed API.
+- Modular domain architecture.
+- Authentication.
+- Organization management.
+- Permissions.
+- Notifications.
+- Search.
+- Reporting.
+- Media processing.
+- Issue intelligence.
+- Analytics.
+
+Data Layer
+
+Use a relational database for core transactions.
+
+Design separate modules for:
+
+- Identity.
+- Organizations.
+- Players.
+- Servers.
+- Resources.
+- Developers.
+- Issues.
+- Reports.
+- Evidence.
+- Fixes.
+- Credentials.
+- Posts.
+- Comments.
+- Reactions.
+- Messages.
+- Communities.
+- Events.
+- Campaigns.
+- Subscriptions.
+- Audit logs.
+
+Use object storage for media.
+
+Use caching and queues where required.
+
+Use a search engine for full-text and semantic search where justified.
+
+Event System
+
+Define typed events such as:
+
+- PlayerReportCreated.
+- IssueGrouped.
+- IssueAssigned.
+- FixReleased.
+- FixVerified.
+- ResourceVersionDetected.
+- CompatibilityTestCompleted.
+- ServerIncidentCreated.
+- CommunityPostPublished.
+- MessageReceived.
+- CredentialIssued.
+- CredentialRevoked.
+- CampaignCompleted.
+
+Security
+
+Implement:
+
+- Tenant isolation.
+- Encryption in transit and at rest.
+- Role-based access.
+- Fine-grained data permissions.
+- Secure sessions.
+- Two-factor authentication for administrators.
+- API scopes.
+- Rate limits.
+- Signed webhooks.
+- Audit logs.
+- Secure file upload validation.
+- Malware scanning where appropriate.
+- Backups.
+- Disaster recovery.
+- Abuse reporting.
+- Privacy exports and deletion.
+
+Never collect passwords for Rockstar, PlayStation, Xbox, Discord, or other third-party accounts.
+
+Do not collect raw player identifiers, IP addresses, private messages, or full logs by default.
+
+Diagnostic integrations must be opt-in, transparent, and configurable.
+
+---
+
+17. Design Direction
+
+The visual identity should be premium, modern, and technology-focused.
+
+Use a cohesive visual language across all workspaces.
+
+Design principles:
+
+- Deep dark backgrounds as the default.
+- Carefully selected accent colors.
+- Clean typography.
+- Generous spacing.
+- Professional information hierarchy.
+- Clear data visualization.
+- High-quality cards.
+- Fast and responsive navigation.
+- Minimal unnecessary animation.
+- Strong mobile usability.
+- Modern dashboard layout.
+- Consistent icon system.
+- Professional empty states.
+- Clear loading and error states.
+- Accessible contrast.
+- RTL-first Arabic support where needed.
+
+Do not make the UI look like a generic admin template.
+
+Each role should have a tailored workspace, but the design system must remain consistent.
+
+Main Navigation
+
+Use a collapsible sidebar on desktop and an efficient navigation pattern on mobile.
+
+Social UI
+
+The Social Hub should feel like a polished modern gaming community network with:
+
+- Main feed.
+- Left navigation.
+- Central post column.
+- Optional right column for trending discussions, servers, and events.
+- Clear post composer.
+- Rich but uncluttered content cards.
+- Messenger interface.
+- Community pages.
+
+Operations UI
+
+Server, provider, and developer dashboards should use more information-dense layouts with filters, tables, charts, incident timelines, and detailed records.
+
+---
+
+18. Development and Delivery Requirements
+
+Do not stop at a landing page, static design, or clickable mockup.
+
+Build a functioning product.
+
+Deliver:
+
+1. Complete frontend.
+2. Working backend.
+3. Database schema and migrations.
+4. Authentication and authorization.
+5. Player-facing reporting flow.
+6. Server Owner Console.
+7. Developer Desk.
+8. Resource Registry.
+9. Issue correlation engine.
+10. Fix verification workflow.
+11. Discord integration.
+12. Public status pages.
+13. Full Social Hub.
+14. Direct messaging.
+15. Communities.
+16. Notifications.
+17. Search.
+18. Admin dashboard.
+19. API documentation.
+20. Integration documentation.
+21. Automated tests.
+22. Deployment documentation.
+23. Backup and recovery plan.
+24. Privacy and data handling documentation.
+
+If a third-party integration cannot be completed without credentials or authorization, build the adapter interface, connection settings, permission workflow, and honest disconnected state.
+
+Never simulate a successful live integration.
+
+Do not populate the production interface with fake activity or fictional verification statistics.
+
+Use explicitly labeled demo data in development and staging only.
+
+---
+
+19. Acceptance Criteria
+
+The product should not be considered ready until the following workflows work end to end.
+
+Player
+
+- Creates an account.
+- Creates a profile.
+- Follows a developer or server.
+- Joins a community.
+- Publishes a post.
+- Sends a message.
+- Reports a problem.
+- Uploads evidence.
+- Receives an issue tracking link.
+- Follows the resolution.
+- Confirms a fix.
+- Receives an approved contribution credential.
+
+Server Owner
+
+- Creates an organization.
+- Creates a server workspace.
+- Connects the supported FiveM integration.
+- Registers resources.
+- Receives player reports.
+- Groups duplicates.
+- Assigns issues.
+- Communicates with developers.
+- Publishes a status page.
+- Tracks fixes.
+- Reviews operational analytics.
+
+Developer
+
+- Creates a developer profile.
+- Registers a resource.
+- Adds version information.
+- Defines compatibility.
+- Receives issues.
+- Links a GitHub issue when authorized.
+- Releases a fix.
+- Publishes release notes.
+- Submits testing information.
+- Tracks resolution results.
+
+Creator
+
+- Creates a profile.
+- Connects permitted channels.
+- Creates a campaign.
+- Shares a public campaign link.
+- Receives participants.
+- Reviews submissions.
+- Displays a leaderboard.
+- Uses an OBS overlay.
+- Views campaign analytics.
+
+Community Owner
+
+- Connects a Discord guild.
+- Configures the bot.
+- Creates onboarding.
+- Creates ticket workflows.
+- Manages moderation.
+- Publishes events.
+- Views analytics.
+
+Social Hub
+
+- Creates a public or private post.
+- Attaches permitted media.
+- Comments.
+- Replies.
+- Reacts.
+- Reposts.
+- Follows users.
+- Sends a friend request.
+- Sends a direct message.
+- Creates group conversations.
+- Creates or joins a community.
+- Receives notifications.
+- Blocks and reports abusive users.
+- Searches posts and discussions.
+
+All permissions, privacy choices, and moderation rules must work correctly.
+
+---
+
+20. Development Priorities
+
+Build all modules using a shared architecture, but make the first usable product coherent.
+
+Priority 1:
+
+- Identity.
+- Permissions.
+- Player Reporting.
+- FIXLOOP Issue Management.
+- Server Console.
+- Developer Desk.
+- Resource Registry.
+- Social Feed.
+- Posts and Comments.
+- Direct Messages.
+- Notifications.
+
+Priority 2:
+
+- Cross-Server Issue Correlation.
+- Fix Verification.
+- Resource Health Profiles.
+- Discord Integrations.
+- Public Status Pages.
+- Communities and Groups.
+- Server Discovery.
+- Global Search.
+
+Priority 3:
+
+- Compatibility Lab.
+- Managed Provider Console.
+- Creator Hub.
+- OBS Widgets.
+- Campaigns.
+- Asset Creator Studio.
+- Map QA.
+- Developer APIs.
+
+Priority 4:
+
+- Advanced analytics.
+- Automated diagnostics.
+- Advanced social discovery.
+- Advanced integrations.
+- Enterprise workspaces.
+- Cross-network intelligence.
+
+Do not sacrifice the quality of identity, permissions, issue tracking, or social interaction to add more superficial features.
+
+---
+
+21. Product Philosophy
+
+SIDEQUEST must follow these principles:
+
+1. Free player participation is essential for organic growth.
+2. The platform must provide value even when a user is not a server owner or developer.
+3. Server owners must save real operational time.
+4. Developers must receive better technical information.
+5. Creators must gain measurable community value.
+6. Players must have control over their identities and data.
+7. Trust must be earned by evidence, not bought.
+8. Every public badge must have a defined meaning.
+9. Every cross-server data flow must be permission-based.
+10. The platform must complement existing tools where they already work well.
+11. No fake API integrations.
+12. No unauthorized content marketplace.
+13. No dependence on unpublished GTA VI APIs.
+14. No false claims about verified server reliability.
+15. Build a network that becomes more useful as legitimate participants join.
+
+Final Product Goal
+
+SIDEQUEST should become the place where:
+
+- Players discover communities, communicate, share experiences, report issues, and build a portable identity.
+- Server owners operate their communities, understand problems, manage resources, and improve reliability.
+- Developers maintain resources, track issues, test compatibility, and manage releases.
+- Creators engage audiences, run campaigns, and manage community content.
+- Discord owners operate communities more effectively.
+- Managed providers coordinate customer services and infrastructure.
+- 3D creators manage projects, assets, quality checks, and professional portfolios.
+
+The central network effect must connect these groups through shared but permission-controlled workflows.
+
+The final ambition is not to create another FiveM tool. It is to build the professional and social operating network connecting the people who build, run, maintain, and play within the FiveM ecosystem.

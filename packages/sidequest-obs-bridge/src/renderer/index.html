@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SIDEQUEST OBS Bridge</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+    body { margin: 0; padding: 20px; background: #0B0F17; color: #E2E8F0; }
+    .card { background: #111827; border: 1px solid #1E293B; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+    h1 { margin: 0 0 4px 0; font-size: 18px; color: #FFFFFF; }
+    h2 { margin: 0 0 10px 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #94A3B8; }
+    p.sub { margin: 0 0 14px 0; font-size: 12px; color: #94A3B8; }
+    label { display: block; font-size: 11px; color: #CBD5E1; margin-bottom: 4px; font-weight: 600; }
+    input[type="text"], input[type="url"], input[type="number"], input[type="password"] {
+      width: 100%; background: #0B0F17; border: 1px solid #334155; color: #F8FAFC;
+      padding: 8px 10px; border-radius: 8px; font-size: 13px; margin-bottom: 10px;
+    }
+    .row { display: grid; grid-template-columns: 1fr 110px; gap: 10px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    .stat-box { background: #0B0F17; border: 1px solid #1E293B; border-radius: 8px; padding: 8px; }
+    .stat-label { font-size: 10px; text-transform: uppercase; color: #64748B; }
+    .stat-val { font-size: 13px; font-weight: 600; font-family: ui-monospace, monospace; margin-top: 2px; color: #F8FAFC; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button { border: 1px solid transparent; border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    button.primary { background: #3B82F6; color: #FFFFFF; }
+    button.secondary { background: #1E293B; color: #E2E8F0; border-color: #334155; }
+    button.danger { background: rgba(239,68,68,0.16); color: #FCA5A5; border-color: rgba(239,68,68,0.4); }
+    .pill { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-family: ui-monospace, monospace; }
+    .ok { background: rgba(16,185,129,0.16); color: #6EE7B7; }
+    .warn { background: rgba(245,158,11,0.16); color: #FCD34D; }
+    .err { background: rgba(239,68,68,0.16); color: #FCA5A5; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    #scenes-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .scene-tag { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: #0B0F17; border: 1px solid #334155; }
+    .scene-tag.active { border-color: #3B82F6; color: #60A5FA; }
+    .check-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 12px; color: #CBD5E1; cursor: pointer; }
+    .check-row input { width: auto; margin: 2px 0 0 0; }
+  </style>
+</head>
+<body>
+  <h1>SIDEQUEST OBS Bridge</h1>
+  <p class="sub">Local OBS WebSocket v5 connector. Port 4455 stays strictly localhost-only; your OBS password never leaves your PC.</p>
+
+  <div class="card">
+    <h2>1. Pair with SIDEQUEST Creator Hub</h2>
+    <label for="sq-url">SIDEQUEST Platform URL</label>
+    <input id="sq-url" type="url" />
+    <label for="pairing-code">Single-Use Pairing Code (from Creator Hub → OBS & Streaming)</label>
+    <input id="pairing-code" type="text" placeholder="SQ-XXXX-XXXX" />
+    <div class="actions">
+      <button id="pair-btn" class="primary">Pair Desktop Bridge</button>
+      <button id="unpair-btn" class="danger">Disconnect Account</button>
+      <span id="pair-status" class="pill warn">Not paired</span>
+    </div>
+    <div id="overlay-wrap" style="margin-top:10px; display:none;">
+      <label>OBS Browser Source Overlay URL</label>
+      <div class="actions">
+        <input id="overlay-url" class="mono" type="text" readonly style="margin-bottom:0; flex:1;" />
+        <button id="copy-overlay-btn" class="secondary">Copy URL</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Local OBS Studio (WebSocket v5)</h2>
+    <div class="row">
+      <div>
+        <label for="obs-host">Local Host</label>
+        <input id="obs-host" type="text" value="127.0.0.1" />
+      </div>
+      <div>
+        <label for="obs-port">Port</label>
+        <input id="obs-port" type="number" value="4455" />
+      </div>
+    </div>
+    <label for="obs-pass">OBS WebSocket Password (stored locally in OS encrypted vault)</label>
+    <input id="obs-pass" type="password" placeholder="Leave blank only if OBS WebSocket auth is disabled" />
+    <div class="actions">
+      <button id="connect-obs-btn" class="primary">Connect Local OBS</button>
+      <button id="disconnect-obs-btn" class="secondary">Disconnect OBS</button>
+      <span id="obs-status" class="pill warn">OBS Disconnected</span>
+    </div>
+    <label class="check-row">
+      <input id="allow-remote-controls" type="checkbox" />
+      <span>
+        <strong>Allow Creator Hub Scene &amp; Source Controls</strong> (opt-in — strictly limited to scene switch, allowed source visibility, and browser source refresh configured in your SIDEQUEST Creator Hub).
+      </span>
+    </label>
+  </div>
+
+  <div class="card">
+    <h2>3. Live Telemetry &amp; Diagnostics</h2>
+    <div class="mono" id="telemetry-line">Current Scene: — · Streaming: No · Recording: No</div>
+    <div class="stats-grid">
+      <div class="stat-box"><div class="stat-label">FPS</div><div class="stat-val" id="stat-fps">0.0</div></div>
+      <div class="stat-box"><div class="stat-label">CPU</div><div class="stat-val" id="stat-cpu">0.0%</div></div>
+      <div class="stat-box"><div class="stat-label">Bitrate</div><div class="stat-val" id="stat-bitrate">0 kbps</div></div>
+      <div class="stat-box"><div class="stat-label">Skipped</div><div class="stat-val" id="stat-dropped">0</div></div>
+    </div>
+    <div id="scenes-list"></div>
+    <div id="command-log" class="mono" style="margin-top:8px; color:#94A3B8; font-size:11px;"></div>
+    <div id="error-banner" class="pill err" style="margin-top:10px; display:none;"></div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

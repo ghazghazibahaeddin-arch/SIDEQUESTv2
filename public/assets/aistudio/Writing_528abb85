@@ -1,0 +1,1287 @@
+SIDEQUEST NETWORK — DISCORD, TWITCH, YOUTUBE & VIRAL GROWTH ENGINE
+
+CRITICAL PRODUCT EXPANSION
+
+أريد توسيع SIDEQUEST NETWORK بإضافة نظام متكامل يربط Discord وTwitch وYouTube ويدعم نشر المحتوى والفعاليات والروابط الذكية وجلب مستخدمين جدد.
+
+لا أريد الاكتفاء بصفحات Connect أو عرض أسماء الحسابات المرتبطة.
+
+أريد أن تصبح هذه المنصات قنوات توزيع واكتشاف ومشاركة حقيقية لمنظومة SIDEQUEST.
+
+أنشئ وحدة مركزية:
+
+SIDEQUEST Connect & Growth Engine
+
+تعمل مع:
+
+- Discord.
+- Twitch.
+- YouTube.
+- OBS.
+- Blender.
+- Social Hub.
+- Discover.
+- Server OS.
+- Creator Hub.
+- Community OS.
+- Developer Workbench.
+- FIXLOOP.
+
+كل Integration يجب أن يعمل وفق API وصلاحياته الحقيقية.
+
+لا تخترع وظائف لا يوفرها المزود.
+
+لا تعرض عمليات ناجحة دون تنفيذ فعلي.
+
+---
+
+PART 1 — UNIFIED INTEGRATIONS CENTER
+
+أنشئ صفحة مركزية باسم:
+
+Integrations Center.
+
+تعرض كل الاتصالات بحسب Workspace الحالي.
+
+Categories:
+
+1. Identity Providers.
+2. Social Platforms.
+3. Community Platforms.
+4. Streaming Platforms.
+5. Desktop Applications.
+6. Development Tools.
+7. Server Agents.
+
+لكل Integration بطاقة تحتوي على:
+
+- Provider Name.
+- Connected Account.
+- Connected Workspace.
+- Connection Status.
+- Last Successful Sync.
+- Authorized Scopes.
+- Available Capabilities.
+- Disabled Capabilities.
+- Last Error.
+- Test Connection.
+- Reconnect.
+- Disconnect.
+
+Statuses:
+
+CONNECTED.
+DISCONNECTED.
+EXPIRED.
+NEEDS_PERMISSION.
+NEEDS_SETUP.
+ERROR.
+NOT_TESTED.
+
+لا تستخدم Connected لمجرد وجود صف Database.
+
+يجب تنفيذ طلب حقيقي للتحقق من صحة التكامل عندما يكون ذلك ممكناً.
+
+IMPORTANT AUTHENTICATION SEPARATION
+
+افصل تماماً بين:
+
+- Discord Login.
+- Discord Guild OAuth.
+- Discord Bot Installation.
+- Discord Webhook.
+- Twitch Login.
+- Twitch Channel Connection.
+- YouTube Google OAuth.
+- Google Sign-In.
+- Blender Add-on Connection.
+- OBS Device Pairing.
+- GitHub Login.
+- GitHub Repository Authorization.
+- FiveM Server Bridge.
+
+Google Sign-In لا يساوي YouTube Channel Connection.
+
+Twitch Login لا يمنح تلقائياً جميع Twitch API Permissions.
+
+Discord Login لا يعني أن Bot مثبت في Guild.
+
+Discord Webhook لا يعني وجود Bot قادر على قراءة الأحداث.
+
+Blender Add-on Connection وOBS Pairing ليسا Authentication Providers للمستخدم.
+
+---
+
+PART 2 — DISCORD CONNECT & COMMUNITY SYSTEM
+
+2.1 Discord Is a Community Gateway
+
+اجعل Discord جزءاً أساسياً من Community OS وServer OS وCreator Hub.
+
+Discord ليس مجرد Login Provider.
+
+أريد ثلاث طرق ربط مختلفة:
+
+A. Discord Account OAuth
+
+ربط هوية المستخدم بـ Discord.
+
+اعرض:
+
+- Username.
+- User ID.
+- Avatar.
+- Connection Status.
+
+استخدم Scopes المطلوبة فقط.
+
+B. Discord Guild / Bot Installation
+
+اسمح لمالك Discord Server بتثبيت SIDEQUEST Bot في Guild يختارها.
+
+قبل التثبيت اعرض:
+
+- اسم Bot.
+- ما الذي يستطيع فعله.
+- Permissions المطلوبة.
+- لماذا يحتاجها.
+- ما الذي لا يستطيع الوصول إليه.
+
+لا تطلب Administrator Permission إذا كان يمكن تنفيذ الوظائف بصلاحيات أقل.
+
+اسمح بربط أكثر من Guild عند دعم ذلك.
+
+C. Discord Webhook
+
+Webhook منفصل للإعلانات والتنبيهات الصادرة.
+
+وضح أنه Push-Only.
+
+لا تعتبر Webhook بديلاً عن Bot.
+
+2.2 Discord Integration Dashboard
+
+أنشئ صفحة كاملة:
+
+- Connected Guilds.
+- Bot Status.
+- Webhook Connections.
+- Channel Mappings.
+- Role Mappings.
+- Notification Rules.
+- Moderation Settings.
+- Sync History.
+- Integration Logs.
+
+2.3 Channel Mapping
+
+اسمح لصاحب السيرفر أو المجتمع بربط قنوات محددة:
+
+- Announcements.
+- Support.
+- FIXLOOP.
+- Developer Updates.
+- Live Notifications.
+- Community Events.
+- Moderation Alerts.
+
+لا تدخل كل قنوات Discord تلقائياً.
+
+يجب أن يختار المستخدم ما يريد ربطه.
+
+2.4 Discord Bot Features
+
+أنشئ Discord Bot مخصصاً لـ SIDEQUEST مع Slash Commands:
+
+"/sq status"
+يعرض الحالة العامة للسيرفر المرتبط إذا كان المستخدم يملك الصلاحية.
+
+"/sq report"
+ينشئ FIXLOOP Report.
+
+"/sq issue"
+يعرض معلومات البلاغ الذي يملك المستخدم صلاحية مشاهدته.
+
+"/sq fixloop"
+يعرض ملخص حالة البلاغات المسموح بها.
+
+"/sq event"
+يعرض فعاليات المجتمع.
+
+"/sq creator"
+يعرض حالة بث صانع المحتوى عندما يسمح بذلك.
+
+"/sq link"
+يعرض رابط دعوة SIDEQUEST أو صفحة السيرفر العامة.
+
+"/sq connect"
+يوجه المستخدم إلى ربط Discord مع حسابه في SIDEQUEST.
+
+كل Command يجب أن:
+
+- يتحقق من Discord User.
+- يحدد Workspace المرتبط.
+- يتحقق من Role.
+- يمنع الوصول إلى بيانات غير مصرح بها.
+- يستخدم Ephemeral Replies عند البيانات الخاصة.
+- يسجل Audit Event عند العمليات الحساسة.
+
+لا تجعل Bot يرسل رسائل جماعية غير مطلوبة.
+
+لا تقرأ رسائل كل القنوات بصورة افتراضية.
+
+استخدم Interaction API والـ Gateway والـ Intents وفق الحاجة.
+
+2.5 Discord Community Synchronization
+
+عندما يسمح المستخدم:
+
+- ينشر SIDEQUEST Announcements إلى قناة Discord.
+- ينشر Creator Go-Live Notification.
+- ينشر Community Event.
+- ينشر Fix Release Notice.
+- ينشر Server Maintenance Notice.
+- يرسل Support Notification.
+
+لا تكرر نفس الإشعار عند وصول Webhook مرتين.
+
+استخدم Idempotency.
+
+2.6 Discord Onboarding Funnel
+
+أنشئ صفحة:
+
+Connect Your Discord Community.
+
+الرحلة:
+
+1. المستخدم يدخل SIDEQUEST.
+2. يختار Discord.
+3. يربط حسابه.
+4. يختار Guild أو يثبت Bot.
+5. يحدد القنوات.
+6. يختار الرسائل المسموح بها.
+7. يختبر الاتصال.
+8. تظهر حالة Connected.
+9. يحصل على روابط دعوة SIDEQUEST.
+10. يستطيع مشاركة المجتمع مع أعضائه.
+
+أنشئ رسائل دعوة جاهزة للنسخ، لكن لا ترسل DM إلى أعضاء Discord تلقائياً.
+
+---
+
+PART 3 — TWITCH CREATOR INTEGRATION
+
+3.1 Twitch Workspace Connection
+
+أنشئ داخل Creator Hub صفحة:
+
+Twitch Studio Connection.
+
+المستخدم يستطيع ربط أكثر من Twitch Channel عندما يدعم نموذج الحساب ذلك.
+
+لكل Channel:
+
+- Channel Name.
+- Broadcaster ID.
+- Avatar.
+- Live Status.
+- Last Sync.
+- Authorized Scopes.
+- Connection Health.
+
+3.2 Twitch Live Dashboard
+
+اعرض فقط البيانات الحقيقية:
+
+- Online / Offline.
+- Stream Title.
+- Game/Category.
+- Stream Started At.
+- Viewer Count إن كان متاحاً.
+- Thumbnail.
+- Channel URL.
+- Latest Clips.
+
+لا تعرض Viewer Count عندما لا تتوفر البيانات.
+
+3.3 Twitch EventSub
+
+استخدم EventSub للاشتراك في الأحداث التي يحتاجها المستخدم.
+
+أمثلة:
+
+- Stream Online.
+- Stream Offline.
+- Channel Update.
+- Follow أو Subscription Events إذا كانت الصلاحيات تسمح.
+- Channel Points Events عند تفعيلها وامتلاك Scopes اللازمة.
+
+اختر Webhooks أو WebSockets أو النقل المناسب بحسب بيئة الخدمة.
+
+تحقق من:
+
+- Webhook Signature.
+- Challenge Verification.
+- Subscription Status.
+- Revocation.
+- Duplicate Notifications.
+- Retry Handling.
+- Event Idempotency.
+
+لا تراقب أحداثاً غير ضرورية.
+
+لا تطلب Scopes أكبر من احتياج الميزة.
+
+3.4 Twitch Clips Studio
+
+أنشئ:
+
+- Imported Clips.
+- Create Clip عندما يسمح Twitch API.
+- Clip Processing State.
+- Clip Edit Link.
+- Clip Metadata.
+- Clip Campaign.
+- Clip Share Page.
+- Clip Notes.
+- Clip Markers.
+- Clip Performance Data عند توفرها.
+
+إنشاء Twitch Clip عملية غير متزامنة.
+
+لا تعرضها Published بمجرد إرسال الطلب.
+
+تحقق من ظهور الـ Clip أو اكتمال العملية حسب API.
+
+استخدم clips:edit عند الحاجة واحصل على موافقة صاحب القناة.
+
+3.5 Twitch Chat and Community
+
+إذا كانت الصلاحيات والـ API تسمح:
+
+- دعم Chat Integration.
+- Stream Announcements.
+- Bot Commands.
+- Community Alerts.
+- Selected Chat Event Notifications.
+
+لا تجعل SIDEQUEST Bot يقرأ كل رسائل Twitch دون حاجة.
+
+اجعل المستخدم يحدد ما الذي يريد مزامنته.
+
+3.6 Twitch Creator Growth
+
+أضف:
+
+- Go-Live Share Page.
+- Public Creator Live Badge.
+- Shareable Stream Links.
+- Live Event Landing Page.
+- Twitch Clip Pages.
+- Campaign Tracking.
+- Community Notifications.
+- Discord Announcements.
+- OBS Overlay Widgets.
+- Creator Profile.
+
+عندما يبدأ البث فعلياً:
+
+1. يصل Twitch EventSub.
+2. يتم تحديث Live State.
+3. يتم تحديث Creator Profile.
+4. يمكن إرسال Notification للمتابعين.
+5. يمكن مشاركة البث في Community.
+6. يمكن تشغيل Discord Announcement إذا كان مفعلًا.
+7. يمكن تحديث OBS Overlay.
+8. يمكن ربط البث بـ Campaign أو Server Event.
+
+كل ذلك بحسب تفضيلات Creator والصلاحيات.
+
+---
+
+PART 4 — YOUTUBE CREATOR INTEGRATION
+
+4.1 YouTube Studio Connection
+
+افصل Google Sign-In عن YouTube Channel Connection.
+
+أنشئ صفحة:
+
+YouTube Studio Connection.
+
+بعد الربط اعرض:
+
+- Channel Name.
+- Channel ID.
+- Channel Thumbnail.
+- Channel URL.
+- Connection Status.
+- Authorized Scopes.
+- Last Sync.
+- API Quota Health.
+
+لا تعرض القناة Connected إذا لم يتم تنفيذ API Request ناجح.
+
+4.2 Channel and Video Manager
+
+أنشئ:
+
+- My Channels.
+- Videos.
+- Playlists.
+- Video Details.
+- Campaign Links.
+- Shared Videos.
+- Video Notes.
+- Publication Metadata.
+- Video Links.
+
+احصل على المعلومات من YouTube Data API المسموح بها.
+
+لا تستخدم Scraping لتجاوز API Permissions.
+
+4.3 Captions & Transcript Center
+
+أكمل الوظائف المسموح بها فقط.
+
+يجب أن يفرق النظام بين:
+
+- Transcript Available.
+- User Authorized.
+- Caption Track Available.
+- Caption Download Permitted.
+- Permission Missing.
+- Not Available.
+- API Error.
+
+لا تحاول استخراج Captions من أي فيديو عام دون صلاحية.
+
+إذا كان الفيديو لا يملكه المستخدم أو لا يملك صلاحية إدارة Captions، أظهر السبب.
+
+4.4 YouTube Content Workflow
+
+اسمح للمستخدم بإعداد:
+
+- Video Title Draft.
+- Description Draft.
+- Hashtags.
+- Thumbnail Assets.
+- Campaign Link.
+- Related Server.
+- Related Community.
+- Creator Notes.
+- Publish Checklist.
+
+يمكن تنفيذ Upload/Publish عبر API فقط إذا كانت الصلاحيات ومشروع Google والـ API تسمح بذلك.
+
+إذا لم يكن النشر المباشر متاحاً:
+
+- جهز Content Package.
+- وفر زر Copy.
+- وفر Open YouTube Studio.
+- لا تدّعِ أن الفيديو تم نشره.
+
+4.5 YouTube API Quota Management
+
+أنشئ Quota Manager.
+
+تتبع:
+
+- API Requests.
+- Endpoint.
+- Quota Cost.
+- Remaining Budget.
+- Daily Reset.
+- Errors.
+- Cache Status.
+
+لا تجعل المستخدمين يشغلون Search أو Captions Calls بصورة غير محدودة.
+
+استعمل:
+
+- Caching.
+- Pagination.
+- Deduplication.
+- Background Sync.
+- Per-Workspace Quotas.
+
+اعرض تنبيه عند اقتراب الحد.
+
+لا تتجاوز Quota أو تتحايل على القيود.
+
+4.6 YouTube Creator Growth
+
+أنشئ:
+
+- Public Creator Page.
+- Channel Links.
+- Video Share Pages.
+- Playlist Pages.
+- Campaign Pages.
+- Content Calendar.
+- Community Announcements.
+- Related Server Links.
+- Creator Link in Bio.
+- Share Kits.
+- Embed Cards حيث يسمح ذلك.
+
+لا تحفّز أو تكافئ المشاهدين مقابل:
+
+- Video Views.
+- Likes.
+- Subscriptions.
+- Shares.
+- Comments.
+
+لا تشترط الاشتراك في قناة لمشاهدة محتوى YouTube.
+
+لا تنشئ View Exchange أو Engagement Rewards.
+
+يمكن أن تقدم SIDEQUEST مزايا مقابل التسجيل الحقيقي أو إنشاء Workspace أو استخدام منتج مستقل، لكن لا تربط هذه المكافآت بتفاعل مصطنع على YouTube.
+
+---
+
+PART 5 — SIDEQUEST SMART LINK STUDIO
+
+هذه واحدة من أهم وظائف الانتشار.
+
+أنشئ وحدة مركزية:
+
+Smart Link Studio
+
+تسمح لكل Workspace بإنشاء روابط قصيرة وعامة قابلة للمشاركة.
+
+5.1 Supported Link Types
+
+- Server Profile Link.
+- Server Join/Community Link.
+- Player Profile Link.
+- Creator Link in Bio.
+- Twitch Live Link.
+- YouTube Video Link.
+- YouTube Channel Link.
+- Discord Community Link.
+- Developer Portfolio Link.
+- Resource Release Link.
+- 3D Portfolio Link.
+- Blender Project Preview Link.
+- Campaign Link.
+- Event Registration Link.
+- FIXLOOP Public Resolution Link.
+- Workspace Invitation Link.
+- Referral Link.
+- OBS Overlay Share Link.
+
+كل Link يجب أن يملك:
+
+- Unique ID.
+- Short Slug.
+- Destination.
+- Owner Workspace.
+- Creator.
+- Campaign.
+- Source Platform.
+- Created At.
+- Expiry.
+- Use Limits عند الحاجة.
+- Visibility.
+- Revocation State.
+- Analytics Configuration.
+
+5.2 Link Builder Interface
+
+Inputs:
+
+- Link Name.
+- Link Destination.
+- Destination Type.
+- Campaign.
+- Channel.
+- Source.
+- Optional Expiry.
+- Maximum Uses.
+- Password Protection عند الحاجة.
+- Public / Private.
+- Share Image.
+- Description.
+
+Outputs:
+
+- Short URL.
+- QR Code.
+- Open Preview.
+- Copy.
+- Native Share.
+- Download QR.
+- Link Analytics.
+
+لا تسمح للمستخدم بإنشاء Open Redirect إلى مواقع ضارة.
+
+استعمل Destination Allowlist أو Safe Redirect Validation.
+
+لا تكشف Signed Tokens الخاصة بالدخول إلى Workspace.
+
+5.3 Smart Routing
+
+اسمح للمالك بتحديد مسار الوجهة.
+
+أمثلة:
+
+- Mobile Visitors → Mobile Landing Page.
+- Desktop Visitors → Desktop Page.
+- Discord Visitors → Discord-Focused Landing Page.
+- Twitch Visitors → Creator Page.
+- Campaign Visitors → Campaign Landing Page.
+
+لكن لا تجمع Device Fingerprints غير الضرورية.
+
+لا تتجاوز موافقة المستخدم على التتبع.
+
+5.4 Preview Cards
+
+عند مشاركة رابط SIDEQUEST يجب أن يظهر:
+
+- Product/Server/Creator Image.
+- Title.
+- Description.
+- Creator/Owner.
+- Verified Information إن كانت موثقة.
+- Action Button.
+
+استخدم Open Graph Metadata وTwitter/X Card Metadata عندما يكون مناسباً.
+
+لا تضع معلومات خاصة في Metadata العامة.
+
+5.5 QR Code
+
+أنشئ QR لكل نوع رابط.
+
+استخدم:
+
+- Server QR.
+- Community QR.
+- Creator QR.
+- Event QR.
+- Campaign QR.
+- Player Report QR.
+- FIXLOOP Report QR.
+
+يمكن تنزيل QR بصيغ مناسبة للطباعة.
+
+لا تحوّل QR إلى مفتاح صلاحيات.
+
+---
+
+PART 6 — VIRAL GROWTH ENGINE
+
+أريد وظائف حقيقية تساعد SIDEQUEST على اكتساب مستخدمين.
+
+لا أريد نظام Spam أو دعوات عشوائية أو مشاركة إجبارية.
+
+6.1 Invite & Referral System
+
+كل User وWorkspace يمكنه إنشاء رابط دعوة.
+
+أنواع الدعوات:
+
+- Invite a Player.
+- Invite a Creator.
+- Invite a Developer.
+- Invite a Server Owner.
+- Invite a Moderator.
+- Invite a 3D Artist.
+- Invite a Community.
+- Invite a Team Member.
+
+عند فتح الرابط:
+
+1. يرى الزائر صفحة توضح سبب الدعوة.
+2. يمكنه مشاهدة المعلومات العامة.
+3. ينشئ حساباً.
+4. يتم حفظ Attribution.
+5. يكمل Onboarding.
+6. ينشئ أو ينضم إلى Workspace.
+7. يتم تسجيل Conversion.
+
+6.2 Referral Tracking
+
+اعرض:
+
+- Link Clicks.
+- Signups.
+- Confirmed Accounts.
+- Workspaces Created.
+- First Integration Connected.
+- First Meaningful Action.
+- Activated Members.
+
+لا تحتسب المستخدم Bots أو التسجيلات الوهمية.
+
+لا تعتمد على Click Count فقط.
+
+استخدم:
+
+- Rate Limiting.
+- Bot Detection.
+- Duplicate Account Checks.
+- Abuse Monitoring.
+- Referral Attribution Rules.
+- Reversal on Fraud.
+
+6.3 Growth Rewards
+
+يمكن إنشاء برنامج مكافآت SIDEQUEST على إجراءات حقيقية داخل SIDEQUEST.
+
+أمثلة:
+
+- مستخدم جديد أكمل إنشاء حساب.
+- مستخدم أنشأ Workspace.
+- صاحب سيرفر نجح في ربط FXServer.
+- مطور أكمل مشروعاً موثقاً.
+- مجتمع أكمل إعداداً فعلياً.
+
+لا تمنح نقاطاً مقابل شراء YouTube Views أو Likes أو Subscriptions أو Comments أو Fake Twitch Engagement.
+
+لا تجعل المكافآت حافزاً لإرسال Spam.
+
+اجعل قواعد البرنامج شفافة ومعلنة.
+
+6.4 Public Share Pages
+
+أنشئ صفحات عامة:
+
+- /server/{slug}
+- /creator/{slug}
+- /community/{slug}
+- /developer/{slug}
+- /project/{slug}
+- /campaign/{slug}
+- /event/{slug}
+- /resolution/{slug}
+- /video/{slug}
+
+كل صفحة:
+
+- Responsive.
+- Search Friendly.
+- Accessible without sign-in إذا كان المحتوى Public.
+- تحتوي CTA مناسبة.
+- تحترم الخصوصية.
+- تعرض بيانات موثقة فقط.
+
+أمثلة:
+
+Server Page:
+
+- Overview.
+- Verified Status.
+- Community.
+- Events.
+- Team.
+- Join Information.
+- FIXLOOP Public Resolutions.
+
+Creator Page:
+
+- Twitch.
+- YouTube.
+- Live Status.
+- Latest Public Videos.
+- Clips.
+- Campaigns.
+- Social Links.
+- Follow on SIDEQUEST.
+
+Developer Page:
+
+- Projects.
+- Framework Skills.
+- Releases.
+- Documentation.
+- Contact.
+- Collaboration Invitations.
+
+3D Artist Page:
+
+- Portfolio.
+- Projects.
+- Previews.
+- Skills.
+- Contact.
+- Collaboration Requests.
+
+6.5 Link-in-Bio
+
+أنشئ Link-in-Bio Builder لصناع المحتوى.
+
+يستطيع:
+
+- اختيار Theme.
+- وضع صورة.
+- إضافة Biography.
+- ربط Twitch.
+- ربط YouTube.
+- ربط Discord.
+- إضافة Creator Campaigns.
+- إضافة Stream Links.
+- إضافة Server Community.
+- إضافة Projects.
+- إضافة Latest Clips.
+- ترتيب الروابط.
+
+كل Link يمكن تفعيله أو تعطيله.
+
+لا تعرض Connected Accounts غير المصرح بنشرها.
+
+6.6 Public Widgets & Embeds
+
+أنشئ Widgets قابلة للتضمين في مواقع خارجية:
+
+- Server Status Badge.
+- Live Now Badge.
+- Community Event Badge.
+- Creator Profile Card.
+- Latest Video Card.
+- Public FIXLOOP Resolution Card.
+- Developer Release Card.
+- 3D Portfolio Preview.
+
+استخدم:
+
+- iframe أو طريقة Embed معزولة.
+- Public Scoped Tokens.
+- Revocation.
+- Rate Limiting.
+- Content Visibility Checks.
+
+لا تسمح بقراءة Private Data عن طريق Embed Token.
+
+6.7 Share Kit Generator
+
+لأي عنصر، يمكن للمستخدم الضغط على Share.
+
+جهز له:
+
+- Share URL.
+- QR Code.
+- Thumbnail.
+- Short Caption.
+- Discord Message.
+- Twitch Announcement Copy عند الحاجة.
+- YouTube Description Text عند الحاجة.
+- Generic Social Caption.
+- Copy Link.
+- Native Share.
+
+لا تدّعِ نشر شيء على منصة خارجية إلا إذا نفذ API العملية بنجاح.
+
+6.8 Creator Campaign Growth
+
+اجعل Creator يستطيع إنشاء Campaign مرتبطة بـ:
+
+- Server.
+- Community.
+- Event.
+- Twitch Live.
+- YouTube Video.
+- OBS Production Session.
+
+يمكنه مشاركة رابط حملة فريد لكل قناة.
+
+اعرض Attribution:
+
+- Visits.
+- Signups.
+- Event Registrations.
+- Community Joins.
+- Campaign Participants.
+
+لا تحول هذا النظام إلى بيع مشاهدات أو مكافآت لاشتراك YouTube.
+
+6.9 Server Referral Growth
+
+صاحب السيرفر يستطيع:
+
+- إنشاء رابط دعوة عام.
+- QR.
+- Server Landing Page.
+- Invite Codes.
+- Community Join Link.
+- Referral Campaign.
+- Player Onboarding Link.
+- Event Link.
+
+بعد دخول اللاعب:
+
+- يرى معلومات السيرفر.
+- يتعرف على المجتمع.
+- يستطيع إنشاء حساب.
+- يستطيع إرسال Report.
+- يتلقى دعوة للانضمام إلى Community عند رغبته.
+
+لا تجعل SIDEQUEST تجمع معلومات Discord Members دون صلاحيات واضحة.
+
+6.10 Developer Referral Growth
+
+المطور يستطيع:
+
+- مشاركة Resource Project.
+- مشاركة Release Notes.
+- دعوة Tester.
+- إنشاء Beta Invitation.
+- طلب Code Review.
+- نشر Documentation.
+- استقبال Feedback.
+
+كل Feedback يربط بالمشروع والإصدار.
+
+6.11 Shareable FIXLOOP Success
+
+عند حل مشكلة:
+
+- يمكن للمالك إنشاء Resolution Page عامة.
+- إزالة أسماء اللاعبين الخاصة.
+- إزالة Logs الحساسة.
+- إزالة Tokens.
+- عرض ملخص المشكلة والإصلاح.
+- عرض إصدار المورد الذي أصلحها.
+- عرض تاريخ الإصلاح.
+
+يستطيع صاحب السيرفر مشاركة الرابط في Discord أو Social Hub.
+
+هذه ميزة انتشار ممتازة لأنها تُظهر القيمة الحقيقية للمنصة.
+
+---
+
+PART 7 — CROSS-PLATFORM DISTRIBUTION CENTER
+
+أنشئ صفحة:
+
+SIDEQUEST Distribution Center
+
+تسمح للمستخدم بإعداد محتوى أو إعلان واحد ثم اختيار الوجهات التي يريد مشاركته فيها.
+
+Targets:
+
+- SIDEQUEST Feed.
+- Discord Webhook.
+- Discord Bot Announcement إذا كانت الصلاحيات تسمح.
+- Twitch Channel Information أو Event حسب API.
+- YouTube Content Preparation أو Publishing إذا كانت الصلاحيات تسمح.
+- Community Announcement.
+- Server Public Page.
+- Creator Link-in-Bio.
+
+استخدم Composer واحداً.
+
+لكن أنشئ Platform-Specific Preview لكل وجهة.
+
+اعرض:
+
+- What Will Be Shared.
+- Target Account.
+- Permission Status.
+- Preview.
+- Publish Method.
+- Expected Result.
+
+بعد النشر، احفظ نتيجة كل وجهة منفصلة:
+
+- Published.
+- Failed.
+- Permission Missing.
+- Needs User Action.
+- Not Supported.
+
+لا تعرض نجاحاً عاماً عندما نجحت وجهة وفشلت أخرى.
+
+Cross-posting
+
+اسمح بإنشاء:
+
+- Main Post.
+- Short Announcement.
+- Discord Version.
+- Creator Campaign Version.
+- Community Version.
+- Event Version.
+
+لا تنشر تلقائياً في منصات خارجية دون موافقة صريحة لكل وجهة أو Automation محدد مسبقاً.
+
+---
+
+PART 8 — GROWTH ANALYTICS
+
+أنشئ Dashboard:
+
+SIDEQUEST Growth Analytics.
+
+Metrics:
+
+- Public Page Views.
+- Smart Link Clicks.
+- QR Visits.
+- Unique Consented Visitors.
+- Account Signups.
+- Workspace Creations.
+- First Integration Connection.
+- Activated Server Workspaces.
+- Creator Channel Connections.
+- Discord Community Connections.
+- Referral Conversions.
+- Campaign Registrations.
+- Return Usage.
+
+Attribution:
+
+- Referrer.
+- Source Platform.
+- Campaign.
+- Link ID.
+- Workspace.
+- Conversion Event.
+
+لا تستخدم Fingerprinting.
+
+لا تتعقب المستخدم عبر مواقع مختلفة دون أساس قانوني وموافقة مناسبة.
+
+وفر Analytics Privacy Controls.
+
+---
+
+PART 9 — INTEGRATION SECURITY & POLICY GUARDRAILS
+
+Discord
+
+- Minimum Permissions.
+- Bot/Webhook Separation.
+- Interaction Authentication.
+- Rate Limit Handling.
+- No Unsolicited Mass DMs.
+- No Default Full Message Access.
+- Explicit Channel Mapping.
+
+Twitch
+
+- Request minimum OAuth scopes.
+- Store Tokens securely.
+- Validate EventSub Signatures.
+- Handle revocations.
+- Handle duplicate events.
+- Verify Clips asynchronously.
+- Do not fabricate Viewer Metrics.
+
+YouTube
+
+- Respect API Quotas.
+- Respect OAuth scopes.
+- Respect Captions Permissions.
+- Do not scrape protected data.
+- Do not incentivize views, likes, shares, subscriptions, or comments.
+- Do not artificially gate video access.
+- Respect YouTube API Developer Policies.
+
+Links
+
+- Safe Redirects.
+- Token Expiry.
+- Revocable Invites.
+- Rate Limiting.
+- Abuse Reports.
+- Spam Prevention.
+- Privacy-Aware Analytics.
+- No Secret Leakage.
+
+---
+
+PART 10 — TESTING
+
+نفذ E2E Tests حقيقية.
+
+Discord Tests
+
+- OAuth.
+- Guild Authorization.
+- Bot Installation.
+- Permission Check.
+- Webhook Test.
+- Slash Commands.
+- Selected Channel Posting.
+- Role Checks.
+- Revocation.
+- Duplicate Event.
+- Rate Limit.
+
+Twitch Tests
+
+- OAuth.
+- Channel Identity.
+- Stream Online Event.
+- Stream Offline Event.
+- EventSub Verification.
+- Clip Creation if authorized.
+- Clip Completion Poll.
+- Creator Page Update.
+- Discord Announcement.
+- Token Expiry.
+- Revocation.
+
+YouTube Tests
+
+- Google OAuth.
+- YouTube Channel Connection.
+- Channel Metadata.
+- Video Metadata.
+- Authorized Playlist Access.
+- Captions Permission.
+- API Quota Tracking.
+- Token Refresh.
+- Disconnect.
+- Quota Exhaustion Handling.
+
+Growth Tests
+
+- Generate Smart Link.
+- Open Public Page.
+- Generate QR.
+- Expire Link.
+- Revoke Link.
+- Referral Attribution.
+- Signup Conversion.
+- Workspace Activation.
+- Bot Spam Prevention.
+- Analytics Privacy.
+- Preview Metadata.
+- Mobile Sharing.
+
+Cross-Platform Journey
+
+1. Creator starts Twitch Stream.
+2. Twitch EventSub reports Live.
+3. SIDEQUEST updates Creator Page.
+4. OBS Overlay updates.
+5. Creator publishes in SIDEQUEST.
+6. Discord Bot posts announcement in selected channel.
+7. A Discord user opens Smart Link.
+8. The visitor sees Creator Page.
+9. Visitor creates SIDEQUEST Account.
+10. Visitor follows Creator.
+11. Creator sees genuine new follower activity.
+12. Visitor joins a Community.
+13. Activity appears in permitted analytics.
+
+نفّذ هذا السيناريو بحسابات اختبار.
+
+لا تستخدم مشاهدات أو تفاعلات مزيفة.
+
+---
+
+PART 11 — UX AND PRODUCT PLACEMENT
+
+أضف في Global Navigation:
+
+- Integrations Center.
+- Smart Link Studio.
+- Distribution Center.
+- Growth Analytics.
+
+داخل Creator Hub:
+
+- Twitch Studio.
+- YouTube Studio.
+- OBS Production Studio.
+- Link in Bio.
+- Campaign Growth.
+- Distribution.
+
+داخل Server OS:
+
+- Discord Community Integration.
+- Server Invite Links.
+- QR Codes.
+- Public Server Page.
+- Community Growth.
+- Shareable FIXLOOP Resolutions.
+
+داخل Community OS:
+
+- Discord Connection.
+- Invite Links.
+- Events.
+- Growth Analytics.
+- Member Onboarding.
+
+داخل Developer Workbench:
+
+- GitHub.
+- Portfolio Links.
+- Release Share Links.
+- Tester Invitations.
+- Documentation Shares.
+
+داخل Blender 3D Asset Studio:
+
+- Public Portfolio.
+- Asset Preview Links.
+- Project Invitations.
+- Developer Handoffs.
+
+لا تنشئ عشر صفحات متكررة للوظائف المشتركة.
+
+استخدم Shared Engines وصفحات ذات سياق مناسب.
+
+---
+
+PART 12 — FINAL DELIVERABLE
+
+أريد تقريراً مستقلاً يشرح:
+
+1. Discord Account OAuth.
+2. Discord Bot Installation.
+3. Discord Webhooks.
+4. Discord Community Integration.
+5. Twitch Account Connection.
+6. Twitch Channel Management.
+7. Twitch EventSub.
+8. Twitch Clips.
+9. YouTube Channel Connection.
+10. YouTube Video Management.
+11. YouTube Captions Access.
+12. OBS Production Integration.
+13. Blender Integration.
+14. Smart Link Studio.
+15. Referral System.
+16. Link-in-Bio.
+17. Public Pages.
+18. QR Code System.
+19. Embed Widgets.
+20. Distribution Center.
+21. Growth Analytics.
+22. Cross-Workspace Growth.
+23. Privacy and Abuse Prevention.
+
+لكل ميزة:
+
+- Interface.
+- Backend.
+- Database.
+- Permissions.
+- API Requirements.
+- What Is Implemented.
+- What Is Tested.
+- Remaining Blockers.
+
+لا تعتبر ربط الحسابات وحده إنجازاً كاملاً.
+
+أريد عمليات خارجية فعلية وتدفقات مشاركة وعملاء جدد حقيقيين.
+
+لا ترسل رسائل غير مرغوبة.
+لا تشتري تفاعلات.
+لا تزوّر Metrics.
+لا تكشف Private Data.
+لا تنشر Production دون موافقتي.
+
+ابدأ بتدقيق التكاملات الحالية، ثم نفذ Smart Link Studio وDiscord Community Integration وCreator Distribution، ثم أكمل بقية المكونات.
+
+النتيجة المطلوبة أن يستطيع مستخدم من Discord أو Twitch أو YouTube اكتشاف SIDEQUEST بسهولة، وفهم فائدتها، وإنشاء حساب والانضمام إلى Community أو Server أو Creator Network، وأن يستطيع مستخدم SIDEQUEST مشاركة أعماله وروابطه وجلب مستخدمين جدد بطريقة طبيعية وقابلة للقياس.

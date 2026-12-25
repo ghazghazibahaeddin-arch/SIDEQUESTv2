@@ -1,0 +1,1161 @@
+import {
+  pgTable,
+  serial,
+  text,
+  integer,
+  boolean,
+  timestamp,
+  jsonb,
+  uuid,
+  index,
+} from 'drizzle-orm/pg-core';
+
+// 1. Identity & Organizations
+export const users = pgTable('users', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  supabaseUserId: uuid('supabase_user_id').unique(),
+  email: text('email').notNull(),
+  emailVerified: boolean('email_verified').default(false).notNull(),
+  displayName: text('display_name').notNull(),
+  handle: text('handle').notNull().unique(),
+  bio: text('bio').default(''),
+  avatarColor: text('avatar_color').default('#3B82F6'),
+  locale: text('locale').default('en').notNull(), // 'en' | 'ar'
+  theme: text('theme').default('dark').notNull(), // 'dark' | 'light'
+  roles: jsonb('roles').$type<string[]>().default(['Player']).notNull(),
+  activeWorkspace: text('active_workspace').default('player').notNull(),
+  interests: jsonb('interests').$type<string[]>().default([]).notNull(),
+  skills: jsonb('skills').$type<string[]>().default([]).notNull(),
+  frameworks: jsonb('frameworks').$type<string[]>().default([]).notNull(),
+  languages: jsonb('languages').$type<string[]>().default(['English']).notNull(),
+  portfolioLinks: jsonb('portfolio_links').$type<{ label: string; url: string }[]>().default([]).notNull(),
+  messagePrivacy: text('message_privacy').default('everyone').notNull(), // 'everyone' | 'friends' | 'followed' | 'nobody'
+  playerPassPublic: boolean('player_pass_public').default(true).notNull(),
+  playerPassSlug: text('player_pass_slug').notNull().unique(),
+  playerPassPrivacy: jsonb('player_pass_privacy').$type<{
+    showBio: boolean;
+    showRoles: boolean;
+    showOAuthAccounts: boolean;
+    showPortfolioLinks: boolean;
+    showCommunities: boolean;
+    showCredentials: boolean;
+    showContributionLedger: boolean;
+    showProjectsAndAssets: boolean;
+  }>().default({
+    showBio: true,
+    showRoles: true,
+    showOAuthAccounts: true,
+    showPortfolioLinks: true,
+    showCommunities: true,
+    showCredentials: true,
+    showContributionLedger: true,
+    showProjectsAndAssets: true,
+  }).notNull(),
+  twoFactorEnabled: boolean('two_factor_enabled').default(false).notNull(),
+  notificationPrefs: jsonb('notification_prefs').$type<Record<string, boolean>>().default({
+    followers: true,
+    friends: true,
+    messages: true,
+    mentions: true,
+    issues: true,
+    releases: true,
+    events: true,
+  }).notNull(),
+  safetyPrefs: jsonb('safety_prefs').$type<{
+    blockedUserIds: number[];
+    mutedUserIds: number[];
+    hiddenPostIds: number[];
+  }>().default({
+    blockedUserIds: [],
+    mutedUserIds: [],
+    hiddenPostIds: [],
+  }).notNull(),
+  onboardingState: jsonb('onboarding_state').$type<{
+    completedSteps: string[];
+    skipped: boolean;
+    primaryRole?: string;
+    updatedAt?: string;
+  }>().default({
+    completedSteps: [],
+    skipped: false,
+  }).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const authCredentials = pgTable('auth_credentials', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull().unique(),
+  emailLower: text('email_lower').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const organizations = pgTable('organizations', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  type: text('type').notNull(), // 'server_network' | 'dev_studio' | 'creator_team' | 'managed_provider' | 'community_org'
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  description: text('description').default(''),
+  brandColor: text('brand_color').default('#0EA5E9'),
+  customDomain: text('custom_domain'),
+  whiteLabelEnabled: boolean('white_label_enabled').default(false).notNull(),
+  plan: text('plan').default('free').notNull(), // 'free' | 'pro' | 'enterprise'
+  supportUrl: text('support_url'),
+  hostingCapabilities: jsonb('hosting_capabilities').$type<{
+    regions: string[];
+    slaTarget: string;
+    supportHours: string;
+    websiteUrl: string;
+  }>().default({
+    regions: [],
+    slaTarget: '',
+    supportHours: '',
+    websiteUrl: '',
+  }).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const organizationMembers = pgTable('organization_members', {
+  id: serial('id').primaryKey(),
+  organizationId: integer('organization_id').references(() => organizations.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  role: text('role').notNull(),
+  permissions: jsonb('permissions').$type<string[]>().default([]).notNull(),
+  joinedAt: timestamp('joined_at').defaultNow().notNull(),
+});
+
+export const credentials = pgTable('credentials', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  issuedByOrgId: integer('issued_by_org_id').references(() => organizations.id),
+  issuedByName: text('issued_by_name').notNull(),
+  title: text('title').notNull(),
+  credentialType: text('credential_type').notNull(), // 'verified_contributor' | 'server_staff' | 'developer_verified' | 'challenge_winner'
+  scope: jsonb('scope').$type<string[]>().default([]).notNull(),
+  status: text('status').default('active').notNull(), // 'active' | 'revoked' | 'expired'
+  consentVisible: boolean('consent_visible').default(true).notNull(),
+  expiresAt: timestamp('expires_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const auditLogs = pgTable('audit_logs', {
+  id: serial('id').primaryKey(),
+  actorUserId: integer('actor_user_id').references(() => users.id),
+  organizationId: integer('organization_id').references(() => organizations.id),
+  action: text('action').notNull(),
+  targetType: text('target_type').notNull(),
+  targetId: text('target_id').notNull(),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 2. Servers, Resources, Compatibility & Diagnostics
+export const servers = pgTable('servers', {
+  id: serial('id').primaryKey(),
+  organizationId: integer('organization_id').references(() => organizations.id),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  description: text('description').default(''),
+  region: text('region').default('EU').notNull(),
+  language: text('language').default('English').notNull(),
+  framework: text('framework').default('QBCore').notNull(),
+  artifactVersion: text('artifact_version').default('10214').notNull(),
+  availability: text('availability').default('operational').notNull(), // 'operational' | 'degraded' | 'maintenance' | 'offline'
+  publicStatusEnabled: boolean('public_status_enabled').default(true).notNull(),
+  publicDiagnosticsOptIn: boolean('public_diagnostics_opt_in').default(false).notNull(),
+  discordUrl: text('discord_url'),
+  websiteUrl: text('website_url'),
+  cfxCode: text('cfx_code'),
+  reportCommand: text('report_command').default('/sqreport').notNull(),
+  anonymousReportingEnabled: boolean('anonymous_reporting_enabled').default(true).notNull(),
+  publicIssuesEnabled: boolean('public_issues_enabled').default(true).notNull(),
+  cpuUsage: integer('cpu_usage').default(0).notNull(),
+  memoryUsage: integer('memory_usage').default(0).notNull(),
+  diskUsage: integer('disk_usage').default(0).notNull(),
+  networkLatencyMs: integer('network_latency_ms').default(0).notNull(),
+  uptimePercent: text('uptime_percent').default('99.9').notNull(),
+  backupStatus: text('backup_status').default('not_configured').notNull(),
+  monitoringConnected: boolean('monitoring_connected').default(false).notNull(),
+  maintenanceNote: text('maintenance_note'),
+  ingestKey: text('ingest_key'),
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  lastDiagnosticAt: timestamp('last_diagnostic_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const resources = pgTable('resources', {
+  id: serial('id').primaryKey(),
+  developerId: integer('developer_id').references(() => users.id).notNull(),
+  organizationId: integer('organization_id').references(() => organizations.id),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  description: text('description').default(''),
+  category: text('category').default('Scripts').notNull(),
+  license: text('license').default('MIT').notNull(),
+  imageUrls: jsonb('image_urls').$type<string[]>().default([]).notNull(),
+  currentVersion: text('current_version').default('1.0.0').notNull(),
+  releaseChannel: text('release_channel').default('stable').notNull(), // 'stable' | 'beta' | 'deprecated'
+  frameworkCompatibility: jsonb('framework_compatibility').$type<string[]>().default([]).notNull(),
+  artifactCompatibility: text('artifact_compatibility').default('>= 7290'),
+  dependencies: jsonb('dependencies').$type<string[]>().default([]).notNull(),
+  dependencySpecs: jsonb('dependency_specs')
+    .$type<{ name: string; version: string; required: boolean }[]>()
+    .default([])
+    .notNull(),
+  requirements: text('requirements').default(''),
+  installGuide: text('install_guide').default(''),
+  configGuide: text('config_guide').default(''),
+  officialAcquisitionUrl: text('official_acquisition_url'),
+  documentationUrl: text('documentation_url'),
+  supportUrl: text('support_url'),
+  githubRepo: text('github_repo'),
+  githubLinked: boolean('github_linked').default(false).notNull(),
+  downloadCount: integer('download_count').default(0).notNull(),
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const resourceReleases = pgTable('resource_releases', {
+  id: serial('id').primaryKey(),
+  resourceId: integer('resource_id').references(() => resources.id).notNull(),
+  version: text('version').notNull(),
+  channel: text('channel').default('stable').notNull(), // 'stable' | 'beta' | 'deprecated'
+  releaseNotes: text('release_notes').notNull(),
+  linkedIssueIds: jsonb('linked_issue_ids').$type<number[]>().default([]).notNull(),
+  githubTag: text('github_tag'),
+  packageFileName: text('package_file_name'),
+  packageSizeBytes: integer('package_size_bytes').default(0).notNull(),
+  packageSha256: text('package_sha256'),
+  packageStoragePath: text('package_storage_path'),
+  packageMimeType: text('package_mime_type'),
+  downloadCount: integer('download_count').default(0).notNull(),
+  publishedByUserId: integer('published_by_user_id').references(() => users.id).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const compatibilityTests = pgTable('compatibility_tests', {
+  id: serial('id').primaryKey(),
+  resourceId: integer('resource_id').references(() => resources.id).notNull(),
+  testedByUserId: integer('tested_by_user_id').references(() => users.id).notNull(),
+  serverId: integer('server_id').references(() => servers.id),
+  framework: text('framework').notNull(),
+  frameworkVersion: text('framework_version').notNull(),
+  fivemArtifact: text('fivem_artifact').notNull(),
+  databaseEngine: text('database_engine').default('oxmysql / MariaDB 10.11').notNull(),
+  dependencies: jsonb('dependencies').$type<string[]>().default([]).notNull(),
+  testScenario: text('test_scenario').notNull(),
+  checks: jsonb('checks').$type<Record<string, 'passed' | 'warning' | 'failed' | 'not_tested'>>().default({}).notNull(),
+  status: text('status').notNull(), // 'Tested and Passed' | 'Tested with Warnings' | 'Failed' | 'Not Tested' | 'Inconclusive'
+  notes: text('notes').default(''),
+  testedAt: timestamp('tested_at').defaultNow().notNull(),
+});
+
+export const serverResources = pgTable('server_resources', {
+  id: serial('id').primaryKey(),
+  serverId: integer('server_id').references(() => servers.id).notNull(),
+  resourceId: integer('resource_id').references(() => resources.id),
+  resourceName: text('resource_name').notNull(),
+  declaredVersion: text('declared_version').notNull(),
+  framework: text('framework').default('QBCore').notNull(),
+  installSource: text('install_source').default('official_cfx'),
+  status: text('status').default('active').notNull(), // 'active' | 'warning' | 'outdated'
+  lastUpdatedAt: timestamp('last_updated_at').defaultNow().notNull(),
+});
+
+// 3. FIXLOOP — Issues, Correlation & Fix Verification
+export const incidentClusters = pgTable(
+  'incident_clusters',
+  {
+    id: serial('id').primaryKey(),
+    title: text('title').notNull(),
+    resourceName: text('resource_name').notNull(),
+    affectedVersions: jsonb('affected_versions').$type<string[]>().default([]).notNull(),
+    framework: text('framework').default('QBCore').notNull(),
+    errorSignature: text('error_signature').default(''),
+    signalsUsed: jsonb('signals_used').$type<string[]>().default([]).notNull(),
+    confidenceScore: integer('confidence_score').default(0).notNull(),
+    reportCount: integer('report_count').default(1).notNull(),
+    fixStatus: text('fix_status').default('investigating').notNull(),
+    knownWorkaround: text('known_workaround').default(''),
+    fixReleaseRef: text('fix_release_ref'),
+    isPublic: boolean('is_public').default(true).notNull(),
+    serverId: integer('server_id').references(() => servers.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('idx_incident_clusters_public_server').on(table.isPublic, table.serverId)]
+);
+
+export const issues = pgTable('issues', {
+  id: serial('id').primaryKey(),
+  referenceCode: text('reference_code').notNull().unique(),
+  trackingToken: text('tracking_token').notNull().unique(),
+  serverId: integer('server_id').references(() => servers.id),
+  resourceId: integer('resource_id').references(() => resources.id),
+  assetProjectId: integer('asset_project_id'),
+  assetVersionId: integer('asset_version_id'),
+  resourceName: text('resource_name').default(''),
+  resourceVersion: text('resource_version').default(''),
+  framework: text('framework').default('QBCore'),
+  fivemArtifact: text('fivem_artifact').default(''),
+  clusterId: integer('cluster_id').references(() => incidentClusters.id),
+  reporterUserId: integer('reporter_user_id').references(() => users.id),
+  reporterLabel: text('reporter_label').default('Anonymous Player').notNull(),
+  isAnonymous: boolean('is_anonymous').default(false).notNull(),
+  isPublic: boolean('is_public').default(false).notNull(),
+  publicPublishConsentAt: timestamp('public_publish_consent_at'),
+  category: text('category').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  reproductionSteps: text('reproduction_steps').default(''),
+  mapLocation: text('map_location').default(''),
+  errorSignature: text('error_signature').default(''),
+  evidenceUrls: jsonb('evidence_urls').$type<string[]>().default([]).notNull(),
+  priority: text('priority').default('medium').notNull(), // 'low' | 'medium' | 'high' | 'critical'
+  status: text('status').default('New').notNull(),
+  assignedStaffId: integer('assigned_staff_id').references(() => users.id),
+  assignedDeveloperId: integer('assigned_developer_id').references(() => users.id),
+  duplicateOfIssueId: integer('duplicate_of_issue_id'),
+  resolutionDeadline: timestamp('resolution_deadline'),
+  githubIssueUrl: text('github_issue_url'),
+  fixVerificationState: text('fix_verification_state').default('none').notNull(),
+  sourceChannel: text('source_channel').default('web').notNull(), // 'web' | 'fivem_ingame' | 'discord'
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const issueComments = pgTable('issue_comments', {
+  id: serial('id').primaryKey(),
+  issueId: integer('issue_id').references(() => issues.id).notNull(),
+  authorUserId: integer('author_user_id').references(() => users.id),
+  authorLabel: text('author_label').notNull(),
+  visibility: text('visibility').default('public').notNull(), // 'public' | 'internal_note' | 'developer_channel'
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const issueHistory = pgTable('issue_history', {
+  id: serial('id').primaryKey(),
+  issueId: integer('issue_id').references(() => issues.id).notNull(),
+  actorUserId: integer('actor_user_id').references(() => users.id),
+  actorLabel: text('actor_label').notNull(),
+  fromStatus: text('from_status').notNull(),
+  toStatus: text('to_status').notNull(),
+  note: text('note').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const fixVerifications = pgTable('fix_verifications', {
+  id: serial('id').primaryKey(),
+  issueId: integer('issue_id').references(() => issues.id).notNull(),
+  clusterId: integer('cluster_id').references(() => incidentClusters.id),
+  verifierUserId: integer('verifier_user_id').references(() => users.id),
+  verifierRole: text('verifier_role').notNull(), // 'developer' | 'server_owner' | 'player' | 'independent'
+  serverId: integer('server_id').references(() => servers.id),
+  verificationType: text('verification_type').notNull(), // 'developer_says_fixed' | 'fix_released' | 'server_tested' | 'player_confirmed' | 'independently_validated' | 'inconclusive'
+  environment: text('environment').default(''),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 4. Social Hub, Friends, Messages & Communities
+export const communities = pgTable('communities', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  description: text('description').default(''),
+  category: text('category').default('FiveM').notNull(),
+  language: text('language').default('English').notNull(),
+  visibility: text('visibility').default('public').notNull(), // 'public' | 'private' | 'invite_only'
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  rules: jsonb('rules').$type<string[]>().default([]).notNull(),
+  channels: jsonb('channels').$type<string[]>().default(['General', 'Help', 'Questions', 'Resources', 'Showcase', 'Announcements', 'Events']).notNull(),
+  onboardingConfig: jsonb('onboarding_config').$type<{
+    welcomeMessage: string;
+    requireRules: boolean;
+    collectLanguages: boolean;
+    applicationUrl: string;
+  }>().default({
+    welcomeMessage: 'Welcome to our community! Review the rules and connect your Player Pass.',
+    requireRules: true,
+    collectLanguages: true,
+    applicationUrl: '',
+  }).notNull(),
+  discordConfig: jsonb('discord_config').$type<{
+    guildId?: string | null;
+    guildName?: string | null;
+    inviteUrl?: string | null;
+    botConsentGranted?: boolean;
+    botConsentByUserId?: number | null;
+    botConsentAt?: string | null;
+    botPresent?: boolean;
+    announcementChannelId?: string | null;
+    announcementChannelName?: string | null;
+    channels?: { id: string; name: string }[];
+    roles?: { id: string; name: string }[];
+    memberCount?: number | null;
+    lastBotSyncAt?: string | null;
+  }>().default({}).notNull(),
+  memberCount: integer('member_count').default(1).notNull(),
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const communityMembers = pgTable('community_members', {
+  id: serial('id').primaryKey(),
+  communityId: integer('community_id').references(() => communities.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  role: text('role').default('member').notNull(), // 'owner' | 'moderator' | 'member'
+  status: text('status').default('active').notNull(), // 'active' | 'pending' | 'banned'
+  joinedAt: timestamp('joined_at').defaultNow().notNull(),
+});
+
+export const posts = pgTable('posts', {
+  id: serial('id').primaryKey(),
+  authorId: integer('author_id').references(() => users.id).notNull(),
+  communityId: integer('community_id').references(() => communities.id),
+  channel: text('channel').default('General'),
+  postType: text('post_type').default('discussion').notNull(),
+  title: text('title').default(''),
+  content: text('content').notNull(),
+  mediaUrl: text('media_url'),
+  hashtags: jsonb('hashtags').$type<string[]>().default([]).notNull(),
+  pollOptions: jsonb('poll_options').$type<{ id: string; label: string; votes: number }[]>().default([]).notNull(),
+  linkedEntityType: text('linked_entity_type'),
+  linkedEntityId: text('linked_entity_id'),
+  linkedEntityLabel: text('linked_entity_label'),
+  visibility: text('visibility').default('public').notNull(), // 'public' | 'community' | 'friends' | 'private'
+  reactionCount: integer('reaction_count').default(0).notNull(),
+  commentCount: integer('comment_count').default(0).notNull(),
+  repostCount: integer('repost_count').default(0).notNull(),
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const postComments = pgTable('post_comments', {
+  id: serial('id').primaryKey(),
+  postId: integer('post_id').references(() => posts.id).notNull(),
+  parentCommentId: integer('parent_comment_id'),
+  authorId: integer('author_id').references(() => users.id).notNull(),
+  content: text('content').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const postReactions = pgTable('post_reactions', {
+  id: serial('id').primaryKey(),
+  postId: integer('post_id').references(() => posts.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  type: text('type').notNull(), // 'like' | 'bookmark' | 'repost'
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const follows = pgTable('follows', {
+  id: serial('id').primaryKey(),
+  followerId: integer('follower_id').references(() => users.id).notNull(),
+  targetType: text('target_type').notNull(), // 'user' | 'server' | 'resource' | 'community' | 'organization'
+  targetId: integer('target_id').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const friendships = pgTable('friendships', {
+  id: serial('id').primaryKey(),
+  requesterId: integer('requester_id').references(() => users.id).notNull(),
+  addresseeId: integer('addressee_id').references(() => users.id).notNull(),
+  status: text('status').default('pending').notNull(), // 'pending' | 'accepted' | 'declined' | 'blocked'
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const conversations = pgTable('conversations', {
+  id: serial('id').primaryKey(),
+  isGroup: boolean('is_group').default(false).notNull(),
+  title: text('title'),
+  creatorId: integer('creator_id').references(() => users.id).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const conversationMembers = pgTable('conversation_members', {
+  id: serial('id').primaryKey(),
+  conversationId: integer('conversation_id').references(() => conversations.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  muted: boolean('muted').default(false).notNull(),
+  archived: boolean('archived').default(false).notNull(),
+  lastReadAt: timestamp('last_read_at').defaultNow().notNull(),
+});
+
+export const messages = pgTable('messages', {
+  id: serial('id').primaryKey(),
+  conversationId: integer('conversation_id').references(() => conversations.id).notNull(),
+  senderId: integer('sender_id').references(() => users.id).notNull(),
+  replyToId: integer('reply_to_id'),
+  body: text('body').notNull(),
+  attachmentType: text('attachment_type'),
+  attachmentUrl: text('attachment_url'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const notifications = pgTable('notifications', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  type: text('type').notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  linkPath: text('link_path').default('/'),
+  isRead: boolean('is_read').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const moderationReports = pgTable('moderation_reports', {
+  id: serial('id').primaryKey(),
+  reporterId: integer('reporter_id').references(() => users.id).notNull(),
+  communityId: integer('community_id').references(() => communities.id),
+  targetType: text('target_type').notNull(),
+  targetId: text('target_id').notNull(),
+  reason: text('reason').notNull(),
+  details: text('details').default(''),
+  status: text('status').default('open').notNull(),
+  reviewerId: integer('reviewer_id').references(() => users.id),
+  resolutionNote: text('resolution_note'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 5. Creator Hub, 3D Studio, Community OS, Managed Ops & Integrations
+export const campaigns = pgTable('campaigns', {
+  id: serial('id').primaryKey(),
+  creatorId: integer('creator_id').references(() => users.id).notNull(),
+  title: text('title').notNull(),
+  slug: text('slug').notNull().unique(),
+  description: text('description').notNull(),
+  rules: text('rules').default(''),
+  startDate: timestamp('start_date').defaultNow().notNull(),
+  endDate: timestamp('end_date').notNull(),
+  participationRequirements: text('participation_requirements').default(''),
+  submissionRequirements: text('submission_requirements').default(''),
+  status: text('status').default('active').notNull(),
+  featuredMedia: jsonb('featured_media').$type<{
+    provider: 'youtube' | 'twitch';
+    mediaType: 'video' | 'stream' | 'clip';
+    url: string;
+    title: string;
+    videoId?: string;
+    thumbnailUrl?: string;
+    linkedByUserId: number;
+    linkedAt: string;
+  } | null>().default(null),
+  visitCount: integer('visit_count').default(0).notNull(),
+  shareCount: integer('share_count').default(0).notNull(),
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const campaignSubmissions = pgTable('campaign_submissions', {
+  id: serial('id').primaryKey(),
+  campaignId: integer('campaign_id').references(() => campaigns.id).notNull(),
+  participantUserId: integer('participant_user_id').references(() => users.id),
+  participantName: text('participant_name').notNull(),
+  evidenceUrl: text('evidence_url').notNull(),
+  notes: text('notes').default(''),
+  score: integer('score').default(0).notNull(),
+  status: text('status').default('pending').notNull(), // 'pending' | 'verified' | 'rejected'
+  reviewedBy: integer('reviewed_by').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const assetProjects = pgTable('asset_projects', {
+  id: serial('id').primaryKey(),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  organizationId: integer('organization_id').references(() => organizations.id),
+  name: text('name').notNull(),
+  slug: text('slug').default('').notNull(),
+  description: text('description').default('').notNull(),
+  assetType: text('asset_type').notNull(), // 'MLO' | 'Map' | 'Prop' | 'Vehicle' | 'Texture' | 'Environment'
+  softwareUsed: text('software_used').default('Blender 4.2 + CodeWalker'),
+  currentVersion: text('current_version').default('1.0.0').notNull(),
+  fileSizeMb: integer('file_size_mb').default(0).notNull(),
+  polyCount: integer('poly_count').default(0).notNull(),
+  textureInfo: text('texture_info').default(''),
+  lodInfo: text('lod_info').default(''),
+  collisionInfo: text('collision_info').default(''),
+  officialLink: text('official_link'),
+  license: text('license').default('Custom / Source-Available').notNull(),
+  compatibility: jsonb('compatibility').$type<{
+    fivemFrameworks: string[];
+    blenderMinVersion: string;
+    fivemArtifact: string;
+    engines: string[];
+  }>().default({
+    fivemFrameworks: ['Standalone'],
+    blenderMinVersion: '4.2',
+    fivemArtifact: 'Latest Recommended',
+    engines: ['FiveM', 'Blender'],
+  }).notNull(),
+  previewImages: jsonb('preview_images').$type<string[]>().default([]).notNull(),
+  visibility: text('visibility').default('private').notNull(), // 'private' | 'public'
+  reviewStatus: text('review_status').default('draft').notNull(), // 'draft' | 'in_review' | 'changes_requested' | 'approved' | 'published'
+  publishedVersionId: integer('published_version_id'),
+  pricingModel: text('pricing_model').default('free').notNull(),
+  qaSource: text('qa_source').default('none').notNull(), // 'none' | 'blender_bpy' | 'metadata_check'
+  lastQaReport: jsonb('last_qa_report').$type<{
+    qaSource: 'blender_bpy' | 'metadata_check' | 'none';
+    passed: boolean;
+    checkedAt: string | null;
+    blenderVersion?: string;
+    fileName?: string;
+    errors: string[];
+    warnings: string[];
+    passedChecks: string[];
+    fixes: string[];
+    metrics?: Record<string, unknown>;
+  } | null>().default(null),
+  downloadCount: integer('download_count').default(0).notNull(),
+  qaChecklist: jsonb('qa_checklist').$type<{
+    fileIntegrity: string;
+    missingFiles: string;
+    textureSizes: string;
+    polygonCount: string;
+    lodValidation: string;
+    collisionValidation: string;
+    materialValidation: string;
+    interiorPortals: string;
+  }>().default({
+    fileIntegrity: 'not_checked',
+    missingFiles: 'not_checked',
+    textureSizes: 'not_checked',
+    polygonCount: 'not_checked',
+    lodValidation: 'not_checked',
+    collisionValidation: 'not_checked',
+    materialValidation: 'not_checked',
+    interiorPortals: 'not_checked',
+  }).notNull(),
+  tasks: jsonb('tasks').$type<{ id: string; title: string; done: boolean }[]>().default([]).notNull(),
+  status: text('status').default('wip').notNull(),
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const communityEvents = pgTable('community_events', {
+  id: serial('id').primaryKey(),
+  communityId: integer('community_id').references(() => communities.id),
+  creatorId: integer('creator_id').references(() => users.id).notNull(),
+  title: text('title').notNull(),
+  description: text('description').default(''),
+  eventType: text('event_type').default('Community Event').notNull(),
+  startsAt: timestamp('starts_at').notNull(),
+  locationOrLink: text('location_or_link').default(''),
+  attendeeCount: integer('attendee_count').default(0).notNull(),
+  isDemoData: boolean('is_demo_data').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const tickets = pgTable(
+  'tickets',
+  {
+    id: serial('id').primaryKey(),
+    communityId: integer('community_id').references(() => communities.id),
+    serverId: integer('server_id').references(() => servers.id),
+    resourceId: integer('resource_id').references(() => resources.id),
+    requesterId: integer('requester_id').references(() => users.id).notNull(),
+    category: text('category').notNull(),
+    priority: text('priority').default('normal').notNull(),
+    subject: text('subject').notNull(),
+    description: text('description').notNull(),
+    status: text('status').default('open').notNull(),
+    assignedToId: integer('assigned_to_id').references(() => users.id),
+    staffNotes: text('staff_notes').default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_tickets_community_server_resource').on(
+      table.communityId,
+      table.serverId,
+      table.resourceId
+    ),
+  ]
+);
+
+export const ticketReplies = pgTable('ticket_replies', {
+  id: serial('id').primaryKey(),
+  ticketId: integer('ticket_id').references(() => tickets.id).notNull(),
+  authorId: integer('author_id').references(() => users.id).notNull(),
+  authorLabel: text('author_label').notNull(),
+  body: text('body').notNull(),
+  isStaffNote: boolean('is_staff_note').default(false).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const clipProjects = pgTable('clip_projects', {
+  id: serial('id').primaryKey(),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  title: text('title').notNull(),
+  sourceFilename: text('source_filename').default('').notNull(),
+  aspectRatio: text('aspect_ratio').default('9:16 Vertical Short').notNull(),
+  startTime: text('start_time').default('00:00:05').notNull(),
+  endTime: text('end_time').default('00:00:45').notNull(),
+  subtitleLang: text('subtitle_lang').default('Arabic & English Subtitles').notNull(),
+  captions: jsonb('captions').$type<{ start: string; end: string; text: string }[]>().default([]).notNull(),
+  status: text('status').default('ready').notNull(), // 'draft' | 'ready' | 'exported'
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const integrations = pgTable('integrations', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  organizationId: integer('organization_id').references(() => organizations.id),
+  serverId: integer('server_id').references(() => servers.id),
+  provider: text('provider').notNull(),
+  status: text('status').default('disconnected').notNull(), // 'disconnected' | 'configured_pending_auth' | 'connected' | 'error'
+  providerAccountId: text('provider_account_id'),
+  providerUsername: text('provider_username'),
+  accessToken: text('access_token'),
+  refreshToken: text('refresh_token'),
+  tokenExpiresAt: timestamp('token_expires_at'),
+  scopes: jsonb('scopes').$type<string[]>().default([]).notNull(),
+  config: jsonb('config').$type<Record<string, string>>().default({}).notNull(),
+  lastSyncAt: timestamp('last_sync_at'),
+  lastError: text('last_error'),
+  dataDisclosure: text('data_disclosure').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const managedClients = pgTable('managed_clients', {
+  id: serial('id').primaryKey(),
+  providerOrgId: integer('provider_org_id').references(() => organizations.id),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  clientUserId: integer('client_user_id').references(() => users.id),
+  clientName: text('client_name').notNull(),
+  serverId: integer('server_id').references(() => servers.id),
+  planId: integer('plan_id'),
+  planName: text('plan_name').default('Managed FiveM Pro').notNull(),
+  cpuAlloc: text('cpu_alloc').default('4 vCPU').notNull(),
+  ramGbAlloc: integer('ram_gb_alloc').default(16).notNull(),
+  storageGbAlloc: integer('storage_gb_alloc').default(120).notNull(),
+  backupSchedule: text('backup_schedule').default('Daily 04:00 UTC').notNull(),
+  agentWebhookUrl: text('agent_webhook_url'),
+  lastOperation: text('last_operation'),
+  healthStatus: text('health_status').default('unknown').notNull(), // 'unknown' | 'healthy' | 'degraded' | 'offline' | 'maintenance'
+  lastHealthAt: timestamp('last_health_at'),
+  lastBackupAt: timestamp('last_backup_at'),
+  lastBackupStatus: text('last_backup_status').default('').notNull(),
+  maintenanceBanner: text('maintenance_banner').default('').notNull(),
+  status: text('status').default('active').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const managedHostingPlans = pgTable('managed_hosting_plans', {
+  id: serial('id').primaryKey(),
+  providerOrgId: integer('provider_org_id').references(() => organizations.id),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  name: text('name').notNull(),
+  tier: text('tier').default('pro').notNull(),
+  cpuSpec: text('cpu_spec').default('4 vCPU').notNull(),
+  ramGb: integer('ram_gb').default(16).notNull(),
+  storageGb: integer('storage_gb').default(120).notNull(),
+  backupFrequency: text('backup_frequency').default('Daily 04:00 UTC').notNull(),
+  monthlyLabel: text('monthly_label').default('Custom SLA').notNull(),
+  features: jsonb('features').$type<string[]>().default([]).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const managedOperations = pgTable('managed_operations', {
+  id: serial('id').primaryKey(),
+  clientId: integer('client_id').references(() => managedClients.id).notNull(),
+  serverId: integer('server_id').references(() => servers.id),
+  requestedByUserId: integer('requested_by_user_id').references(() => users.id),
+  operation: text('operation').notNull(),
+  deliveryId: text('delivery_id').default('').notNull(),
+  executionState: text('execution_state').default('queued_local').notNull(), // 'queued_local' | 'accepted_dry_run' | 'executed' | 'failed'
+  executed: boolean('executed').default(false).notNull(),
+  agentMode: text('agent_mode').default('unconfigured').notNull(),
+  output: text('output').default('').notNull(),
+  errorMessage: text('error_message').default('').notNull(),
+  artifacts: jsonb('artifacts').$type<Record<string, unknown>[]>().default([]).notNull(),
+  durationMs: integer('duration_ms'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  completedAt: timestamp('completed_at'),
+});
+
+export const eventsLog = pgTable('events_log', {
+  id: serial('id').primaryKey(),
+  eventType: text('event_type').notNull(),
+  actorId: integer('actor_id').references(() => users.id),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 6. Developer Resmon Profiling & Player Issue Impact Voting
+export const resourceBenchmarks = pgTable('resource_benchmarks', {
+  id: serial('id').primaryKey(),
+  resourceId: integer('resource_id').references(() => resources.id).notNull(),
+  releaseVersion: text('release_version').notNull(),
+  testedByUserId: integer('tested_by_user_id').references(() => users.id).notNull(),
+  framework: text('framework').default('Qbox').notNull(),
+  playerCount: integer('player_count').default(0).notNull(),
+  clientIdleMs: text('client_idle_ms').default('0.01').notNull(),
+  clientActiveMs: text('client_active_ms').default('0.03').notNull(),
+  serverTickMs: text('server_tick_ms').default('0.02').notNull(),
+  sqlQueriesPerMin: integer('sql_queries_per_min').default(0).notNull(),
+  memoryKb: integer('memory_kb').default(0).notNull(),
+  notes: text('notes').default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const issueVotes = pgTable('issue_votes', {
+  id: serial('id').primaryKey(),
+  issueId: integer('issue_id').references(() => issues.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  watchUpdates: boolean('watch_updates').default(true).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 7. FiveM Hashed Server API Keys & Persistent Heartbeat Telemetry
+export const fivemServerKeys = pgTable('fivem_server_keys', {
+  id: serial('id').primaryKey(),
+  serverId: integer('server_id').references(() => servers.id).notNull(),
+  keyPrefix: text('key_prefix').notNull(),
+  keyHash: text('key_hash').notNull().unique(),
+  label: text('label').default('Primary Server Key').notNull(),
+  status: text('status').default('active').notNull(), // 'active' | 'rotated' | 'revoked'
+  createdByUserId: integer('created_by_user_id').references(() => users.id).notNull(),
+  lastUsedAt: timestamp('last_used_at'),
+  revokedAt: timestamp('revoked_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const fivemHeartbeats = pgTable('fivem_heartbeats', {
+  id: serial('id').primaryKey(),
+  serverId: integer('server_id').references(() => servers.id).notNull(),
+  resourceVersion: text('resource_version').default('1.2.0').notNull(),
+  fxServerVersion: text('fx_server_version').default('').notNull(),
+  framework: text('framework').default('').notNull(),
+  playerCount: integer('player_count').default(0).notNull(),
+  maxPlayers: integer('max_players').default(64).notNull(),
+  uptimeSeconds: integer('uptime_seconds').default(0).notNull(),
+  status: text('status').default('operational').notNull(),
+  errorMessage: text('error_message'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
+  receivedAt: timestamp('received_at').defaultNow().notNull(),
+});
+
+// 8. OBS Studio Desktop Bridge & Revocable Browser Source Overlays
+export const obsPairingSessions = pgTable('obs_pairing_sessions', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  pairingCode: text('pairing_code').notNull().unique(),
+  deviceName: text('device_name').default('SIDEQUEST OBS Bridge').notNull(),
+  status: text('status').default('pending').notNull(), // 'pending' | 'claimed' | 'expired' | 'revoked'
+  expiresAt: timestamp('expires_at').notNull(),
+  claimedAt: timestamp('claimed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const obsConnections = pgTable('obs_connections', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  deviceId: text('device_id').notNull().unique(),
+  deviceName: text('device_name').notNull(),
+  platform: text('platform').default('win32').notNull(),
+  bridgeVersion: text('bridge_version').default('1.0.0').notNull(),
+  bridgeTokenHash: text('bridge_token_hash').notNull().unique(),
+  overlayToken: text('overlay_token').notNull().unique(),
+  obsConnected: boolean('obs_connected').default(false).notNull(),
+  obsWebsocketVersion: text('obs_websocket_version').default('5.x').notNull(),
+  currentScene: text('current_scene').default('').notNull(),
+  scenes: jsonb('scenes').$type<string[]>().default([]).notNull(),
+  isStreaming: boolean('is_streaming').default(false).notNull(),
+  isRecording: boolean('is_recording').default(false).notNull(),
+  overlaySettings: jsonb('overlay_settings').$type<{
+    showChallengeAlerts: boolean;
+    showLeaderboard: boolean;
+    showSubmissionFeed: boolean;
+    campaignSlug: string | null;
+    accentColor: string;
+  }>().default({
+    showChallengeAlerts: true,
+    showLeaderboard: true,
+    showSubmissionFeed: true,
+    campaignSlug: null,
+    accentColor: '#3B82F6',
+  }).notNull(),
+  telemetry: jsonb('telemetry').$type<{
+    fps: number | null;
+    cpuUsage: number | null;
+    memoryUsageMb: number | null;
+    renderSkippedFrames: number | null;
+    renderTotalFrames: number | null;
+    outputSkippedFrames: number | null;
+    outputTotalFrames: number | null;
+    streamDurationSec: number | null;
+    streamBitrateKbps: number | null;
+    recordDurationSec: number | null;
+    sceneItems: { sceneName: string; sceneItemId: number; sourceName: string; inputKind: string; enabled: boolean }[];
+    reportedAt: string | null;
+  }>().default({
+    fps: null,
+    cpuUsage: null,
+    memoryUsageMb: null,
+    renderSkippedFrames: null,
+    renderTotalFrames: null,
+    outputSkippedFrames: null,
+    outputTotalFrames: null,
+    streamDurationSec: null,
+    streamBitrateKbps: null,
+    recordDurationSec: null,
+    sceneItems: [],
+    reportedAt: null,
+  }).notNull(),
+  controlPermissions: jsonb('control_permissions').$type<{
+    allowSceneSwitch: boolean;
+    allowSourceToggle: boolean;
+    allowBrowserRefresh: boolean;
+    allowedScenes: string[];
+    allowedSources: string[];
+  }>().default({
+    allowSceneSwitch: false,
+    allowSourceToggle: false,
+    allowBrowserRefresh: false,
+    allowedScenes: [],
+    allowedSources: [],
+  }).notNull(),
+  tokenRevokedAt: timestamp('token_revoked_at'),
+  activePresetId: integer('active_preset_id'),
+  status: text('status').default('pending').notNull(), // 'pending' | 'connected' | 'disconnected' | 'error'
+  lastHeartbeatAt: timestamp('last_heartbeat_at'),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const obsOverlayPresets = pgTable('obs_overlay_presets', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  connectionId: integer('connection_id').references(() => obsConnections.id),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  presetToken: text('preset_token').notNull().unique(),
+  isActive: boolean('is_active').default(false).notNull(),
+  isRevoked: boolean('is_revoked').default(false).notNull(),
+  canvasWidth: integer('canvas_width').default(1920).notNull(),
+  canvasHeight: integer('canvas_height').default(1080).notNull(),
+  themeMode: text('theme_mode').default('dark').notNull(), // 'dark' | 'transparent' | 'glass'
+  accentColor: text('accent_color').default('#3B82F6').notNull(),
+  fontFamily: text('font_family').default('Plus Jakarta Sans').notNull(),
+  elements: jsonb('elements').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const obsControlCommands = pgTable('obs_control_commands', {
+  id: serial('id').primaryKey(),
+  connectionId: integer('connection_id').references(() => obsConnections.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  commandType: text('command_type').notNull(), // 'switch_scene' | 'set_source_visibility' | 'refresh_browser_source'
+  payload: jsonb('payload').$type<Record<string, unknown>>().default({}).notNull(),
+  status: text('status').default('pending').notNull(), // 'pending' | 'executed' | 'rejected' | 'failed' | 'expired'
+  resultMessage: text('result_message').default('').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  executedAt: timestamp('executed_at'),
+});
+
+export const obsStreamSessions = pgTable('obs_stream_sessions', {
+  id: serial('id').primaryKey(),
+  connectionId: integer('connection_id').references(() => obsConnections.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  campaignId: integer('campaign_id').references(() => campaigns.id),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+  endedAt: timestamp('ended_at'),
+  durationSec: integer('duration_sec').default(0).notNull(),
+  avgFps: text('avg_fps').default('0').notNull(),
+  peakDroppedFrames: integer('peak_dropped_frames').default(0).notNull(),
+  avgBitrateKbps: integer('avg_bitrate_kbps').default(0).notNull(),
+  peakCpuUsage: text('peak_cpu_usage').default('0').notNull(),
+  scenesUsed: jsonb('scenes_used').$type<string[]>().default([]).notNull(),
+  overlayViewsCount: integer('overlay_views_count').default(0).notNull(),
+  campaignJoinsDuringStream: integer('campaign_joins_during_stream').default(0).notNull(),
+  submissionsDuringStream: integer('submissions_during_stream').default(0).notNull(),
+  status: text('status').default('live').notNull(), // 'live' | 'ended'
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const obsCreatorAlerts = pgTable('obs_creator_alerts', {
+  id: serial('id').primaryKey(),
+  creatorUserId: integer('creator_user_id').references(() => users.id).notNull(),
+  eventType: text('event_type').notNull(),
+  title: text('title').notNull(),
+  message: text('message').notNull(),
+  actorName: text('actor_name').default('').notNull(),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
+  triggeredAt: timestamp('triggered_at').defaultNow().notNull(),
+});
+
+// 9. Blender Extension PKCE OAuth & Signed Asset Version Pipeline
+export const blenderOauthCodes = pgTable('blender_oauth_codes', {
+  id: serial('id').primaryKey(),
+  codeHash: text('code_hash').notNull().unique(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  codeChallenge: text('code_challenge').notNull(),
+  codeChallengeMethod: text('code_challenge_method').default('S256').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  scope: text('scope').default('projects:read assets:write qa:write').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  usedAt: timestamp('used_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const blenderSessions = pgTable('blender_sessions', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  accessTokenHash: text('access_token_hash').notNull().unique(),
+  blenderVersion: text('blender_version').default('4.2').notNull(),
+  machineLabel: text('machine_label').default('Blender Workstation').notNull(),
+  scopes: jsonb('scopes').$type<string[]>().default(['projects:read', 'assets:write', 'qa:write']).notNull(),
+  status: text('status').default('active').notNull(), // 'active' | 'revoked' | 'expired'
+  expiresAt: timestamp('expires_at').notNull(),
+  lastSeenAt: timestamp('last_seen_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const blenderAssetVersions = pgTable('blender_asset_versions', {
+  id: serial('id').primaryKey(),
+  assetProjectId: integer('asset_project_id').references(() => assetProjects.id).notNull(),
+  uploadedByUserId: integer('uploaded_by_user_id').references(() => users.id).notNull(),
+  version: text('version').notNull(),
+  releaseNotes: text('release_notes').default('').notNull(),
+  fileName: text('file_name').notNull(),
+  fileSizeBytes: integer('file_size_bytes').default(0).notNull(),
+  sha256: text('sha256').notNull(),
+  storagePath: text('storage_path').notNull(),
+  mimeType: text('mime_type').default('application/octet-stream').notNull(),
+  qaSummary: jsonb('qa_summary').$type<Record<string, unknown>>().default({}).notNull(),
+  visibility: text('visibility').default('private').notNull(), // 'private' | 'public'
+  publishApproved: boolean('publish_approved').default(false).notNull(),
+  isCurrent: boolean('is_current').default(true).notNull(),
+  restoredFromVersionId: integer('restored_from_version_id'),
+  reviewStatus: text('review_status').default('draft').notNull(), // 'draft' | 'in_review' | 'changes_requested' | 'approved' | 'rejected'
+  reviewedByUserId: integer('reviewed_by_user_id').references(() => users.id),
+  reviewedAt: timestamp('reviewed_at'),
+  reviewNote: text('review_note').default('').notNull(),
+  source: text('source').default('blender_extension').notNull(),
+  downloadCount: integer('download_count').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const assetCollaborators = pgTable('asset_collaborators', {
+  id: serial('id').primaryKey(),
+  assetProjectId: integer('asset_project_id').references(() => assetProjects.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  role: text('role').default('contributor').notNull(), // 'viewer' | 'contributor' | 'reviewer' | 'admin'
+  invitedByUserId: integer('invited_by_user_id').references(() => users.id),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const assetReviews = pgTable('asset_reviews', {
+  id: serial('id').primaryKey(),
+  assetProjectId: integer('asset_project_id').references(() => assetProjects.id).notNull(),
+  versionId: integer('version_id').references(() => blenderAssetVersions.id),
+  authorId: integer('author_id').references(() => users.id).notNull(),
+  decision: text('decision').default('comment').notNull(), // 'comment' | 'submitted_for_review' | 'changes_requested' | 'approved' | 'published' | 'restored' | 'unpublished' | 'version_uploaded'
+  comment: text('comment').default('').notNull(),
+  qaSnapshot: jsonb('qa_snapshot').$type<Record<string, unknown>>().default({}).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const resourceAssetLinks = pgTable('resource_asset_links', {
+  id: serial('id').primaryKey(),
+  resourceId: integer('resource_id').references(() => resources.id).notNull(),
+  assetProjectId: integer('asset_project_id').references(() => assetProjects.id).notNull(),
+  assetVersionId: integer('asset_version_id').references(() => blenderAssetVersions.id),
+  linkedByUserId: integer('linked_by_user_id').references(() => users.id).notNull(),
+  relationship: text('relationship').default('required_mlo').notNull(), // 'required_mlo' | 'prop_pack' | 'texture_pack' | 'vehicle_pack' | 'optional_addon'
+  notes: text('notes').default('').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 10. YouTube Official Google OAuth2 & Creator-Supplied Captions Index
+export const youtubeConnections = pgTable('youtube_connections', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  channelId: text('channel_id').notNull(),
+  channelTitle: text('channel_title').notNull(),
+  channelCustomUrl: text('channel_custom_url'),
+  thumbnailUrl: text('thumbnail_url'),
+  subscriberCount: integer('subscriber_count').default(0).notNull(),
+  videoCount: integer('video_count').default(0).notNull(),
+  uploadsPlaylistId: text('uploads_playlist_id'),
+  encryptedAccessToken: text('encrypted_access_token').notNull(),
+  encryptedRefreshToken: text('encrypted_refresh_token'),
+  tokenExpiresAt: timestamp('token_expires_at'),
+  grantedScopes: jsonb('granted_scopes').$type<string[]>().default([]).notNull(),
+  status: text('status').default('connected').notNull(), // 'connected' | 'disconnected' | 'error' | 'expired'
+  lastSyncAt: timestamp('last_sync_at'),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const youtubeTranscripts = pgTable('youtube_transcripts', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  videoId: text('video_id').notNull(),
+  videoTitle: text('video_title').notNull(),
+  channelTitle: text('channel_title').default('').notNull(),
+  sourceFormat: text('source_format').default('srt').notNull(), // 'srt' | 'vtt'
+  language: text('language').default('en').notNull(),
+  cues: jsonb('cues').$type<{
+    index: number;
+    startSec: number;
+    endSec: number;
+    timecode: string;
+    text: string;
+  }[]>().default([]).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 11. Founding Members Program & Idempotent Event RSVPs
+export const foundingMembers = pgTable('founding_members', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id),
+  programTier: text('program_tier').notNull(), // 'founding_server' | 'founding_developer' | 'founding_creator' | 'founding_community'
+  entityName: text('entity_name').notNull(),
+  slug: text('slug').notNull().unique(),
+  summary: text('summary').default('').notNull(),
+  websiteOrLink: text('website_or_link').default('').notNull(),
+  contactHandle: text('contact_handle').default('').notNull(),
+  status: text('status').default('active').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const eventRsvps = pgTable('event_rsvps', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').references(() => communityEvents.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  status: text('status').default('attending').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 12. Centralized Supabase PostgreSQL Rate Limiting Counters (Server-only; blocked via RLS)
+export const rateLimitCounters = pgTable('rate_limit_counters', {
+  bucketKey: text('bucket_key').primaryKey(),
+  operation: text('operation').notNull(),
+  subjectType: text('subject_type').notNull(),
+  subjectHash: text('subject_hash').notNull(),
+  hitCount: integer('hit_count').default(1).notNull(),
+  windowStartedAt: timestamp('window_started_at', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+

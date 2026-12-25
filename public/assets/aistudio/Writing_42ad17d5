@@ -1,0 +1,1033 @@
+SIDEQUEST NETWORK — COMPLETE PRODUCT, FUNCTIONALITY, INTEGRATION & PRODUCTION QA REMEDIATION
+
+You are acting as the principal engineer responsible for making SIDEQUEST NETWORK a genuinely working, production-ready platform.
+
+Live production website:
+https://sidequestnetwork.ai.studio
+
+Your mission is to inspect the actual source code, diagnose every known and hidden problem, implement fixes, test every user journey, verify all external integrations, and prepare a stable release.
+
+THIS IS NOT A DESIGN-ONLY TASK.
+
+I require actual code changes, actual database behavior, actual authentication and permissions, actual integrations, real downloadable packages, and automated tests.
+
+Do not claim that something works simply because a button or page exists.
+
+Do not simulate a successful integration.
+
+Do not invent data, users, servers, posts, reports, statistics, resources, events, payments, or successful OAuth connections.
+
+Do not stop after writing an audit report. Implement the fixes.
+
+---
+
+PHASE 1 — INSPECT THE REAL PROJECT AND PRODUCTION DEPLOYMENT
+
+Before changing anything:
+
+1. Inspect the complete repository.
+2. Identify the actual Next.js version, TypeScript configuration, ORM, database, authentication provider, hosting provider, and build pipeline.
+3. Identify the current production Git commit or deployment revision.
+4. Compare the production build with the current repository.
+5. Check whether production is running an older build.
+6. Inspect all API route files and their supported HTTP methods.
+7. Inspect the actual database schema and migrations.
+8. Inspect the browser console and server logs where accessible.
+9. Inspect all frontend-to-backend requests.
+10. Identify missing environment variables without printing secret values.
+11. Identify dead routes, incorrect route names, stale API URLs, missing response handling, and broken integration callbacks.
+
+Existing known technology includes:
+
+- Next.js 15 App Router
+- TypeScript
+- Drizzle ORM
+- PostgreSQL / Cloud SQL
+- Firebase Auth
+- Google OAuth
+- AES-256-GCM credential encryption
+- SHA-256 token hashing
+
+Verify these assumptions against the real project instead of blindly relying on old reports.
+
+Preserve all existing working features.
+
+Never overwrite production data.
+
+Use a staging environment and isolated test data.
+
+---
+
+PHASE 2 — FIX ALL PREVIOUSLY OBSERVED DEFECTS
+
+These defects were directly observed during external browser testing on November 20, 2026.
+
+SQ-001 — Empty ecosystem and first-time user experience
+
+Current observed behavior:
+
+- Active Servers: 0
+- Verified Resources: 0
+- Tracked FIXLOOP Issues: 0
+- Independent Communities: 0
+- Empty Social Feed
+- Empty Developer Directory
+- Empty Creator Directory
+- Empty Communities
+- Empty Events
+- Search returns no real records
+
+Implement a proper first-user experience.
+
+Create separate onboarding flows for:
+
+- Player
+- Server Owner
+- Server Administrator
+- Server Staff
+- Developer
+- Developer Team Member
+- Creator
+- Streamer
+- Community Owner
+- Community Moderator
+- 3D Artist
+- Asset Team Member
+- Managed Hosting Provider
+- Provider Support Agent
+- Enterprise Organization Owner
+
+Every role must receive:
+
+1. A personalized welcome page.
+2. An explanation of the available features.
+3. A clear first task.
+4. A step-by-step setup checklist.
+5. Links to the relevant workspace.
+6. Optional integrations.
+7. Setup progress based on real saved data.
+8. A skip or continue-later option.
+9. Useful empty states.
+10. A working path from onboarding to the first successful action.
+
+Real data rules
+
+Do not insert fake users, fake community posts, fake FiveM servers, fake resources, fake campaign statistics, or fake issue reports into production.
+
+Provide a clearly labelled and separate demo workspace only if needed.
+
+Real public metrics must only count real, permissioned production records.
+
+Founding Members
+
+Implement an optional Founding Members onboarding program.
+
+Actual users can register as founding players, developers, server owners, creators, or communities.
+
+Track genuine registrations and actual setup completion.
+
+Do not award verified badges or credentials automatically.
+
+---
+
+SQ-002 — FIXLOOP form validation
+
+The previous QA detected inconsistent validation on Issue Title and What happened? fields.
+
+Fix it fully.
+
+Requirements:
+
+- Both fields required.
+- Custom validation feedback.
+- Visible invalid borders.
+- Inline error messages.
+- aria-invalid.
+- aria-describedby.
+- Focus first invalid field.
+- Preserve valid input.
+- Clear error messages as fields become valid.
+- Prevent duplicate submission.
+- Loading state.
+- Actual API success state.
+- Retryable server error state.
+- Server-side validation.
+- Rate limiting.
+- File size and file type restrictions.
+
+Test:
+
+1. Both required fields empty.
+2. Missing title only.
+3. Missing description only.
+4. Both valid.
+5. Too-short text.
+6. Maximum-length text.
+7. Invalid image type.
+8. Oversized file.
+9. Network timeout.
+10. Duplicate clicks.
+11. Expired authentication.
+12. Unauthorized request.
+13. Rate-limited request.
+
+Do not report a successful issue submission until the backend confirms it and returns a real issue reference.
+
+SQ-003 — Discover URL synchronization
+
+The search and filters work visually but do not update the browser URL.
+
+Fix this.
+
+Synchronize:
+
+- q
+- category
+- framework
+- language
+- sort
+
+Example:
+
+"/discover?q=inventory&category=resources&framework=qbcore&language=english&sort=recent"
+
+The exact route may differ according to the existing application architecture.
+
+Requirements:
+
+- Directly opening a search URL restores the search.
+- Filter changes update the URL.
+- Clear search resets the proper parameters.
+- Reset all restores defaults.
+- Back and Forward restore previous filter states.
+- Search URLs are shareable.
+- Use debouncing.
+- Avoid a history entry for every typed character.
+- Search API and frontend state remain synchronized.
+- Provide loading, error, empty and results states.
+- Do not invent result counts.
+
+Add unit and browser tests.
+
+SQ-004 — Keyboard navigation and accessibility
+
+Previous testing found incomplete focus indicators.
+
+Audit all:
+
+- Inputs
+- Buttons
+- Tabs
+- Links
+- Checkboxes
+- Dropdowns
+- Modals
+- Dialogs
+- Icon-only controls
+- Search fields
+- File upload areas
+
+Add visible ":focus-visible" styles.
+
+Do not use "focus:outline-none" without an accessible replacement.
+
+Verify:
+
+- Keyboard-only navigation.
+- Escape behavior.
+- Focus return after modal close.
+- Logical tab order.
+- Focus management.
+- Screen reader labels.
+- Contrast.
+- Dark and light themes.
+- Arabic RTL and English LTR.
+
+Use axe-core or equivalent automated accessibility tooling.
+
+Do not claim WCAG compliance without testing.
+
+SQ-005 — FIXLOOP privacy defaults
+
+Previous test found Public issue visibility checked by default without sufficient explanatory information.
+
+Fix:
+
+- Default reports to private.
+- Add explicit public visibility opt-in.
+- Explain what becomes publicly visible.
+- Explain what remains private.
+- Keep anonymous submission separate.
+- Never expose player raw identifiers.
+- Never expose server API keys.
+- Keep private staff comments private.
+- Protect attachments and screenshots.
+- Add authorization checks to every report retrieval endpoint.
+- Log visibility changes.
+- Provide report owner controls.
+
+Create permission tests proving that unrelated users cannot access private reports.
+
+SQ-006 — Resource version default
+
+Remove automatic "1.0.0".
+
+Replace with an empty optional field:
+
+Placeholder: "e.g. 1.0.0"
+
+Do not send a version unless the user provided one.
+
+---
+
+PHASE 3 — REPAIR THE DEPLOYED API ROUTES AND YOUTUBE OAUTH
+
+A previous live audit found:
+
+- GET "/api/health" → 200
+- GET "/api/bootstrap" → 200
+- GET "/api/search" → 200
+- GET "/api/integrations/status" → 404
+- GET "/api/integrations/youtube/oauth" → 404
+- GET "/auth/youtube/callback" → "OAuth Error — Unsupported OAuth provider"
+
+This conflicts with the earlier claim that integration routes were implemented.
+
+Investigate the actual problem.
+
+Do not automatically assume that GET is the expected method. Inspect each route and its exported HTTP methods.
+
+Check:
+
+- app/api/integrations/status/route.ts
+- app/api/integrations/youtube/oauth/route.ts or the actual OAuth initiation route
+- app/auth/youtube/callback/route.ts
+- app/api/integrations/youtube/route.ts
+- app/api/integrations/youtube/transcripts/route.ts
+- app/api/integrations/fivem/route.ts
+- app/api/integrations/obs/route.ts
+- app/api/integrations/blender/route.ts
+
+Requirements:
+
+1. Compare source paths with production paths.
+2. Confirm route exports.
+3. Confirm actual frontend request method.
+4. Confirm API base URL.
+5. Confirm custom domain routing.
+6. Confirm production deployment revision.
+7. Confirm Cloud Run origin configuration if still used.
+8. Verify the exact YouTube OAuth callback route.
+9. Verify OAuth state and CSRF protection.
+10. Verify callback errors are handled correctly.
+11. Verify invalid OAuth state is rejected.
+12. Verify token exchange occurs server-side.
+13. Verify refresh tokens are encrypted.
+14. Verify disconnect revokes or invalidates the connection.
+15. Verify status endpoints never leak secrets.
+
+An authenticated endpoint should return its documented authorization response when accessed by an unauthorized user. Do not hide every route behind a generic 404 unless there is a deliberate security policy.
+
+Create production smoke tests that use the correct methods and expected authentication state.
+
+Do not declare YouTube fixed until the real Google OAuth flow has completed successfully on the deployed environment.
+
+---
+
+PHASE 4 — USER REGISTRATION AND ROLE-BASED ACCOUNT SYSTEM
+
+This is one of the most important requirements.
+
+The current registration dialog visibly offers:
+
+- Regular Player
+- Server Owner / Admin
+- Script / Resource Developer
+- Creator / Streamer
+- 3D / MLO Artist
+- Community Owner
+- Managed Hosting Provider
+
+It also shows:
+
+- Display Name
+- Unique Handle
+- Framework
+- Language
+- Email
+- Password
+- Google OAuth
+- GitHub OAuth
+- Discord OAuth
+- Twitch OAuth
+
+Now make the full account system work.
+
+A. Registration
+
+Test:
+
+- Valid registration.
+- Invalid email.
+- Duplicate email.
+- Weak password.
+- Password mismatch if confirmation exists.
+- Missing required values.
+- Duplicate handle.
+- Role selection.
+- Multiple role selection if supported.
+- Session creation.
+- Email verification if required.
+- Logout.
+- Login again.
+- Password reset.
+- Session expiration.
+- Account deletion.
+- Data export.
+
+Never create multiple accounts silently.
+
+B. Canonical role model
+
+Create a canonical role/permission matrix.
+
+Map registration roles to internal roles without losing functionality.
+
+Privileged roles such as platform moderator, provider support agent, and enterprise owner must never be self-granted merely by selecting a checkbox. They require an invitation or administrator authorization.
+
+Normal users may select legitimate self-service roles.
+
+C. Onboarding completion
+
+After registration:
+
+- A player enters Player Network.
+- A developer enters Developer Workbench.
+- A creator enters Creator Hub.
+- A server owner enters Server OS.
+- A community owner enters Community OS.
+- A 3D artist enters 3D Studio.
+
+The user must not land on a blank generic dashboard without explanation.
+
+Implement functional role-specific navigation.
+
+D. Authorization
+
+Never rely on frontend role hiding alone.
+
+Enforce permissions on the server API and database access layer.
+
+Test direct API requests for every role.
+
+Verify that a player cannot modify a server, a developer cannot access another developer's private assets, and a community member cannot change owner settings.
+
+---
+
+PHASE 5 — MAKE THE DEVELOPER EXPERIENCE ACTUALLY WORK
+
+A developer must be able to use SIDEQUEST from registration to managing a real resource.
+
+Implement and verify this entire journey.
+
+1. Create a developer account.
+2. Complete developer onboarding.
+3. Open Developer Workbench.
+4. Create a Developer Profile.
+5. Register a FiveM resource.
+6. Add resource metadata.
+7. Add supported frameworks.
+8. Add dependencies.
+9. Add GitHub repository link where authorized.
+10. Publish a resource version.
+11. Add a changelog.
+12. Receive reports associated with the resource.
+13. View issue details.
+14. Respond to reports.
+15. Assign issues.
+16. Link a fix to a release.
+17. Publish compatibility evidence.
+18. Manage public/private project visibility.
+19. View analytics from real data.
+20. Update developer profile.
+
+A Verified Resource badge must only be awarded when the required checks actually passed in a recorded test environment.
+
+Static checks must not be presented as proof of runtime compatibility.
+
+Test developer/owner/team permissions separately.
+
+A developer team member must not automatically inherit organization owner privileges.
+
+---
+
+PHASE 6 — MAKE THE CREATOR EXPERIENCE ACTUALLY WORK
+
+A creator must be able to register, connect accounts, create campaigns, and use OBS.
+
+Implement and verify:
+
+1. Create creator account.
+2. Complete creator onboarding.
+3. Create creator profile.
+4. Connect YouTube channel.
+5. Connect Twitch if supported.
+6. Display real connected account details.
+7. Disconnect external accounts.
+8. Create a challenge campaign.
+9. Configure challenge rules.
+10. Create public challenge link.
+11. Allow player submissions.
+12. Review submissions.
+13. Approve or reject submissions with reasons.
+14. Display genuine leaderboard data.
+15. Create a creator campaign page.
+16. View real campaign analytics.
+17. Connect OBS Bridge.
+18. Pair OBS Bridge with a secure single-use code.
+19. Show actual OBS connection state.
+20. Load the creator's Browser Source overlay.
+21. Show a real SIDEQUEST challenge or leaderboard update in OBS.
+22. Revoke overlay tokens.
+23. Disconnect Bridge.
+
+Do not create a YouTube OAuth login option as a substitute for account creation.
+
+Important distinction:
+
+- Google Sign-In authenticates a SIDEQUEST user.
+- YouTube OAuth connects that user's YouTube channel to the Creator Hub.
+
+These are separate workflows and must be implemented correctly.
+
+---
+
+PHASE 7 — YOUTUBE OAUTH AND CREATOR CHANNEL INTEGRATION
+
+Previous audit could not find a YouTube connection card under Settings.
+
+Create a clear YouTube integration section in:
+
+Creator Hub → Integrations → YouTube
+
+Also provide a Settings link to this page.
+
+Requirements:
+
+- Connect YouTube button.
+- Real Google OAuth.
+- Accurate redirect URI.
+- Secure state.
+- Least-privilege scopes.
+- Encrypted refresh token storage.
+- Token refresh.
+- Channel identity display.
+- Channel ID.
+- Channel name.
+- Channel avatar.
+- Available videos.
+- Playlist/video information.
+- Last synchronization time.
+- Disconnect and revoke.
+- Error and reconnect states.
+
+Start with:
+
+"https://www.googleapis.com/auth/youtube.readonly"
+
+Do not claim that this scope permits caption downloads.
+
+The "captions.download" API has separate permissions and edit/ownership requirements. Never implement it as if "youtube.readonly" permits it.
+
+For timestamped transcript search:
+
+- Allow creator-uploaded SRT/VTT.
+- Parse real caption cues.
+- Store actual timestamps.
+- Index the transcript.
+- Return timestamped links.
+- Provide source attribution.
+- Keep content private until the creator allows publication.
+
+Never scrape arbitrary YouTube videos or fabricate transcript text.
+
+Test actual Google OAuth consent and channel synchronization in staging.
+
+---
+
+PHASE 8 — FIVE M INTEGRATION
+
+Make the FiveM experience real.
+
+Test the actual resource package and server lifecycle.
+
+Server owner workflow:
+
+1. Create account.
+2. Select Server Owner.
+3. Open Server OS.
+4. Add server.
+5. Generate a private server key.
+6. Download the FiveM Resource ZIP.
+7. Install it on FXServer.
+8. Configure server.cfg.
+9. Start the resource.
+10. Verify actual authenticated heartbeat.
+11. Rotate the key.
+12. Revoke the key.
+13. Verify revoked key is rejected.
+
+Player workflow:
+
+1. Join a test server.
+2. Run "/sqreport".
+3. Enter a test issue.
+4. Submit.
+5. Receive a genuine case ID.
+6. Open tracking link.
+7. View permitted issue status.
+
+Developer workflow:
+
+1. Register a resource.
+2. Associate a report with it.
+3. Review issue.
+4. Publish fix.
+5. Link release.
+6. Verify resolution.
+
+Test standalone, ESX, and QBCore adapters where supported.
+
+Never expose server ingest keys to client.lua or NUI.
+
+Do not depend on unsupported txAdmin APIs.
+
+If FXServer cannot be launched, mark live server verification as BLOCKED.
+
+---
+
+PHASE 9 — OBS BRIDGE
+
+Verify the real Windows desktop application.
+
+The package must be installable by a normal streamer without Node.js.
+
+Inspect whether an actual Windows installer exists.
+
+If not, implement a distributable installer using an appropriate Electron packaging tool.
+
+Test:
+
+- Installation.
+- Application launch.
+- Login to SIDEQUEST.
+- Single-use pairing.
+- Local OBS WebSocket v5 connection.
+- Password authentication.
+- Safe credential storage.
+- Reconnection after failure.
+- Disconnect.
+- Secure outbound cloud sync.
+- Browser Source overlay.
+- Real challenge notification.
+- Real leaderboard notification.
+- Overlay token revocation.
+
+Never expose port 4455 to the public internet.
+
+Never transmit the OBS password to SIDEQUEST.
+
+Do not claim the bridge is connected if OBS is not actually running and authenticated.
+
+---
+
+PHASE 10 — BLENDER EXTENSION
+
+Verify the real installable Blender extension.
+
+Test Blender 4.2+ installation and actual Python API execution.
+
+Developer/artist journey:
+
+1. Register as 3D Artist.
+2. Open 3D Studio.
+3. Create a project.
+4. Download the extension.
+5. Install from Disk.
+6. Open the SIDEQUEST panel.
+7. Connect account using PKCE.
+8. See actual projects.
+9. Run real asset QA.
+10. Review real QA output.
+11. Upload an asset with explicit consent.
+12. Verify SHA-256 digest.
+13. View asset in SIDEQUEST.
+14. Keep the asset private by default.
+15. Publish only after explicit approval.
+16. Download authorized assets.
+17. Disconnect.
+
+Check missing textures, linked files, polygon counts, image sizes, materials, export settings, and other supported asset metadata.
+
+Do not claim runtime FiveM compatibility using static Blender inspection alone.
+
+If Blender is not available, mark runtime testing BLOCKED.
+
+---
+
+PHASE 11 — SOCIAL AND COMMUNITY MEMBER FUNCTIONALITY
+
+A normal member must be able to use the social network without needing to own a server, resource, or creator channel.
+
+Test and implement:
+
+- Public player profile.
+- Player Pass.
+- Follow members.
+- Friend requests.
+- Accept/reject friend requests.
+- Posts.
+- Comments.
+- Reactions.
+- Reposts.
+- Polls.
+- Discussions.
+- Screenshots.
+- Video/link posts.
+- Search.
+- Groups.
+- Community membership.
+- Events.
+- Direct messaging.
+- Notifications.
+- Block/unblock.
+- Report content.
+- Privacy settings.
+- Account export and deletion.
+
+Test public, followers-only, friends-only, community-only, and private visibility where supported.
+
+Ensure private messages are truly private.
+
+Ensure users cannot access private posts through direct API requests or guessed URLs.
+
+A social feature must not merely have a visual button. The action must persist, return correct state, and appear in the correct feed for permitted users.
+
+Use isolated staging accounts.
+
+Never create public test content in production.
+
+---
+
+PHASE 12 — COMMUNITY OWNER AND MODERATOR WORKFLOWS
+
+Test:
+
+1. Create community.
+2. Configure public/private visibility.
+3. Create community rules.
+4. Invite members.
+5. Approve/reject membership.
+6. Assign moderator.
+7. Create event.
+8. Manage event attendance.
+9. Create support ticket.
+10. Assign staff.
+11. Reply to ticket.
+12. Close ticket.
+13. Reopen ticket.
+14. Moderate a post.
+15. Receive a report.
+16. Record moderation action.
+17. Handle appeals.
+18. Verify audit log.
+
+A community moderator must never automatically gain platform administrator or community owner permissions.
+
+Verify the authorization layer.
+
+---
+
+PHASE 13 — SERVER OWNER AND PROVIDER WORKFLOWS
+
+Test:
+
+- Register a server.
+- Configure server details.
+- Download FiveM Resource.
+- Generate and rotate keys.
+- Server heartbeat.
+- Health state.
+- Resource inventory.
+- Staff roles.
+- Incident management.
+- Public status page.
+- Maintenance status.
+- Multiple servers.
+- Organization permissions.
+- Provider-level client separation.
+- Customer server provisioning where supported.
+- Logs and audit trails.
+
+Do not display fabricated player counts, uptime, resource versions, or server status.
+
+A server status page must distinguish:
+
+- Online.
+- Offline.
+- Unknown.
+- Stale heartbeat.
+- Maintenance.
+
+Verify stale-heartbeat handling.
+
+---
+
+PHASE 14 — BILLING, PLAN LIMITS AND TRIALS
+
+Review the SaaS plans and all feature gates.
+
+Test:
+
+- Free account.
+- Free trial start.
+- Trial expiration.
+- Upgrade.
+- Downgrade.
+- Cancel.
+- Renewal.
+- Payment failure.
+- Grace period.
+- Feature limits.
+- Server count limits.
+- Team member limits.
+- Developer project limits.
+- Storage limits.
+- API usage limits.
+
+Do not execute real charges in production.
+
+Use sandbox billing providers and test payment methods.
+
+Ensure user data is never deleted just because a free trial expired.
+
+Show clear plan restrictions and upgrade explanations.
+
+---
+
+PHASE 15 — HIDDEN BUGS AND SOFTWARE QUALITY
+
+Look beyond visible defects.
+
+Audit:
+
+Frontend
+
+- React runtime errors.
+- Hydration mismatches.
+- State synchronization problems.
+- Stale UI after mutations.
+- Broken loading indicators.
+- Missing error boundaries.
+- Unhandled promises.
+- Double submissions.
+- Race conditions.
+- Memory leaks.
+- Dead buttons.
+- Incorrect links.
+- Stale cached data.
+- Mobile layout overflow.
+- RTL issues.
+- Accessibility regressions.
+
+Backend
+
+- Incorrect HTTP methods.
+- Broken route exports.
+- Incorrect API base URLs.
+- Authentication middleware errors.
+- Incorrect authorization.
+- Database schema mismatch.
+- Missing constraints.
+- Incorrect transaction boundaries.
+- N+1 queries.
+- Missing indexes.
+- Slow queries.
+- Race conditions.
+- Missing rate limits.
+- Incorrect status codes.
+- Missing validation.
+- Inconsistent serialization.
+- Leaked stack traces.
+
+Security
+
+Audit:
+
+- IDOR.
+- Privilege escalation.
+- Cross-tenant leakage.
+- CSRF.
+- XSS.
+- SQL injection.
+- OAuth state validation.
+- Token encryption.
+- File upload security.
+- File size limits.
+- MIME spoofing.
+- Private attachment access.
+- CORS.
+- Webhook validation.
+- Session handling.
+- Password policy.
+- Rate limiting.
+- Account enumeration.
+- Data deletion.
+- Export authorization.
+
+Only run destructive or intrusive security tests in staging.
+
+Never expose production secrets.
+
+---
+
+PHASE 16 — RESPONSIVE AND MULTILINGUAL TEST MATRIX
+
+Test these viewports:
+
+- 1920 × 1080
+- 1440 × 900
+- 1024 × 768
+- 768 × 1024
+- 390 × 844
+- 360 × 800
+
+Test:
+
+- Dark theme.
+- Light theme.
+- English LTR.
+- Arabic RTL.
+
+Check all role dashboards, forms, menus, charts, tabs, overlays, and dialogs.
+
+Preserve the existing successful Arabic RTL behavior.
+
+Do not remove any working translation.
+
+---
+
+PHASE 17 — AUTOMATED TESTING
+
+Use the existing test framework where possible.
+
+If Playwright is already present, use it.
+
+Otherwise implement appropriate tests using a maintained browser automation framework.
+
+Add:
+
+- Unit tests.
+- Integration tests.
+- API tests.
+- Database tests.
+- Permission tests.
+- Role journey tests.
+- Frontend validation tests.
+- Search URL state tests.
+- Accessibility tests.
+- Responsive browser tests.
+- OAuth flow tests.
+- Integration package tests.
+- End-to-end staging tests.
+
+Build one automated test journey for each main user type:
+
+A. Player
+B. Developer
+C. Creator / Streamer
+D. Server Owner
+E. Community Owner
+F. Community Member
+G. 3D Artist
+H. Managed Hosting Provider
+
+Each journey must include registration or login, role onboarding, one useful action, persistence, and verification after reloading the page.
+
+Do not create or use real production users for test automation.
+
+Use isolated staging fixtures.
+
+---
+
+PHASE 18 — DEPLOYMENT AND VERIFICATION
+
+Do not deploy directly to production before staging verification.
+
+Required sequence:
+
+1. Fix code.
+2. Run unit tests.
+3. Run type checking.
+4. Run lint.
+5. Run production build.
+6. Run database migrations in staging.
+7. Run API tests.
+8. Run browser tests.
+9. Run security checks.
+10. Run actual integration tests where external software is available.
+11. Deploy to staging.
+12. Verify all critical user journeys.
+13. Compare staging and production configuration.
+14. Prepare production deployment.
+15. Deploy only after tests pass.
+16. Run live smoke tests.
+17. Verify the deployed revision and release status.
+
+Do not modify production data destructively.
+
+Do not claim the deployment is fixed just because the staging build passed.
+
+---
+
+PHASE 19 — REQUIRED DELIVERABLES
+
+At the end, produce a full QA remediation report with:
+
+1. Original problem.
+2. Exact reproduction steps.
+3. Root cause.
+4. Files changed.
+5. Database changes.
+6. API changes.
+7. UI changes.
+8. Security fixes.
+9. Tests added.
+10. Tests passed.
+11. Tests failed.
+12. Real integration tests completed.
+13. External tests blocked.
+14. Deployment commit.
+15. Staging URL.
+16. Production URL.
+17. Remaining known issues.
+
+Use exactly these status labels:
+
+- FIXED AND VERIFIED
+- FIXED BUT NOT DEPLOYED
+- IMPLEMENTED BUT NOT VERIFIED
+- BLOCKED BY MISSING EXTERNAL ACCESS
+- NOT FIXED
+
+Also provide a role-specific acceptance matrix.
+
+Do not state that a developer, creator, player, community member, server owner, or provider can use a feature unless an end-to-end test for that user role passed.
+
+Do not report all tests passed if only compilation succeeded.
+
+Do not report integrations connected when only credentials are configured.
+
+Do not report the platform production-ready unless the critical user journeys have passed.
+
+Start immediately by identifying the currently deployed version and reproducing the remaining known defects. Then implement and test all required fixes.

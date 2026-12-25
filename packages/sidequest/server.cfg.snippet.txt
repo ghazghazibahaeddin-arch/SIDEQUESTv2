@@ -1,0 +1,6 @@
+# SIDEQUEST NETWORK FiveM Integration (your-server-slug)
+# Recommended: keep your API key in server.cfg convar (never shared with clients)
+set sidequest_server_id 0
+set sidequest_endpoint "https://networkofgta.ai.studio/api/integrations/fivem"
+set sidequest_ingest_key "PASTE_YOUR_ONE_TIME_SIDEQUEST_API_KEY_HERE"
+ensure sidequest

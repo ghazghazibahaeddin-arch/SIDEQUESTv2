@@ -1,0 +1,2201 @@
+SIDEQUEST NETWORK — FIVE M STUDIO, RESOURCE ENGINE, TEST LAB & 100 ORIGINAL PREMIUM RESOURCES
+
+MASTER IMPLEMENTATION SPECIFICATION
+
+أنت الآن تعمل كفريق هندسي ومنتج متكامل مسؤول عن بناء وحدة جديدة وكبيرة داخل SIDEQUEST NETWORK.
+
+هذه ليست مجرد صفحة جديدة، وليست مجرد محرر Lua، وليست متجراً عادياً لبيع الملفات.
+
+أريد بناء منظومة FiveM متكاملة تجمع:
+
+1. FiveM Developer Studio.
+2. AI Script Builder.
+3. Resource Compatibility Doctor.
+4. Secure Event Auditor.
+5. Performance Lab.
+6. Framework Migration Assistant.
+7. Local FXServer Test Lab.
+8. SIDEQUEST Server Bridge.
+9. Server Owner Console.
+10. Resource Project & Release Management.
+11. SIDEQUEST Original FiveM Resource Collection.
+12. خطة إنتاج وتطوير ما يقارب 100 سكربت FiveM أصلي ذي قيمة حقيقية.
+13. نظام حماية الملفات والترخيص والتوزيع الرسمي.
+14. نظام توثيق وتحديثات ودعم لكل Resource.
+
+يجب أن تصبح هذه المنظومة جزءاً من بنية SIDEQUEST NETWORK الحالية، وتستعمل الحسابات ومساحات العمل والاشتراكات والصلاحيات والتكاملات الموجودة، ولا تنشئ منصة منفصلة لا تتصل ببقية النظام.
+
+أريد منك دراسة المشروع الحالي ثم بناء هذه المنظومة تدريجياً داخل بنيته الحقيقية.
+
+لا أريد مجرد UI Demo. كل زر وكل API وكل اتصال وكل اختبار يجب أن يمثل وظيفة فعلية.
+
+---
+
+PART 1 — VISION AND PRODUCT ARCHITECTURE
+
+1.1 الهدف الأساسي
+
+اجعل SIDEQUEST المكان الذي يستطيع فيه:
+
+- مطور FiveM إنشاء موارده وإدارة مشاريع Lua.
+- مطور FiveM استعمال Gemini للمساعدة في كتابة السكربتات وتصحيحها.
+- المطور فحص التوافق مع Frameworks المختلفة.
+- المطور اكتشاف الأخطاء الأمنية قبل إطلاق المورد.
+- المطور تشغيل اختبار فعلي داخل FXServer محلي.
+- المطور مقارنة إصدارات المورد.
+- صاحب السيرفر اكتشاف المشاكل الموجودة في موارده.
+- صاحب السيرفر مراقبة أداء الموارد.
+- صاحب السيرفر ربط FXServer مباشرة بـ SIDEQUEST.
+- المستخدم اكتشاف موارد SIDEQUEST الأصلية.
+- العميل شراء موارد SIDEQUEST من خلال مسار البيع المسموح.
+- العميل الوصول إلى الترخيص والتنزيل والتحديثات والتعليمات والدعم.
+
+اجعل المنتج يخدم نوعين رئيسيين من العملاء:
+
+A. FiveM Developer Workspace
+
+مساحة مستقلة للمطور، تتضمن المشاريع والكود وAI Builder وGitHub والاختبارات والأمان والإصدارات والفرق.
+
+B. FiveM Server Owner Workspace
+
+مساحة مستقلة لصاحب السيرفر، تتضمن ربط FXServer ومعلومات السيرفر والموارد والتوافق والأمان والأداء والتقارير والتنبيهات.
+
+C. Shared Resource Engine
+
+محرك مشترك تستخدمه المساحتان.
+
+يضم:
+
+- Compatibility Engine.
+- Security Analysis Engine.
+- Performance Analysis Engine.
+- Test Runner.
+- Resource Metadata Engine.
+- Framework Detection.
+- Version Management.
+- Evidence Storage.
+- AI Repair Suggestions.
+
+لا تكرر المنطق البرمجي في وحدات متعددة. أنشئ خدمات مشتركة واضحة وقابلة للاختبار.
+
+---
+
+PART 2 — VISUAL DESIGN AND EXACT USER INTERFACE
+
+أريد واجهة احترافية حديثة تشبه أدوات التطوير وعمليات السيرفرات، وليس Dashboard عادي مليئاً بالبطاقات.
+
+اتبع تصميم SIDEQUEST الحالي من حيث الهوية البصرية والألوان والخطوط والمسافات والتنقل، مع إنشاء تجربة متخصصة لـ FiveM.
+
+لا تستبدل التصميم العام للمنصة ولا تغيّر الوحدات الأخرى بلا ضرورة.
+
+2.1 إضافة FiveM إلى Workspace Switcher
+
+أضف إلى نظام Workspace الحالي أنواعاً مرتبطة بـ FiveM:
+
+- FiveM Developer Workspace.
+- FiveM Server Workspace.
+
+يجب أن يستطيع المستخدم إنشاء عدة مساحات مستقلة.
+
+مثال:
+
+المستخدم لديه:
+
+- Player Workspace.
+- Twitch Creator Workspace.
+- YouTube Creator Workspace.
+- Developer Workspace.
+- FiveM Developer Workspace.
+- FiveM Server Workspace 1.
+- FiveM Server Workspace 2.
+- Blender Workspace.
+- Community Workspace.
+
+كل واحدة لها سياق وبيانات وأعضاء وصلاحيات مستقلة.
+
+يجب ألا تختلط مشاريع المطور مع ملفات صاحب السيرفر أو بيانات مستخدم آخر.
+
+2.2 تصميم الصفحة الرئيسية FiveM Studio
+
+عند دخول المستخدم إلى FiveM Developer Workspace، تظهر الصفحة بالشكل التالي:
+
+Header:
+
+- SIDEQUEST FiveM Studio.
+- اسم مساحة العمل الحالية.
+- Workspace Switcher.
+- حالة GitHub.
+- زر Create Project.
+- Notifications.
+- Profile.
+
+Sidebar:
+
+1. Overview.
+2. My Resources.
+3. AI Builder.
+4. Compatibility Doctor.
+5. Security Auditor.
+6. Performance Lab.
+7. FXServer Test Lab.
+8. Framework Migration.
+9. GitHub Integration.
+10. Releases.
+11. Resource Collection.
+12. Team.
+13. Documentation.
+14. Settings & Billing.
+
+Main Dashboard:
+
+بطاقات ملخص:
+
+- Total Projects.
+- Resources Under Development.
+- Passed Test Runs.
+- Failed Test Runs.
+- Open Security Findings.
+- Connected Repositories.
+- Recent Releases.
+
+Recent Projects:
+
+كل مشروع يظهر في بطاقة تحتوي:
+
+- صورة أو أيقونة المشروع.
+- اسم Resource.
+- وصف مختصر.
+- Framework المستهدف.
+- Current Version.
+- Last Test Status.
+- Security Status.
+- GitHub Sync Status.
+- Last Updated.
+- زر Open Project.
+
+لا تعرض أرقاماً وهمية. إذا لم توجد بيانات حقيقية، اعرض Empty State مفيداً.
+
+2.3 تصميم Project Workspace
+
+عندما يفتح المستخدم مشروعاً، أريد واجهة تطوير مخصصة.
+
+Header:
+
+- Project Name.
+- Project Version.
+- Framework.
+- GitHub Branch.
+- Current Build Status.
+- Save.
+- Run Tests.
+- Create Release.
+
+Tabs:
+
+1. Overview.
+2. Files.
+3. Code Editor.
+4. AI Assistant.
+5. Dependencies.
+6. Compatibility.
+7. Security.
+8. Performance.
+9. Test Lab.
+10. Releases.
+11. Documentation.
+12. Team & Access.
+
+Code Editor
+
+اعرض:
+
+- File Explorer على اليسار.
+- Code Editor في المنتصف.
+- AI Assistant Panel على اليمين.
+- Diagnostics Panel في الأسفل.
+
+File Explorer يجب أن يدعم ملفات Resource المعتادة:
+
+- fxmanifest.lua.
+- client.lua.
+- server.lua.
+- shared.lua.
+- config.lua.
+- locales.
+- html.
+- UI files.
+- SQL.
+- README.
+- Tests.
+
+لا تنشئ الملفات افتراضياً إذا كانت غير موجودة. اعرض بنية المشروع الفعلية.
+
+AI Assistant Panel
+
+اجعل المساعد يستطيع:
+
+- فهم المشروع الحالي.
+- شرح ملفات المشروع.
+- إنشاء ملفات جديدة.
+- تعديل الملفات الموجودة.
+- إصلاح الأخطاء.
+- إنشاء Tests.
+- شرح Framework Dependencies.
+- اقتراح تحسينات الأداء.
+- مراجعة أحداث السيرفر.
+- إنشاء Documentation.
+- اقتراح Compatibility Patches.
+
+كل تعديل يجب أن يكون قابلاً للمراجعة.
+
+لا تطبق التعديلات تلقائياً على النسخة المستقرة. استعمل Draft أو Branch أو Patch Review.
+
+اعرض:
+
+- Original Code.
+- Proposed Changes.
+- Diff.
+- Explanation.
+- Tests Required.
+- Apply Changes.
+- Reject Changes.
+
+لا تجعل Gemini يكتب كوداً غير مختبر ثم يضع عليه علامة Verified.
+
+---
+
+PART 3 — RESOURCE COMPATIBILITY DOCTOR
+
+3.1 الهدف
+
+أنشئ أداة احترافية لفحص موارد FiveM ومعرفة مشاكل البنية والاعتماديات والتوافق.
+
+تخدم:
+
+- المطورين الذين يصنعون Resources.
+- أصحاب السيرفرات الذين لديهم عشرات أو مئات الموارد.
+
+3.2 طريقة الاستخدام
+
+يستطيع المستخدم:
+
+1. إنشاء Project جديد.
+2. رفع Resource ZIP.
+3. استيراد Repository من GitHub.
+4. ربط مجلد محلي عبر Local Agent إذا كانت هذه الوظيفة متاحة.
+5. اختيار Framework المستهدف.
+6. اختيار إصدار FiveM/FXServer المستهدف.
+7. بدء الفحص.
+
+3.3 الوظائف
+
+افحص:
+
+- fxmanifest.lua.
+- Client Scripts.
+- Server Scripts.
+- Shared Scripts.
+- ملفات Config.
+- ملفات SQL.
+- ملفات HTML/NUI.
+- Dependency Declarations.
+- Export Definitions.
+- Resource Names.
+- ملفات غير موجودة.
+- ملفات Manifest غير الصحيحة.
+- أخطاء Lua القابلة للتحليل.
+- استعمالات Framework المعروفة.
+- الاستدعاءات القديمة.
+- التعارضات المحتملة.
+- ملفات غير مستخدمة.
+- إعدادات لا تتوافق مع الإصدار المستهدف.
+- ملفات تحتاج إلى مراجعة يدوية.
+
+اكتشف الأنماط المعروفة لـ:
+
+- QBCore.
+- Qbox.
+- ESX.
+- Standalone.
+
+لا تفترض أن اكتشاف اسم Framework يعني أن المورد متوافق معه بالكامل.
+
+3.4 Dependency Graph
+
+أنشئ رسماً يوضح اعتماديات الموارد.
+
+مثال:
+
+Resource A
+↓
+Framework Core
+↓
+Inventory
+↓
+Database Library
+
+إذا كانت Dependency ناقصة، وضّح ذلك.
+
+اسمح للمستخدم بفتح كل Dependency وعرض:
+
+- السبب.
+- المورد المعتمد عليها.
+- هل هي Mandatory أم Optional.
+- الإصدار المطلوب إن كان معروفاً.
+- كيفية إصلاح المشكلة.
+
+3.5 Compatibility Report
+
+أنشئ تقريراً لكل Resource.
+
+اعرض:
+
+- Overall Status.
+- Manifest.
+- Required Files.
+- Lua Syntax.
+- Framework Detection.
+- Dependencies.
+- Exports.
+- Database.
+- Runtime Validation.
+- In-Game Validation.
+
+الحالات:
+
+PASS / FAIL / BLOCKED / NOT TESTED / NEEDS REVIEW.
+
+مثال:
+
+Resource: Job Management
+
+Manifest: PASS.
+Required Files: PASS.
+Framework Detection: NEEDS REVIEW.
+Dependencies: FAIL.
+Lua Syntax: PASS.
+FXServer Boot: NOT TESTED.
+In-Game Test: NOT TESTED.
+
+3.6 AI Repair
+
+اسمح بطلب إصلاح المشكلة عبر AI.
+
+كل Repair يجب أن يتضمن:
+
+1. المشكلة.
+2. الملف.
+3. السطر أو الجزء المتأثر.
+4. السبب.
+5. الكود قبل التعديل.
+6. الكود المقترح.
+7. المخاطر المحتملة.
+8. الاختبارات المطلوبة.
+9. نتائج الاختبارات بعد التعديل.
+
+لا تقم بتغيير API أو Database Schema لمجرد التخلص من خطأ دون تقييم تأثيره.
+
+لا تحذف Dependency أو Events أو ملفات غير مفهومة لمجرد جعل الفحص ينجح.
+
+---
+
+PART 4 — SECURE EVENT AUDITOR
+
+4.1 الهدف
+
+إنشاء أداة تحليل أمني متخصصة لفحص FiveM Resources.
+
+يجب أن تساعد في اكتشاف أخطاء الثقة بين Client وServer، والأحداث غير المحمية، والتحقق غير الكافي من الصلاحيات والمدخلات.
+
+4.2 ما الذي تحلله؟
+
+ابحث عن:
+
+- RegisterNetEvent.
+- TriggerServerEvent.
+- AddEventHandler.
+- Server Event Validation.
+- Source Validation.
+- Permission Validation.
+- Money Operations.
+- Inventory Operations.
+- Item Transfer.
+- Job Permissions.
+- Administrative Events.
+- Input Validation.
+- Rate Limiting.
+- Client-Trusted Values.
+- Database Queries.
+- Sensitive Exports.
+- Webhook Handling.
+- Authentication Boundaries.
+
+4.3 أنواع المخاطر
+
+صنف النتائج إلى:
+
+- Critical.
+- High.
+- Medium.
+- Low.
+- Informational.
+
+لا تصنف كل ملاحظة على أنها ثغرة مؤكدة. فرّق بين:
+
+- Confirmed Vulnerability.
+- Suspicious Pattern.
+- Missing Validation.
+- Potential Risk.
+- Manual Review Required.
+
+4.4 شكل Security Dashboard
+
+اعرض:
+
+- Total Findings.
+- Critical Findings.
+- High Findings.
+- Resolved Findings.
+- Open Findings.
+- Last Audit.
+- Security Trend.
+
+عندما يختار المستخدم مشكلة، اعرض:
+
+- Resource Name.
+- File.
+- Line Number.
+- Event Name.
+- Explanation.
+- Attack Scenario بشكل دفاعي.
+- Recommended Fix.
+- Suggested Patch.
+- Tests Required.
+
+لا تقدم ضمان حماية كاملة أو نسبة أمان وهمية.
+
+4.5 AI Security Repair
+
+اسمح لـ AI باقتراح إصلاحات.
+
+لكن:
+
+- لا تطبقها تلقائياً في Production.
+- اعرض Diff.
+- أضف اختباراً.
+- اختبر صلاحيات Server Side.
+- اختبر أن المستخدم غير المصرح له لا يستطيع تنفيذ العملية.
+- احتفظ بنتيجة الاختبار والأدلة.
+
+---
+
+PART 5 — PERFORMANCE LAB
+
+5.1 الهدف
+
+إنشاء منظومة لتحليل أداء موارد FiveM.
+
+موجهة إلى صاحب السيرفر والمطور.
+
+5.2 مصادر البيانات
+
+استخدم البيانات الفعلية المتاحة من:
+
+- FXServer.
+- resmon.
+- FiveM Profiler.
+- Server Console.
+- Runtime Logs.
+- Agent Metrics.
+
+لا تعرض CPU أو Memory أو Resource Time من أرقام تخمينية.
+
+إذا لم توجد بيانات حقيقية، اعرض:
+"No runtime data available".
+
+5.3 Dashboard
+
+اعرض:
+
+- Server Status.
+- Active Resources.
+- Resource CPU.
+- Resource Timing.
+- Memory إذا توفرت قياسات موثوقة.
+- Hitch Warnings.
+- Script Errors.
+- Restart Events.
+- Performance History.
+
+5.4 Performance Analysis
+
+اسمح للمستخدم بـ:
+
+- مقارنة مورد بين إصدارين.
+- مقارنة الأداء قبل وبعد Patch.
+- تحديد الموارد التي تحتاج مراجعة.
+- عرض Logs ذات الصلة.
+- اقتراح تحسينات.
+- تسجيل جلسة Profiling.
+- تنزيل تقرير Performance.
+
+5.5 Performance Testing
+
+اختبر:
+
+- بداية Resource.
+- تشغيله لفترة محددة.
+- توقفه.
+- إعادة تشغيله.
+- تكرار Events.
+- التعامل مع بيانات كبيرة ضمن بيئة اختبار آمنة.
+- أداء استعلامات قاعدة البيانات.
+- تأثير Resource على موارد أخرى قدر الإمكان.
+
+لا تضع علامة PASS على الأداء دون Benchmark حقيقي وحدود قياس معلنة.
+
+---
+
+PART 6 — FRAMEWORK MIGRATION ASSISTANT
+
+6.1 الهدف
+
+مساعدة مطوري FiveM على تكييف Resource مع Framework آخر.
+
+أمثلة:
+
+- QBCore إلى Qbox.
+- QBCore إلى ESX.
+- ESX إلى QBCore.
+- Standalone إلى Framework محدد.
+
+6.2 خطوات التحويل
+
+1. استيراد المشروع.
+2. تحليل الملفات.
+3. اكتشاف استدعاءات Framework.
+4. إنشاء Compatibility Report.
+5. تحديد الوظائف التي تحتاج إلى تحويل.
+6. بناء Migration Plan.
+7. إنشاء Patch.
+8. فحص SQL.
+9. فحص Inventory Integrations.
+10. فحص Job Integrations.
+11. فحص Permissions.
+12. تشغيل Automated Tests.
+13. تشغيل FXServer Integration Tests.
+14. إصدار Conversion Report.
+
+6.3 Conversion Report
+
+اعرض:
+
+- Functions Converted.
+- Functions Not Converted.
+- Dependencies Replaced.
+- SQL Changes.
+- Manual Review Required.
+- Unit Test Results.
+- FXServer Test Results.
+- In-Game Test Results.
+
+لا تدّعِ أن التحويل كامل عندما توجد وظائف لم يتم اختبارها.
+
+---
+
+PART 7 — LOCAL FXSERVER TEST LAB
+
+7.1 الهدف
+
+هذه من أهم أجزاء المشروع.
+
+أريد نظاماً يتيح للمطور تشغيل Resource واختباره داخل FXServer حقيقي، دون الحاجة إلى شراء FiveM Hosting أو VPS مدفوع.
+
+7.2 Local Test Agent
+
+ادرس إنشاء برنامج محلي مستقل باسم:
+
+SIDEQUEST Local Test Agent.
+
+يعمل على جهاز المطور أو جهاز الاختبار.
+
+وظيفته:
+
+- استلام مهام اختبار محددة.
+- إنشاء Temporary Test Workspace.
+- تحضير Resource.
+- إعداد FXServer Test Instance.
+- تشغيل الاختبارات.
+- جمع Logs.
+- جمع نتائج قاعدة البيانات.
+- إيقاف بيئة الاختبار بعد الانتهاء.
+- حذف الملفات المؤقتة بأمان بعد الاحتفاظ بالأدلة اللازمة.
+
+لا تفترض أن Google AI Studio يملك وصولاً مباشراً إلى جهاز المستخدم. يجب توفير Agent أو طريقة تنفيذ محلية واضحة، مع صلاحيات صريحة.
+
+7.3 Security of Local Agent
+
+لا تنشئ Remote Shell مفتوحاً.
+
+لا تقبل أوامر Terminal عشوائية من الخادم.
+
+استخدم Test Jobs محددة ومسموحة، مثل:
+
+- validate_manifest.
+- analyze_lua.
+- run_unit_tests.
+- start_fxserver_test.
+- stop_fxserver_test.
+- collect_logs.
+- inspect_database.
+- run_framework_tests.
+
+يجب أن تعمل كل Test Job في Temporary Environment بصلاحيات محدودة.
+
+لا تسمح للكود المرفوع بالوصول إلى:
+
+- Production Secrets.
+- User Personal Files.
+- Server Configuration الحقيقي.
+- Production Database.
+- أي ملفات خارج مساحة الاختبار.
+
+استخدم وقت تشغيل وذاكرة وحدوداً للملفات.
+
+7.4 أنواع الاختبارات
+
+Level 1 — Static Analysis
+
+فحص الملفات والبنية وManifest.
+
+Level 2 — Unit Tests
+
+اختبار الدوال.
+
+Level 3 — FXServer Boot Test
+
+تشغيل Resource داخل FXServer.
+
+Level 4 — Framework Integration
+
+تشغيله مع Framework مستهدف.
+
+Level 5 — Database Integration
+
+اختبار عمليات قاعدة البيانات.
+
+Level 6 — FiveM Client Test
+
+اختبار العمليات التي تتطلب وجود لاعب فعلي داخل اللعبة.
+
+Level 7 — Load/Performance Test
+
+اختبار تحت حمل محدد وقابل لإعادة الإنتاج.
+
+لا تضع In-Game PASS إذا تم تشغيل السيرفر دون الاتصال به عبر FiveM Client.
+
+7.5 Test Lab Interface
+
+صمم صفحة تحتوي على:
+
+Header:
+
+- Test Session ID.
+- Project Name.
+- Resource Version.
+- FXServer Build.
+- Framework.
+- Database Profile.
+- Start Test.
+- Stop Test.
+
+Main:
+
+- Test Configuration.
+- Test Queue.
+- Live Console.
+- Logs.
+- Runtime Status.
+- Database Status.
+- Findings.
+- Artifacts.
+- Screenshots.
+- Final Report.
+
+Test Status:
+
+QUEUED.
+PREPARING.
+RUNNING.
+PASSED.
+FAILED.
+BLOCKED.
+CANCELLED.
+
+7.6 Test Evidence
+
+احتفظ بـ:
+
+- Console Output.
+- Error Logs.
+- Runtime Logs.
+- Test Results.
+- Database Verification.
+- Screenshots عندما يكون ذلك مناسباً.
+- FXServer Version.
+- Framework Version.
+- Resource Hash.
+- Timestamp.
+- Test Environment Details.
+
+يجب أن تكون النتائج قابلة للمراجعة وإعادة الاختبار.
+
+---
+
+PART 8 — SIDEQUEST SERVER BRIDGE
+
+8.1 الهدف
+
+إنشاء Resource رسمي خاص بـ SIDEQUEST يثبت على FXServer.
+
+اسم مبدئي:
+
+sidequest_server_bridge.
+
+بعد التثبيت والربط، يصبح لدى صاحب السيرفر لوحة تحكم ومراقبة داخل SIDEQUEST.
+
+8.2 الوظائف
+
+- Server Heartbeat.
+- Server Online / Offline.
+- Server Identity.
+- FXServer Version.
+- Resource Inventory Metadata.
+- Resource Health Signals.
+- Restart Events.
+- Error Reporting.
+- Runtime Diagnostics.
+- Community Connection.
+- Server Workspace Connection.
+- Alerts.
+- Support Diagnostics.
+
+8.3 واجهة Server Owner Console
+
+أنشئ لوحة داخل FiveM Server Workspace.
+
+Header:
+
+- Server Name.
+- Server Status.
+- Connection Status.
+- Current FXServer Version.
+- Last Heartbeat.
+
+Cards:
+
+- Active Players، فقط إذا توفرت بيانات مصرح بها.
+- Active Resources.
+- Runtime Errors.
+- Recent Restarts.
+- Open Incidents.
+- Last Successful Sync.
+
+Tabs:
+
+1. Overview.
+2. Connection.
+3. Server Health.
+4. Installed Resources.
+5. Compatibility.
+6. Security.
+7. Performance.
+8. Alerts.
+9. Community.
+10. Team Access.
+11. Activity Logs.
+12. Settings.
+
+8.4 Agent Security
+
+ابدأ بنظام Read-Only.
+
+لا تنفذ أوامر إدارة عشوائية من المتصفح إلى FXServer.
+
+إذا أضيفت أدوات التحكم مستقبلاً:
+
+- استخدم Allowlisted Operations.
+- تحقق من دور المستخدم.
+- تحقق من هوية السيرفر.
+- استخدم Signed Requests.
+- استخدم Nonce أو آلية تمنع Replay.
+- سجل Audit Logs.
+- وفر إيقافاً فورياً للاتصال.
+- لا تضع أي Secret داخل ملفات Client.
+- لا تسجل الأسرار في Logs.
+- اجعل تدوير المفاتيح ممكناً.
+
+لا تثق في عنوان IP أو اسم السيرفر وحده كطريقة Authentication.
+
+---
+
+PART 9 — FIVE M RESOURCE RELEASE & PROJECT MANAGEMENT
+
+أنشئ نظاماً لإدارة إصدار كل Resource.
+
+كل Resource Project يحتوي على:
+
+- Project ID.
+- Resource Name.
+- Product Name.
+- Description.
+- Developer Owner.
+- Version.
+- Framework Compatibility.
+- Dependencies.
+- FXServer Compatibility.
+- Supported Game Branch.
+- Test Status.
+- Security Status.
+- Performance Status.
+- Release Notes.
+- Documentation.
+- Installation Guide.
+- License Model.
+- Asset Escrow Status.
+- Tebex Package Reference.
+- Support Status.
+
+Release Flow
+
+Draft.
+↓
+Development.
+↓
+Internal Review.
+↓
+Static Analysis.
+↓
+Unit Tests.
+↓
+FXServer Tests.
+↓
+Framework Tests.
+↓
+In-Game Tests.
+↓
+Security Review.
+↓
+Performance Review.
+↓
+Human Approval.
+↓
+Release Candidate.
+↓
+Escrow Preparation.
+↓
+Tebex Package Preparation.
+↓
+Approved Release.
+
+لا تسمح بإظهار Ready for Sale إذا فشل اختبار حرج أو لم تُحسم حقوق الملفات أو الترخيص أو مسار التوزيع.
+
+كل تحديث يجب أن يحتوي على:
+
+- Version.
+- Changelog.
+- Fixed Bugs.
+- Added Features.
+- Compatibility Notes.
+- Migration Instructions.
+- Database Changes إن وجدت.
+- Known Issues.
+
+لا تحذف النسخ السابقة أو تغيّرها بطريقة تؤثر على العملاء دون سياسة Versioning واضحة.
+
+---
+
+PART 10 — GITHUB AND TEAM COLLABORATION
+
+اربط كل Project بمستودع GitHub اختياري.
+
+اختبر:
+
+- Connect.
+- Repository Selection.
+- Branch Selection.
+- Commit.
+- Push حسب الصلاحيات.
+- Pull.
+- Branch Creation.
+- Pull Request.
+- Commit History.
+- Release Tag.
+- Webhooks.
+
+يجب أن يستطيع صاحب المشروع إضافة:
+
+- Developer.
+- Reviewer.
+- Tester.
+- Maintainer.
+
+كل Role له صلاحيات محددة.
+
+لا تمنح كل أعضاء الفريق صلاحية الاطلاع على الأسرار أو إدارة التراخيص أو إتمام النشر.
+
+---
+
+PART 11 — WORKSPACE, ROLES, BILLING AND FEATURE ACCESS
+
+اربط FiveM Studio مع نظام Workspace الحالي.
+
+لا تنشئ اشتراكاً مستقلاً بطريقة تكرر Billing الحالي.
+
+استخدم مصدر استحقاقات موحداً في Backend.
+
+Developer Workspace
+
+- Owner.
+- Admin.
+- Developer.
+- Reviewer.
+- Tester.
+- Viewer.
+
+Server Workspace
+
+- Server Owner.
+- Server Admin.
+- Technical Staff.
+- Moderator.
+- Viewer.
+
+الصلاحيات يجب أن تعتمد على Workspace Membership والـ Entitlements الفعلية.
+
+خطة الميزات
+
+افحص الخطط الحالية الموجودة في مشروع SIDEQUEST.
+
+لا تخترع أسعاراً أو تغيّر كتالوجها دون موافقة.
+
+يمكن أن تشمل الميزات:
+
+Free:
+
+- مشروع أساسي.
+- فحوصات محدودة.
+- تقارير أساسية.
+- عرض Resource Collection.
+
+Developer:
+
+- AI Builder.
+- إدارة عدة مشاريع.
+- GitHub.
+- فحوصات أوسع.
+- Test Sessions بحسب الحصة.
+- Team Collaboration.
+
+Server:
+
+- Server Bridge.
+- Server Health.
+- Resource Diagnostics.
+- Security Reports.
+- Performance Monitoring بحسب الاستحقاقات.
+
+Business:
+
+- Teams متعددة.
+- Workspaces متعددة.
+- أدوات إدارة أوسع.
+- تقارير متقدمة.
+- صلاحيات وAuditing.
+
+يجب أن تكون حصص استخدام AI وTest Lab وStorage Server-Side.
+
+لا تسمح بتجاوزها عبر تغيير Client Requests.
+
+الشراء التجاري لموارد FiveM يبقى منفصلاً عن اشتراكات SIDEQUEST Studio.
+
+لا تخلط شراء Resource مرة واحدة بسعر 15 دولاراً مع الاشتراك الشهري لأدوات SIDEQUEST.
+
+---
+
+PART 12 — RESOURCE CATALOG IN SIDEQUEST
+
+أنشئ صفحة باسم:
+
+SIDEQUEST Resource Collection.
+
+هذه صفحة تعرض موارد SIDEQUEST الأصلية فقط في المرحلة الأولى.
+
+ليست سوقاً عشوائياً يسمح برفع أي مطور لملفات تجارية وبيعها داخلياً.
+
+يجب أن يكون لكل منتج:
+
+- صورة أو Demo.
+- اسم.
+- وصف.
+- Category.
+- Main Benefits.
+- Framework Compatibility.
+- Dependencies.
+- Version.
+- Latest Update.
+- Test Status.
+- Security Review Status.
+- Installation Guide.
+- Documentation.
+- Screenshots / Video.
+- Support Information.
+- Official Purchase Link.
+
+Product Card Design
+
+كل بطاقة تحتوي على:
+
+- Product Image.
+- Product Name.
+- Short Value Proposition.
+- Framework Badges.
+- Compatibility.
+- Version.
+- Test Evidence Summary.
+- Price: $15 USD.
+- View Details.
+- Buy via Official Tebex Store.
+
+لا تضع بطاقة المنتج في حالة Verified ما لم توجد نتائج اختبارات فعلية.
+
+Product Detail Page
+
+صمم صفحة مفصلة تشمل:
+
+1. Gallery.
+2. Overview.
+3. Features.
+4. How It Works.
+5. Supported Frameworks.
+6. Dependencies.
+7. Requirements.
+8. Installation Guide.
+9. Configuration.
+10. Documentation.
+11. Compatibility Matrix.
+12. Test Results.
+13. Security Notes.
+14. Changelog.
+15. Known Issues.
+16. Support.
+17. License & Entitlement Information.
+18. Official Purchase Link.
+
+لا تضع زر Buy يعرض نجاح شراء وهمي.
+
+---
+
+PART 13 — INTELLECTUAL PROPERTY, ENCRYPTION AND LICENSE PROTECTION
+
+هذا القسم إلزامي.
+
+أريد حماية موارد SIDEQUEST الأصلية من السرقة وإعادة البيع غير المصرح بها.
+
+لكن لا تخترع نظام حماية يناقض أنظمة Cfx أو يعطي انطباعاً خاطئاً.
+
+13.1 Ownership
+
+كل Resource تجاري في SIDEQUEST Resource Collection يجب أن يكون:
+
+- من تطوير SIDEQUEST.
+- أو مملوكاً لـ SIDEQUEST بموجب عقد وحقوق واضحة.
+- أو مرخصاً لنا كتابةً بجميع حقوق التوزيع التجاري المطلوبة.
+
+لا تنسخ سكربتات من متاجر أخرى.
+لا تعدّل سكربتاً مدفوعاً من طرف ثالث ثم تعيد بيعه.
+لا تستخدم كوداً مسروقاً أو غير مرخص.
+لا تجمع موارد مطورين آخرين وتبيعها دون حقوق وموافقة مكتوبة متوافقة مع قواعد Cfx.
+
+يجب الاحتفاظ بسجل Source Ownership وDependencies وThird-Party Licenses.
+
+13.2 Official Asset Escrow
+
+استخدم Cfx Asset Escrow للملفات والموارد التي يدعمها رسمياً، بعد التحقق من أحدث توثيق Cfx.
+
+تحقق من:
+
+- Supported File Types.
+- Supported Runtime.
+- Supported Game Branch.
+- Asset Creation Process.
+- Entitlement Requirements.
+- Update Process.
+- Distribution Process.
+- NUI Limitations.
+
+لا تفترض أن كل الملفات يمكن تشفيرها.
+
+إذا كان الملف غير مدعوم:
+
+- اعرض أنه غير محمي بواسطة Asset Escrow.
+- لا تمنحه شارة Encrypted.
+- لا تدّعِ أن محتواه مخفي.
+- أعد تقييم بنية المنتج.
+- ضع المنطق الحساس على Server Side عندما يكون ذلك مناسباً.
+
+احرص على عدم وضع المنطق السري داخل NUI أو ملفات Frontend قابلة للقراءة.
+
+إذا احتاج المنتج إلى NUI:
+
+- اجعل الواجهة تحتوي على Presentation Logic فقط.
+- اجعل العمليات الحساسة والتحقق والصلاحيات في Server Side.
+- لا تضع API Secrets أو مفاتيح خاصة في ملفات NUI.
+- لا تعد العميل بأن NUI مشفر.
+
+تحقق من حالة Asset Escrow بالنسبة إلى FiveM Legacy وGTAV Enhanced قبل كل Release.
+
+إذا لم يكن التوزيع المحمي مدعوماً لأحد فروع اللعبة، اجعله BLOCKED لذلك الفرع حتى يتم تأكيد الدعم رسمياً.
+
+لا تستخدم Obfuscation كبديل عن Asset Escrow، ولا تزعم أنها حماية مضمونة.
+
+راجع أيضاً الحالة الحالية لـ Lua Runtime وfxmanifest.lua.
+
+لا تضف "lua54 'yes'" بشكل تلقائي بناءً على تعليمات قديمة. اتبع أحدث توثيق Resource Manifest لأن إعداد Lua 5.3/5.4 تغير، وتحقق من المتطلبات الحالية لـ Asset Escrow قبل الإصدار.
+
+13.3 Editable Configuration
+
+يجب أن يستطيع العميل إعداد المورد.
+
+اترك ملفات إعدادات مناسبة قابلة للتعديل عندما تحتاج إلى ذلك، مع تحديدها في نظام Asset Escrow وفق التوجيه الرسمي مثل escrow_ignore عندما يكون ذلك مطلوباً.
+
+لكن:
+
+- لا تضع المنطق التجاري الأساسي في الملفات المكشوفة.
+- لا تضع أسراراً داخل ملفات Configuration.
+- لا تضع Private Keys.
+- لا تضع Webhook Secrets.
+- لا تضع Database Passwords.
+- لا تضع معلومات وصول حساسة.
+
+13.4 License and Entitlement
+
+أريد لكل Script ترخيصاً مستقلاً.
+
+لكن لا تنشئ License Key محلياً كبديل عن نظام Cfx الرسمي.
+
+استخدم:
+
+- Cfx Asset Entitlement.
+- Cfx Account Association.
+- Official Asset Distribution.
+- Tebex Package Delivery.
+- Official Server Entitlement Checks.
+
+المشتري يجب أن يحصل على صلاحية المورد من خلال المسار الرسمي.
+
+إذا كان المورد غير مرخص للسيرفر، يجب أن تفشل آلية تشغيل المورد وفق نظام Cfx.
+
+في SIDEQUEST، يمكن عرض حالة معلوماتية للعميل:
+
+- Purchase Reference.
+- Product Name.
+- Cfx Entitlement Status، فقط إذا تم التحقق الحقيقي.
+- Download Instructions.
+- Supported Server.
+- Current Version.
+- Update Information.
+- Support Status.
+
+لا تعرض "Licensed" بناءً على وجود Order Record فقط إذا لم يتم التأكد من الاستحقاق الحقيقي.
+
+لا تدّعِ أن SIDEQUEST يمكنها إصدار أو إلغاء Cfx Asset Entitlement ما لم توجد واجهة رسمية تسمح بذلك.
+
+13.5 Optional SIDEQUEST License
+
+إذا احتاجت بعض ميزات SIDEQUEST الخارجية إلى ترخيص منفصل، فافصلها عن ترخيص تشغيل FiveM Resource.
+
+مثلاً:
+
+- Online Support Portal.
+- Cloud Dashboard.
+- Additional SIDEQUEST Analytics.
+- Managed Service Access.
+
+يمكن استعمال Signed Server Token لخدمة SIDEQUEST، لكن:
+
+- لا يخزن Secret داخل Client.
+- لا يعتمد على قيمة يرسلها العميل دون تحقق.
+- لا يكشف المفتاح في Logs.
+- لا يتجاوز Cfx Asset Entitlement.
+- لا يجعل تعطل SIDEQUEST Cloud يوقف Resource الأساسي الذي اشتراه العميل إذا لم يكن ذلك جزءاً معلناً من الخدمة.
+
+يجب أن تكون هناك سياسة واضحة عند انقطاع الإنترنت.
+
+13.6 Protection Tests
+
+اختبر:
+
+- Resource على سيرفر مرخص.
+- Resource على سيرفر غير مرخص.
+- حساب Cfx مختلف.
+- تحديث الإصدار.
+- إعادة تنزيل المورد.
+- فقدان الاتصال المؤقت.
+- الملفات المخفية المطلوبة.
+- Editable Configuration.
+- عدم ظهور Secrets.
+- عدم قبول استحقاق غير صحيح.
+
+لا تدّعِ استحالة سرقة أي كود أو Reverse Engineering بنسبة 100%.
+
+---
+
+PART 14 — OFFICIAL MONETIZATION AND TEBEX INTEGRATION
+
+هذه النقطة أساسية.
+
+موارد FiveM التجارية يجب أن تُباع وتُوزع عبر الطريقة الرسمية المسموح بها.
+
+14.1 Tebex
+
+استخدم Tebex في بيع موارد SIDEQUEST التجارية وفق قواعد Cfx الحالية.
+
+لكل مورد:
+
+- Cfx Asset.
+- Tebex Package.
+- Product Description.
+- Product Price.
+- FiveM Asset Delivery.
+- Release Information.
+- Support Information.
+
+السعر المحدد لكل مورد تجاري في المجموعة هو:
+
+$15 USD — One-Time Purchase.
+
+لا تجعله اشتراكاً شهرياً ما لم تتم الموافقة لاحقاً على نموذج مختلف.
+
+لا تستخدم Whop أو Stripe أو Checkout داخلي في SIDEQUEST لتحصيل ثمن FiveM Assets إذا كان ذلك يخالف شروط تحقيق الدخل الخاصة بـ FiveM.
+
+SIDEQUEST تعرض المنتج وتشرح خصائصه ونتائج اختباره وتوجه المستخدم إلى رابط الشراء الرسمي عبر Tebex.
+
+بعد الشراء، يتم تسليم Asset وفق آلية Cfx/Tebex المعتمدة.
+
+14.2 Tebex Integration
+
+ادرس إمكانية الربط الرسمي المسموح مع Tebex.
+
+إذا كان هناك Webhook أو API رسمي يدعم الحدث المطلوب:
+
+- تحقق من توقيع Webhook.
+- تحقق من Idempotency.
+- سجّل Order Reference.
+- حدّث Purchase Activity.
+- لا تمنح Cfx Entitlement يدوياً.
+- لا تخترع Purchase Status.
+- لا تعتمد على بيانات غير موثوقة من المتصفح.
+
+إذا لم يتوفر API أو صلاحية رسمية، اعرض رابط Tebex وتعليمات للمستخدم، ولا تخترع تكاملاً.
+
+14.3 No Third-Party Commercial Aggregation
+
+في المرحلة الأولى:
+
+- المنتجات التجارية المعروضة هي موارد SIDEQUEST الأصلية فقط.
+- لا تنشئ Marketplace مفتوحاً يجمع موارد مطورين آخرين ويبيعها مقابل أموال حقيقية.
+- لا تسمح للبائعين الخارجيين بإنشاء حزم تجارية داخل SIDEQUEST دون التحقق من وجود موافقة كتابية صريحة تسمح بذلك.
+- يمكن دراسة مساحة Community Projects أو Open Source Catalog للموارد التي يملك أصحابها حقوق توزيعها، مع الالتزام بتراخيصها.
+- لا تخلط المشاريع المجانية والمفتوحة المصدر مع موارد SIDEQUEST التجارية.
+
+لا تتجاوز هذه القيود لإنجاز هدف المبيعات.
+
+---
+
+PART 15 — SIDEQUEST ORIGINAL RESOURCE COLLECTION: TARGET OF APPROXIMATELY 100 SCRIPTS
+
+هذا جزء مستقل من المشروع، وأريدك أن تتعامل معه كخط إنتاج منتجات حقيقية.
+
+أريد بناء مجموعة تقارب 100 FiveM Resource أصلية ومميزة، لها قيمة حقيقية لأصحاب السيرفرات.
+
+الهدف ليس إنشاء 100 ملف بسرعة.
+
+الهدف إنشاء 100 منتج مختلف، كل واحد يعالج مشكلة واضحة، ويكون قابلاً للتثبيت والتكوين والاختبار والتحديث.
+
+15.1 السعر
+
+السعر المستهدف لكل Resource:
+
+$15 USD — One-Time Purchase.
+
+يجب أن يظهر السعر نفسه على جميع المنتجات المعتمدة في هذه المجموعة.
+
+لا تضع خصومات أو Bundles أو أسعاراً مختلفة تلقائياً في المرحلة الأولى.
+
+أي تغيير في استراتيجية التسعير يحتاج موافقتي.
+
+15.2 شروط كل منتج
+
+كل سكربت يجب أن يحقق الآتي:
+
+1. يحل مشكلة محددة.
+2. له مستخدم واضح.
+3. له قيمة أكبر من كونه مجرد إعادة تسمية لسكربت معروف.
+4. لا يكرر وظيفة منتج آخر في المجموعة.
+5. له واجهة أو تجربة مستخدم مناسبة عند الحاجة.
+6. له Configuration واضح.
+7. له Documentation.
+8. له Installation Guide.
+9. له Dependencies واضحة.
+10. يدعم Frameworks محددة بوضوح.
+11. له Automated Tests.
+12. يمر باختبارات FXServer المناسبة.
+13. يمر باختبارات In-Game عندما تتطلب الوظيفة ذلك.
+14. يراجع أمنياً.
+15. يراجع أدائياً.
+16. يحمي الكود بواسطة Asset Escrow عندما يكون نوع الملف والبيئة مدعومين.
+17. يمر بمسار Cfx/Tebex الصحيح.
+18. له Versioning وChangelog.
+19. له Support Policy.
+20. لا يعتمد على أسرار أو خدمات مخفية لم يتم توضيحها للعميل.
+
+15.3 لا تنتج سكربتات مكررة
+
+قبل قبول فكرة جديدة، افحص:
+
+- هل يوجد منتج مشابه ضمن مجموعتنا؟
+- هل يوجد منتج مشابه في السوق؟
+- هل يقدم المنتج الحالي ميزة موجودة بالفعل؟
+- ما الشيء الذي يجعل حل SIDEQUEST مميزاً؟
+- هل المشكلة التي يحلها حقيقية؟
+- هل توجد أدلة طلب أو مستخدمون محتملون؟
+- هل يستطيع صاحب السيرفر فهم فائدته بسرعة؟
+
+استعمل بحثاً حديثاً في الموارد العامة والوثائق والمجتمعات وملاحظات المستخدمين.
+
+لا تنسخ الكود أو التصاميم أو الملفات من المنافسين.
+
+لا تستخدم كلمة Rare أو Unique في وصف المنتج دون وجود سبب قابل للتفسير.
+
+15.4 المجالات الرئيسية للمجموعة
+
+استهدف 10 فئات، وكل فئة تحتوي على قرابة 10 منتجات مستقلة.
+
+Category A — Server Operations & Resilience
+
+أفكار مرشحة:
+
+1. Resource Dependency Startup Planner.
+2. Server Restart Impact Planner.
+3. Configuration Drift Detector.
+4. Server Maintenance Coordinator.
+5. Backup Integrity Verifier.
+6. Restart Incident Timeline.
+7. Safe Resource Update Manager.
+8. Resource Health Watchdog.
+9. Server Convar Policy Inspector.
+10. Startup Dependency Graph Manager.
+
+Category B — Security & Audit
+
+1. Runtime Event Permission Monitor.
+2. Suspicious Transaction Detector.
+3. Staff Action Audit Ledger.
+4. Duplication Incident Evidence Tracker.
+5. Session Anomaly Logger.
+6. Event Rate Limit Policy Manager.
+7. Server-Side Validation Toolkit.
+8. Administrative Event Access Matrix.
+9. Permission Configuration Auditor.
+10. Tamper-Evident Staff Activity Records.
+
+Category C — Economy & Inventory Integrity
+
+1. Inventory Reconciliation System.
+2. Item Provenance Ledger.
+3. Crafting Batch Traceability.
+4. Shop Price Policy Guard.
+5. Transfer Confirmation Workflow.
+6. Banking Reconciliation Reports.
+7. Job Payout Anomaly Monitor.
+8. Tax Receipt and Ledger System.
+9. Shared Storage Audit Manager.
+10. Inventory Migration Validator.
+
+Category D — Emergency & Justice Operations
+
+1. Evidence Chain-of-Custody System.
+2. Dispatch Queue Triage.
+3. Emergency Call Escalation.
+4. EMS Handover Records.
+5. Hospital Bed Capacity Manager.
+6. Vehicle Impound Chain Tracker.
+7. Court Case Workflow.
+8. Warrant Lifecycle Manager.
+9. Custody Transfer Records.
+10. Rescue Scene Resource Tracker.
+
+Category E — Logistics & Professional Jobs
+
+1. Dynamic Route Planning.
+2. Fleet Maintenance Planner.
+3. Cargo Seal and Manifest System.
+4. Delivery Proof Manager.
+5. Depot Queue Coordinator.
+6. Tow Dispatch Management.
+7. Fuel Delivery Route Planner.
+8. Public Works Order System.
+9. Parcel Tracking Workflow.
+10. Multi-Stage Contract Scheduler.
+
+Category F — Property & Business Operations
+
+1. Tenancy Lifecycle Manager.
+2. Time-Based Access Control.
+3. Virtual Utility Meter Ledger.
+4. Property Maintenance Tickets.
+5. Business Stock Rotation.
+6. Employee Shift Handover.
+7. Business Inventory Auditor.
+8. Employee Certification Expiry Manager.
+9. Supply Chain Ordering Board.
+10. Rental Deposit Dispute Records.
+
+Category G — City & World Simulation
+
+1. Dynamic Roadwork Zones.
+2. City Service Outage Simulator.
+3. Traffic Incident Response.
+4. Public Event Permit Workflow.
+5. NPC Service Queue Manager.
+6. District Reputation Engine.
+7. Environmental Cleanup Missions.
+8. City Infrastructure Maintenance.
+9. Dynamic Community Alert System.
+10. Public Transport Incident Manager.
+
+Category H — Player Experience & Quality of Life
+
+1. Contextual New Player Onboarding.
+2. Player Help Request Router.
+3. Player Session Summary.
+4. Player Preferences Synchronization.
+5. AFK Queue Management.
+6. Accessibility Control Profiles.
+7. Party Coordination Tools.
+8. Player Report Status Tracker.
+9. Localized Tutorial Engine.
+10. New Player Progress Guidance.
+
+Category I — Vehicle & Transportation Systems
+
+1. Fleet Telemetry Snapshot Manager.
+2. Vehicle Maintenance Fault Cards.
+3. Vehicle Condition History.
+4. Service Bay Queue.
+5. Vehicle Key Lifecycle Manager.
+6. Vehicle Recovery Workflow.
+7. Vehicle Rental Ledger.
+8. Impound Appeal Workflow.
+9. Driver Training Tracker.
+10. Electric Charging Station Management.
+
+Category J — Developer Tools & Integrations
+
+1. Resource Configuration Validator.
+2. Server State Webhook Connector.
+3. Discord Incident Notification Resource.
+4. Release Version Checker.
+5. Test Data Seeder.
+6. Database Schema Health Reporter.
+7. Localization Quality Linter.
+8. Resource Dependency Telemetry.
+9. Safe Event Test Harness.
+10. Framework Integration Adapter.
+
+هذه الأفكار مرشحة وليست أوامر لبناء نسخ متشابهة.
+
+يجب إعادة تقييمها بعد بحث السوق والتأكد من اختلاف وظائفها.
+
+إذا اكتشفت أن فكرة معينة موجودة بكثرة أو ليس لها قيمة كافية، اقترح بديلاً أفضل واذكر السبب.
+
+15.5 Product Research Dossier
+
+قبل برمجة أي سكربت من المجموعة، أنشئ ملف دراسة يحتوي على:
+
+- Product ID.
+- Product Name.
+- Category.
+- Problem.
+- Target User.
+- Current Market Alternatives.
+- Missing Capability.
+- Unique Value Proposition.
+- Main Features.
+- Optional Features.
+- Technical Architecture.
+- Framework Support.
+- Dependencies.
+- Database Requirements.
+- NUI Requirements.
+- Security Risks.
+- Test Plan.
+- Compatibility Plan.
+- Support Cost Estimate.
+- Documentation Plan.
+- Cfx Asset Escrow Eligibility.
+- Tebex Distribution Readiness.
+- Target Price: $15 USD.
+
+لا تنتقل إلى Development إذا لم تكن الوظيفة والقيمة والملكية والتوافق واضحة.
+
+15.6 Internal Product Portfolio Management
+
+أنشئ لوحة داخلية لإدارة خط المنتجات.
+
+تعرض:
+
+- 100 Concept Target.
+- Concepts Researched.
+- Approved Ideas.
+- In Development.
+- In Testing.
+- Security Review.
+- Release Candidate.
+- Ready for Distribution.
+- Published.
+- Blocked.
+- Archived.
+
+لا تضع جميع المنتجات في Ready لمجرد إنشاء سجلات لها.
+
+كل منتج يمر بمراحل واضحة.
+
+15.7 Release Batches
+
+قسّم الإنتاج إلى دفعات.
+
+Wave 1:
+3 منتجات أساسية.
+
+Wave 2:
+5 منتجات جديدة بعد اختبار Wave 1.
+
+Wave 3:
+10 منتجات إضافية بعد تقييم ملاحظات المستخدمين.
+
+واصل تطوير المحفظة على دفعات حتى نصل إلى هدف يقارب 100 منتج.
+
+لا تكتب 100 Resource كاملين في تشغيل واحد.
+
+لا تنشئ مشاريع فارغة لتبدو المجموعة كبيرة.
+
+لا تنشئ ملفات مكررة أو تغيير أسماء لنفس المنتج.
+
+كل منتج منشور يجب أن يكون مستقلاً في فائدته ووظيفته وتوثيقه واختباراته.
+
+15.8 Product Quality Gate
+
+قبل نقل أي منتج إلى Ready:
+
+- Static Analysis PASS.
+- Unit Tests PASS.
+- FXServer Boot Test PASS.
+- Framework Integration PASS للـ Framework المعلن.
+- Database Test PASS عند الحاجة.
+- In-Game Test PASS عند الحاجة.
+- Security Review PASS أو لا توجد Critical/High issues مفتوحة.
+- Performance Review مقبول.
+- Documentation كاملة.
+- Configuration موثق.
+- Compatibility Matrix موجود.
+- Ownership Verified.
+- License Path Verified.
+- Escrow Eligibility Verified.
+- Tebex Package Ready.
+- Human Approval.
+
+إذا لم يتوفر بيئة أو حساب أو صلاحية لاختبار عنصر:
+BLOCKED أو NOT TESTED.
+
+لا تستبدل ذلك بـ PASS.
+
+---
+
+PART 16 — FIRST FIVE FLAGSHIP PRODUCTS
+
+بالإضافة إلى مجموعة الـ100 Resource، أريد تطوير خمسة منتجات أساسية لمنظومة FiveM Studio نفسها.
+
+هذه أدوات ومنتجات استراتيجية للمنصة، وليست مجرد أسماء في كتالوج السكربتات.
+
+16.1 Resource Compatibility Doctor
+
+منتج لفحص الموارد والاعتماديات والتوافق.
+
+يجب أن يكون قادراً على:
+
+- استيراد Resource.
+- تحليل Manifest.
+- بناء Dependency Graph.
+- اكتشاف ملفات ناقصة.
+- اكتشاف أخطاء Lua.
+- تحليل Framework Usage.
+- إصدار تقرير.
+- اقتراح إصلاحات.
+- مقارنة النتائج بعد الإصلاح.
+
+16.2 Secure Event Auditor
+
+منتج مراجعة أمنية.
+
+يجب أن:
+
+- يحلل أحداث الشبكة.
+- يفحص Server Validation.
+- يكتشف الاعتماد على بيانات Client.
+- يراجع الصلاحيات.
+- يراجع العمليات المالية والمخزون.
+- ينشئ Security Findings.
+- يقترح Patches.
+- يشغّل اختبارات دفاعية.
+
+16.3 Performance Lab
+
+منتج أداء.
+
+يجب أن:
+
+- يستقبل قياسات من FXServer.
+- يجمع Profiler Results.
+- يعرض Resource Timing.
+- يحلل Hitch Warnings.
+- يقارن الإصدارات.
+- يعرض Logs.
+- يقترح تحسينات مدعومة بأدلة.
+
+16.4 Framework Migration Assistant
+
+منتج لتحويل موارد محددة بين Frameworks.
+
+يجب أن:
+
+- يكتشف Framework الحالي.
+- يفحص الاستدعاءات.
+- يبني Migration Plan.
+- ينشئ Patches.
+- يختبر قاعدة البيانات.
+- يختبر الوظائف بعد التحويل.
+- يوضح ما بقي يدوياً.
+
+16.5 SIDEQUEST Server Bridge
+
+Resource رسمي يربط FXServer بـ SIDEQUEST.
+
+يجب أن:
+
+- يسجل Server Identity.
+- يرسل Heartbeat.
+- يعرض Online / Offline.
+- يرسل Runtime Diagnostics.
+- يربط Server Workspace.
+- يقدم Reports.
+- يرسل Alerts.
+- يدعم Reconnect.
+- يعمل بصورة آمنة.
+
+اجعل هذا المورد من أول المشاريع التي نختبرها محلياً.
+
+---
+
+PART 17 — SOCIAL HUB AND DEVELOPER COMMUNITY CONNECTION
+
+اربط FiveM Studio ببقية SIDEQUEST.
+
+يجب أن يستطيع المطور:
+
+- عرض مشاريعه في ملفه.
+- نشر Updates.
+- مشاركة Release Notes.
+- نشر مقالات تقنية.
+- إنشاء Discussion.
+- استقبال أسئلة المستخدمين.
+- استقبال Bug Reports.
+- التعاون مع مطورين.
+- دعوة أصحاب السيرفرات لتجربة نسخة اختبار.
+- إدارة Beta Testers.
+
+ويستطيع صاحب السيرفر:
+
+- البحث عن مطور.
+- اكتشاف Projects.
+- متابعة Resource Releases.
+- إرسال Feedback.
+- فتح Support Ticket.
+- عرض معلومات Compatibility.
+- المشاركة في مجتمع Resource.
+
+لا تجعل المنشورات تكشف Source Code أو Secrets أو مفاتيح السيرفر.
+
+يجب أن تبقى بيانات المشروع الخاصة خاصة بأعضائه.
+
+---
+
+PART 18 — TESTING STRATEGY
+
+اختبر جميع الوظائف من منظور مستخدم حقيقي.
+
+لا تكتفِ بـ Unit Tests.
+
+18.1 Developer Journey
+
+1. مستخدم ينشئ FiveM Developer Workspace.
+2. ينشئ مشروع Lua.
+3. يستورد Resource.
+4. يربط GitHub.
+5. يشغّل Compatibility Doctor.
+6. يحصل على تقرير.
+7. يطلب من AI إصلاح مشكلة.
+8. يراجع Patch.
+9. يقبل التعديل.
+10. يشغّل Unit Tests.
+11. يشغّل FXServer Test.
+12. يراجع Logs.
+13. ينشئ Version.
+14. يجهز Release.
+15. يضيف Documentation.
+16. يشارك Project مع Tester.
+17. يستقبل Feedback.
+
+18.2 Server Owner Journey
+
+1. ينشئ FiveM Server Workspace.
+2. يثبت sidequest_server_bridge محلياً.
+3. يربط FXServer.
+4. يتحقق من Authentication.
+5. يشاهد Online Status.
+6. يشاهد Runtime Information.
+7. يفحص Resources.
+8. يشاهد Compatibility Report.
+9. يشاهد Security Findings.
+10. يشاهد Performance Data.
+11. يفتح Support Report.
+12. يبدل إلى Workspace آخر.
+13. يعود ويتأكد أن البيانات محفوظة ومعزولة.
+
+18.3 Resource Buyer Journey
+
+1. يدخل SIDEQUEST Resource Collection.
+2. يبحث عن Resource.
+3. يفتح Product Details.
+4. يقرأ الوظائف والمتطلبات.
+5. يرى Framework Compatibility.
+6. يشاهد Demo.
+7. يراجع السعر 15 دولاراً.
+8. يضغط Official Tebex Purchase.
+9. يكمل الشراء عبر Tebex.
+10. يحصل على Asset وفق تسليم Cfx.
+11. يتبع Installation Guide.
+12. يربط السيرفر بحسابه الصحيح.
+13. يتحقق من Entitlement.
+14. يشغل المورد.
+15. يحصل على Updates وDocumentation.
+16. يفتح Support عند الحاجة.
+
+لا تختلق نجاحاً في أي خطوة لم تنفذ.
+
+18.4 Negative Testing
+
+اختبر:
+
+- المستخدم غير المسجل.
+- المستخدم الذي لا يملك صلاحية Workspace.
+- Member تمت إزالة صلاحياته.
+- Workspace غير تابع للمستخدم.
+- Resource غير صالح.
+- ZIP تالف.
+- Dependency مفقودة.
+- Lua Syntax Error.
+- SQL Connection Error.
+- FXServer غير متاح.
+- Agent Offline.
+- GitHub Token Expired.
+- Webhook Invalid.
+- Cfx Entitlement Missing.
+- نسخة Framework غير مدعومة.
+- ملف غير مدعوم من Asset Escrow.
+
+18.5 Test Status
+
+لكل اختبار:
+
+PASS.
+FAIL.
+BLOCKED.
+NOT TESTED.
+PARTIAL.
+
+اكتب الدليل لكل نتيجة.
+
+لا تقل "Tested in FiveM" إذا لم يتم تشغيل FXServer أو FiveM Client كما يتطلب السيناريو.
+
+---
+
+PART 19 — PERFORMANCE, SCALE AND RELIABILITY
+
+صمم المنظومة حتى تستطيع التوسع تدريجياً.
+
+اختبر:
+
+- Projects متعددة للمستخدم.
+- عدة Workspaces للمستخدم.
+- عدة أعضاء في المشروع.
+- عدة Test Sessions.
+- موارد كبيرة.
+- Logs كثيرة.
+- GitHub Sync.
+- Uploads.
+- Concurrent Test Runs ضمن الحدود المتاحة.
+
+احمِ قاعدة البيانات من:
+
+- Duplicate Records.
+- Race Conditions.
+- Cross-Workspace Access.
+- Unbounded Log Growth.
+- Uncontrolled File Uploads.
+
+استخدم:
+
+- Pagination.
+- Storage Limits.
+- Rate Limiting.
+- Background Jobs عند الحاجة.
+- Retention Policies.
+- Indexes مناسبة.
+- Signed Upload URLs عند توفر البنية.
+- Audit Logs.
+
+لا تنشئ تشغيل FXServer داخل Web Request عادي. استخدم Job/Runner Architecture.
+
+لا تشغّل عدداً كبيراً من FXServer Instances في نفس الوقت على جهاز محدود الموارد.
+
+اسمح بتسلسل الاختبارات أو Queue، مع حدود CPU وRAM وDisk.
+
+---
+
+PART 20 — SECURITY AND ISOLATION
+
+اختبر:
+
+- User Isolation.
+- Developer Workspace Isolation.
+- Server Workspace Isolation.
+- Project Permissions.
+- GitHub Credential Storage.
+- Local Agent Authentication.
+- Test Runner Sandboxing.
+- Upload Validation.
+- ZIP Extraction Safety.
+- Path Traversal.
+- Webhook Signatures.
+- Token Rotation.
+- Secrets Management.
+- Server Bridge Authentication.
+- Rate Limiting.
+- Audit Logging.
+
+لا تشغّل الملفات المرفوعة مباشرة في بيئة Production.
+
+لا تمنح Test Runner صلاحيات النظام الكاملة.
+
+لا تكشف Environment Variables في Browser.
+
+لا تحفظ API Keys داخل Source Code.
+
+لا تمنح جميع أعضاء الفريق صلاحية إطلاق Releases أو إدارة Assets.
+
+---
+
+PART 21 — IMPLEMENTATION PHASES
+
+لا تبنِ كل شيء في عملية واحدة ضخمة.
+
+نفّذ المراحل التالية بالتتابع.
+
+Phase 1 — Foundation & Audit
+
+افحص البنية الحالية.
+
+أنشئ:
+
+- Architecture Report.
+- Routes Inventory.
+- Database Impact Analysis.
+- Workspace Integration Plan.
+- Permission Matrix.
+- API Plan.
+- UI Plan.
+- Test Plan.
+
+لا تعدل ملفات غير مرتبطة بالمهمة دون حاجة.
+
+Phase 2 — FiveM Developer Workspace
+
+أنشئ:
+
+- Workspace.
+- Overview.
+- Projects.
+- Project Details.
+- File Explorer.
+- AI Assistant Interface.
+- GitHub Connection.
+- Roles & Permissions.
+
+Phase 3 — Compatibility Doctor
+
+أنشئ فحصاً حقيقياً قابلاً لإعادة الاختبار.
+
+ابدأ بـ Static Analysis ثم Dependency Detection ثم Reports ثم AI Repair.
+
+Phase 4 — Local Test Lab
+
+أنشئ Local Test Agent وJob Architecture.
+
+اختبر تشغيل Resource تجريبي داخل FXServer محلي.
+
+Phase 5 — Secure Event Auditor
+
+أضف Static Security Checks وFindings وPatch Review واختبارات Server Side.
+
+Phase 6 — Performance Lab
+
+اربط قياسات فعلية وأضف Profiling وReports.
+
+Phase 7 — SIDEQUEST Server Bridge
+
+ابدأ بـ Read-Only Monitoring.
+
+اختبر الاتصال المحلي وإعادة الاتصال والعزل.
+
+Phase 8 — Framework Migration Assistant
+
+أنشئ Migration Workflow وTests.
+
+Phase 9 — Resource Collection
+
+ابدأ بدراسة المنتجات المقترحة.
+
+أنشئ أول 3 منتجات تجارية فقط، واختبرها فعلياً.
+
+ثم ابدأ الدفعات التالية.
+
+Phase 10 — Release & Tebex Preparation
+
+جهّز:
+
+- Cfx Asset preparation.
+- Asset Entitlement path.
+- Tebex Package.
+- Product page.
+- Documentation.
+- Support.
+- Changelog.
+
+لا تنشر أو ترفع إلى حساباتي أو تنشئ منتجات تجارية حقيقية أو تغيّر الأسعار دون موافقتي.
+
+Phase 11 — Pilot
+
+جهّز بيئة Staging وحسابات اختبار.
+
+اسمح بتجارب مغلقة.
+
+اجمع تقارير الأخطاء وملاحظات المطورين وأصحاب السيرفرات.
+
+Phase 12 — Production Readiness
+
+جهّز قائمة نشر كاملة وخطة Rollback.
+
+لا تنشر Production حتى أحصل على التقرير وأعطي موافقة صريحة.
+
+---
+
+PART 22 — CRITICAL RULES FOR GEMINI
+
+1. لا تكتفِ بكتابة خطة. نفّذ ما تسمح به بيئة المشروع.
+2. لا تنشئ واجهات فارغة.
+3. لا تنشئ بيانات وهمية لإظهار نشاط.
+4. لا تستخدم Mock في اختبار يفترض اتصالاً حقيقياً.
+5. لا تقول إن FXServer يعمل إذا لم تشغّله.
+6. لا تقول إن FiveM Client اختُبر إذا لم تتصل به.
+7. لا تقول إن Asset Escrow نجح إذا لم يتم إعداد Asset والتحقق منه وفق Cfx.
+8. لا تقول إن Tebex Purchase نجح إذا لم يتم تنفيذ عملية Sandbox أو اختبار موثق مناسب.
+9. لا تنشئ License Key محلياً بديلاً عن Cfx Entitlement.
+10. لا تضع Secrets داخل الملفات.
+11. لا تنشر Production.
+12. لا تغيّر نظام Billing الحالي بشكل يسبب تضارباً مع اشتراكات SIDEQUEST.
+13. لا تنشئ Marketplace لأطراف ثالثة دون موافقة كتابية تسمح بذلك.
+14. لا تنتج 100 سكربت مكرر أو ضعيف لتحقيق رقم فقط.
+15. لا تدّعِ أن كل السكربتات محمية من السرقة بشكل مطلق.
+16. لا تدّعِ أن كل ملفات المشروع مشفرة إذا كان Cfx Asset Escrow لا يدعم بعضها.
+17. لا تضع PASS لنتيجة لم يتم اختبارها.
+18. أصلح المشاكل ثم أعد اختبارات Regression.
+19. حافظ على الوحدات الحالية في SIDEQUEST.
+20. لا تستخدم بيانات Production في الاختبار.
+
+---
+
+PART 23 — FINAL REPORT
+
+بعد التنفيذ، أنشئ تقريراً هندسياً كاملاً.
+
+A. Current Project Assessment
+
+- Architecture.
+- Existing Modules.
+- Database.
+- Existing Workspace System.
+- Existing Billing.
+- FiveM Related Code.
+- Reusable Components.
+- Missing Components.
+
+B. Implementation Results
+
+لكل وحدة:
+
+- Code Implemented.
+- API Implemented.
+- Database Changes.
+- UI Implemented.
+- Tests.
+- Runtime Evidence.
+- Remaining Issues.
+
+C. UI/UX Results
+
+- Screens Created.
+- Navigation.
+- Responsive Behavior.
+- Empty States.
+- Error States.
+- Loading States.
+- Permission States.
+
+D. Test Results
+
+- Unit Tests.
+- Static Tests.
+- Integration Tests.
+- FXServer Boot.
+- Framework Integration.
+- Database.
+- FiveM Client.
+- Security.
+- Performance.
+- E2E.
+
+E. Product Portfolio Report
+
+اعرض جميع المنتجات المرشحة ضمن المجموعة، وبيّن لكل منتج:
+
+- الاسم.
+- الفئة.
+- المشكلة التي يحلها.
+- القيمة المميزة.
+- وضع البحث.
+- وضع التطوير.
+- وضع الاختبار.
+- Frameworks.
+- Escrow Eligibility.
+- Release Status.
+- Price: $15 USD.
+
+افصل المنتجات التي هي مجرد أفكار عن المنتجات التي تمت برمجتها فعلياً.
+
+F. Security & Licensing Report
+
+- Asset Escrow Supported Files.
+- Unsupported Files.
+- NUI Protection Status.
+- Legacy / Enhanced Compatibility.
+- Cfx Entitlement Status.
+- Tebex Integration Status.
+- Third-Party Rights.
+- Secret Handling.
+- License Test Evidence.
+
+G. Blockers
+
+اكتب كل المتطلبات الخارجية الناقصة:
+
+- Local FXServer.
+- Server License Key.
+- FiveM Client.
+- Framework Installations.
+- GitHub.
+- Tebex.
+- Cfx Portal.
+- OAuth/Integration Settings.
+- أي صلاحية أو متغير بيئة مطلوب.
+
+لا تطلب مني إظهار الأسرار داخل المحادثة.
+
+H. Production Readiness
+
+أعطني:
+
+- PASS.
+- FAIL.
+- BLOCKED.
+- NOT TESTED.
+- Critical Issues.
+- High Issues.
+- Medium Issues.
+- Low Issues.
+- Remaining Manual Steps.
+
+ثم أصدر قراراً واضحاً:
+
+GO — مناسب لمرحلة Pilot.
+
+NO-GO — توجد مشاكل يجب حلها.
+
+BLOCKED — لا تتوفر إعدادات أو بيئة لازمة لإثبات الجاهزية.
+
+لا تستخدم GO للإطلاق العام إذا كانت الاختبارات الخارجية الأساسية لم تنفذ فعلياً.
+
+---
+
+FINAL PRODUCT GOAL
+
+النتيجة المطلوبة هي منظومة FiveM قوية داخل SIDEQUEST NETWORK:
+
+المطور يدخل إلى FiveM Studio ويصنع الموارد بمساعدة الذكاء الاصطناعي.
+
+Compatibility Doctor يفحص التوافق.
+
+Secure Event Auditor يفحص المخاطر.
+
+Performance Lab يحلل الأداء.
+
+Framework Migration Assistant يساعد في التوافق.
+
+FXServer Test Lab يشغّل اختبارات حقيقية محلياً.
+
+SIDEQUEST Server Bridge يربط السيرفر بالمنصة.
+
+Resource Collection تعرض موارد SIDEQUEST الأصلية.
+
+نريد محفظة مستهدفة تقارب 100 Resource تجاري مميز، لكل واحد سعر شراء واحد قدره 15 دولاراً، ويتم توزيعه وترخيصه عبر Cfx Asset Escrow وTebex وفق الدعم والشروط الرسمية.
+
+العميل يستطيع معرفة المنتج ومتطلباته ونتائج الاختبارات وتفاصيله من SIDEQUEST، ثم إتمام الشراء والتسليم عبر المسار الرسمي.
+
+أريد منتجات حقيقية، لا مجرد ملفات Lua، وأريد نظاماً يساعد في صناعتها وفحصها وتحديثها ودعمها.
+
+ابدأ الآن بفحص المشروع الحالي، ثم قدم Architecture Plan خاصاً بالكود الموجود، ثم ابدأ تنفيذ Phase 1 وPhase 2 وPhase 3.
+
+لا تنتظر موافقة إضافية للبدء في الأعمال المحلية غير المدمرة، لكن لا تنفذ أي عملية شراء حقيقية أو نشر Production أو تغيير بيانات Production أو إنشاء منتجات تجارية عامة دون موافقتي الصريحة.
+
+المهمة ليست مكتملة بمجرد عرض الصفحات. يجب أن تكون كل وظيفة مدعومة بتنفيذ واختبار وأدلة حقيقية.

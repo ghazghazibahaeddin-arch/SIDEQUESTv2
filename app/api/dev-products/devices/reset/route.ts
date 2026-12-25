@@ -1,0 +1,53 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { sql } from 'drizzle-orm';
+import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index';
+import { verifyBearerUser } from '@/src/lib/auth';
+import { parseJsonBody, parsePositiveInt } from '@/src/lib/validation';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(req: NextRequest) {
+  const user = await verifyBearerUser(req);
+  if (!user) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+
+  const body = await parseJsonBody<{ deviceId?: number | string }>(req);
+  const deviceId = parsePositiveInt(body?.deviceId);
+  if (!deviceId) {
+    return NextResponse.json({ error: 'Valid deviceId is required.' }, { status: 400 });
+  }
+
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({ error: 'Database not configured.', setupRequired: true }, { status: 503 });
+  }
+
+  try {
+    const ownedRes = await db.execute(sql`
+      SELECT d.id
+      FROM public.dev_product_devices d
+      INNER JOIN public.dev_product_licenses l ON l.id = d.license_id
+      WHERE d.id = ${deviceId} AND l.owner_user_id = ${user.id}
+      LIMIT 1
+    `);
+    if (!ownedRes.rows?.[0]) {
+      return NextResponse.json({ error: 'Device not found for your account.' }, { status: 404 });
+    }
+
+    await db.execute(sql`
+      UPDATE public.dev_product_devices
+      SET is_active = FALSE, reset_at = NOW()
+      WHERE id = ${deviceId}
+    `);
+
+    return NextResponse.json({ ok: true, deviceId, message: 'Device unbound and reset cleanly.' });
+  } catch (err) {
+    if (classifyDatabaseSetupError(err)) {
+      return NextResponse.json(
+        { error: 'Run supabase/migrations/0016_dual_product_lines.sql first.', setupRequired: true },
+        { status: 503 }
+      );
+    }
+    return NextResponse.json({ error: 'Unable to reset device.' }, { status: 500 });
+  }
+}

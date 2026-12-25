@@ -1,0 +1,17 @@
+{
+  "name": "@sidequest/desktop-agent",
+  "version": "1.0.0-alpha.1",
+  "description": "Windows-first standalone local analysis, FXServer test orchestration, and backend-verified licensing agent for SIDEQUEST Developer Products. Contains ZERO Whop API keys.",
+  "type": "module",
+  "bin": {
+    "sidequest-agent": "./src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node ./src/cli.mjs --help",
+    "scan": "node ./src/cli.mjs scan"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "Proprietary"
+}

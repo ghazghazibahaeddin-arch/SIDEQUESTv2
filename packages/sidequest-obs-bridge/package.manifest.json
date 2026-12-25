@@ -1,0 +1,53 @@
+{
+  "name": "sidequest-obs-bridge",
+  "version": "1.0.0",
+  "description": "SIDEQUEST OBS Bridge — Local OBS WebSocket v5 desktop connector for Windows 10/11 (with macOS & Linux structure)",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/obs-ws-v5.test.js",
+    "build:win": "electron-builder --win nsis portable",
+    "build:mac": "electron-builder --mac dmg zip",
+    "build:linux": "electron-builder --linux AppImage"
+  },
+  "author": "SIDEQUEST NETWORK",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "network.sidequest.obsbridge",
+    "productName": "SIDEQUEST OBS Bridge",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "README.md"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "artifactName": "SIDEQUEST-OBS-Bridge-Setup-${version}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "SIDEQUEST-OBS-Bridge-Portable-${version}.exe"
+    },
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": ["dmg", "zip"]
+    },
+    "linux": {
+      "category": "AudioVideo",
+      "target": ["AppImage"]
+    }
+  }
+}

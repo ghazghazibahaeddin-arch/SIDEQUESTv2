@@ -1,0 +1,6 @@
+{
+  "name": "SIDEQUEST NETWORK",
+  "description": "Connect Players. Power Communities. Improve Every Server. A unified FiveM & GTA ecosystem combining FIXLOOP issue intelligence, Social Hub, Server OS, Developer Workbench, Creator Hub, Community OS, and 3D Asset Studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

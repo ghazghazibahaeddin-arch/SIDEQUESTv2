@@ -1,0 +1,2885 @@
+SIDEQUEST NETWORK — UNIFIED PLATFORM REBUILD, WORKSPACE COMPLETION, CROSS-ECOSYSTEM INTEGRATION & FIRST CUSTOMER GROWTH
+
+MASTER PRODUCT AND ENGINEERING DIRECTIVE
+
+أنت تعمل الآن على SIDEQUEST NETWORK، وهي منصة متكاملة تربط مجتمع FiveM والألعاب والمطورين وصناع المحتوى وفناني 3D وأصحاب السيرفرات ومزودي الخدمات.
+
+أريد منك الانتقال من بناء صفحات ومساحات منفصلة إلى بناء منظومة واحدة مترابطة، لكل مستخدم فيها مساحة متخصصة، لكن جميع المساحات تعمل مع بعضها وتشارك الوظائف والبيانات والأحداث والصلاحيات بطريقة صحيحة.
+
+لا أريد أن يشعر المستخدم أن كل مساحة تطبيق مستقل لا يعرف بوجود المساحات الأخرى.
+
+أريد أن يشعر أن لديه حساباً واحداً وشبكة واحدة، يستطيع من خلالها الانتقال بين الأنشطة المختلفة، والتعاون مع أشخاص من أدوار أخرى، واستخدام خدمات متصلة ببعضها.
+
+يجب أن تفحص الكود وقاعدة البيانات والواجهات والـ APIs والتكاملات والاشتراكات الحالية قبل تعديل أي شيء.
+
+التقرير الذي قدمته سابقاً يعتبر دليلاً أولياً على ما تم تنفيذه، وليس إثباتاً نهائياً لكل ميزة. أعد التحقق من كل ادعاء قبل اعتباره PASS.
+
+لا تبدأ بإعادة بناء المنصة من الصفر.
+
+حافظ على المميزات الموجودة، واستعمل البنية الحالية، وأصلح التناقضات قبل إضافة طبقات جديدة.
+
+---
+
+PART 1 — PRODUCT VISION
+
+1.1 ما هي SIDEQUEST NETWORK؟
+
+SIDEQUEST ليست سيرفر FiveM، وليست Discord بديلاً، وليست مجرد متجر سكربتات أو أدوات مطورين.
+
+هي شبكة عمل وتعاون واكتشاف بين:
+
+- لاعبي FiveM.
+- أصحاب FiveM Servers.
+- مديري السيرفرات وفرق الإدارة.
+- مطوري FiveM.
+- صناع المحتوى.
+- Twitch Streamers.
+- YouTube Creators.
+- فناني 3D.
+- مطوري الموارد والأصول.
+- أصحاب المجتمعات.
+- مزودي استضافة FiveM.
+- فرق الدعم الفني.
+- المؤسسات.
+
+المنصة يجب أن توفر مكاناً مشتركاً يستطيع الجميع العمل من خلاله.
+
+1.2 الفكرة الأساسية
+
+هناك ثلاثة مستويات رئيسية:
+
+A. Global Network
+
+الشبكة المشتركة التي تربط الجميع:
+
+- Account.
+- User Identity.
+- Player Profile.
+- Public Profiles.
+- Social Hub.
+- Discover.
+- Direct Messages.
+- Notifications.
+- Search.
+- Communities.
+- Following.
+- Activity Feed.
+- Shared Discussions.
+- Invitations.
+
+B. Workspaces
+
+المساحات المتخصصة:
+
+- Player Network.
+- Server OS.
+- Creator Hub.
+- Developer Workbench.
+- FiveM Studio.
+- Community OS.
+- 3D Asset Studio.
+- Managed Ops & Business.
+
+C. Shared Engines
+
+الخدمات المشتركة:
+
+- FIXLOOP.
+- Billing & Entitlements.
+- Authentication.
+- Integrations.
+- Permissions.
+- Notifications.
+- Media.
+- File Storage.
+- Search.
+- Analytics.
+- AI Services.
+- Audit Logs.
+
+لا تجعل FIXLOOP أو Notifications أو Messages أو Billing أنظمة منفصلة مكررة داخل كل مساحة. يجب أن يكون لكل منها محرك موحد مع صلاحيات وحدود خاصة بكل Workspace.
+
+---
+
+PART 2 — THE MOST IMPORTANT CUSTOMER: FIVE M SERVER OWNER
+
+2.1 من هو أول عميل نريد أن ينجح معنا؟
+
+أريد أن يكون أول عميل مستهدف عند إطلاق SIDEQUEST هو:
+
+صاحب سيرفر FiveM فعلي لديه لاعبون، وفريق إدارة، ومطور أو شخص تقني يستطيع التعامل مع الموارد.
+
+هذا هو العميل الذي يستطيع تشغيل الدورة الأساسية للمنصة.
+
+لماذا؟
+
+لأنه يستطيع إدخال باقي الأطراف إلى SIDEQUEST:
+
+- يدعو Server Staff.
+- يربط FXServer.
+- يدعو مطوراً.
+- يتيح للاعبين إرسال البلاغات.
+- يربط Community.
+- يربط Discord.
+- يشارك تحديثات السيرفر مع Creator.
+- يستفيد من FIXLOOP لحل المشاكل.
+- يستخدم Discover ليجذب لاعبين جدد.
+
+هذا ينشئ تأثيراً شبكياً طبيعياً.
+
+لا تجعلنا نعتمد في بداية الإطلاق على جذب آلاف اللاعبين وحدهم دون أن تكون هناك خدمة عملية لهم.
+
+نحتاج أولاً إلى سيرفرات فعلية ترى قيمة SIDEQUEST وتدعو مجتمعاتها وفرقها إليها.
+
+2.2 First Customer Activation Journey
+
+أنشئ رحلة واضحة لصاحب السيرفر الجديد:
+
+1. يصل إلى الصفحة الرئيسية.
+2. يقرأ ماذا تقدم SIDEQUEST.
+3. يختار أنه صاحب FiveM Server.
+4. يسجل حسابه.
+5. ينشئ Server Workspace.
+6. يضيف بيانات السيرفر.
+7. يربط Discord إن رغب.
+8. يثبت SIDEQUEST Server Bridge.
+9. ينجح أول Heartbeat من FXServer.
+10. يشاهد السيرفر Connected.
+11. يضيف أعضاء فريقه.
+12. ينشئ Community مرتبطة بالسيرفر أو يربط مجتمعاً موجوداً.
+13. يتيح للاعبين إرسال Bug Reports.
+14. يدخل إلى FIXLOOP.
+15. يعين البلاغ إلى مطور.
+16. يتابع إصدار الإصلاح.
+17. يختبر الفريق الإصلاح.
+18. يتلقى اللاعب إشعاراً ويؤكد النتيجة.
+19. يشارك صاحب السيرفر التحديث في Social Hub.
+20. يدعو سيرفرات أو مطورين آخرين إلى SIDEQUEST.
+
+اجعل هذا السيناريو يعمل فعلياً وليس مجرد Guide.
+
+2.3 Growth Loop
+
+أنشئ نظام انتشار منطقي:
+
+Server Owner → Invites Staff → Staff Invites Developers → Players Join → Players Report Problems → Developers Fix → Server Publishes Update → Creator Shares Update → Community Grows → More Servers Join.
+
+يمكن أن تساهم فيه:
+
+- Public Server Profiles.
+- Community Invite Links.
+- Developer Portfolios.
+- Public Resource Releases.
+- Creator Campaigns.
+- Shareable FIXLOOP Resolution Pages.
+- Public Announcements.
+- Referral Tracking إذا كان آمناً وواضحاً.
+
+لا ترسل دعوات أو رسائل تلقائية غير مرغوبة.
+
+لا تفرض على اللاعب إنشاء حساب لمجرد مشاهدة صفحة عامة أو قراءة إعلان عام، لكن يجب أن يتطلب إنشاء بلاغ أو تفاعل محفوظ حساباً أو طريقة تحقق مناسبة.
+
+---
+
+PART 3 — FIRST PAGE: LANDING PAGE BEFORE SIGN-IN
+
+هذه نقطة لا أريد أن تتغير.
+
+عندما يدخل أي شخص جديد إلى SIDEQUEST يجب أن يرى الصفحة التعريفية أولاً، وليس Preview أو Dashboard أو صفحة فارغة أو نافذة تسجيل دخول مفاجئة.
+
+صفحة "/" للزائر غير المسجل يجب أن تكون صفحة تعريف وتجربة دخول واضحة.
+
+لا تعرض بيانات حسابات تجريبية أو أرقاماً وهمية.
+
+3.1 Landing Page Design
+
+أريد صفحة أولى احترافية تحتوي على:
+
+Hero Section
+
+العنوان الرئيسي:
+
+SIDEQUEST NETWORK
+
+"كل عالم FiveM ومجتمعه ومطوريه وصناع محتواه، في شبكة واحدة."
+
+شرح مختصر يوضح:
+
+- اللاعبين.
+- السيرفرات.
+- المطورين.
+- صناع المحتوى.
+- المجتمعات.
+- 3D Artists.
+
+الأزرار:
+
+- Explore SIDEQUEST.
+- Create Account.
+- Sign In.
+
+لا تجعل زر Explore يدخل المستخدم إلى Preview مليء ببيانات وهمية.
+
+يمكن أن ينتقل إلى شرح تفاعلي أو أقسام الصفحة نفسها.
+
+How SIDEQUEST Works
+
+أربع خطوات واضحة:
+
+1. Create Your Account.
+2. Choose Your Workspace.
+3. Connect Your Platforms.
+4. Collaborate and Grow.
+
+Roles and Spaces
+
+اعرض جميع أنواع المستخدمين في Cards:
+
+- Player.
+- Server Owner.
+- Creator.
+- Developer.
+- Community Owner.
+- 3D Artist.
+- Managed Provider.
+
+عند النقر على Card:
+
+- يظهر شرح وظيفة المساحة.
+- ما الذي سيستفيد منه المستخدم.
+- الأدوات المتاحة.
+- ما الذي يمكنه ربطه.
+- الخطط المتاحة.
+
+Connected Ecosystem
+
+اعرض خريطة تشرح كيف يعمل النظام:
+
+Player → Server → Developer → FIXLOOP → Release → Creator → Community.
+
+هذه رحلة مشتركة، وليست قائمة شعارات.
+
+Products and Capabilities
+
+اعرض أمثلة حقيقية من الوحدات الموجودة:
+
+- Server OS.
+- Creator Hub.
+- Developer Workbench.
+- FiveM Studio.
+- Blender Studio.
+- FIXLOOP.
+- Community OS.
+
+لا تعرض وظيفة غير مكتملة على أنها متاحة.
+
+Pricing Overview
+
+اعرض Free وPaid بشكل شفاف.
+
+يجب ألا تخفي شروط الاشتراك أو الفرق بين:
+
+- Workspace Subscription.
+- One-Time Developer Tool Purchase.
+- Optional External Service Usage.
+
+Trust & Policies
+
+روابط واضحة:
+
+- Privacy Policy.
+- Terms of Service.
+- Data Rights.
+- Integrations & Permissions.
+- Support.
+
+يجب أن تكون صفحة التعريف قابلة للاستخدام على الهاتف والكمبيوتر.
+
+3.2 Account Creation Flow
+
+بعد أن يختار المستخدم إنشاء حساب:
+
+1. اختيار طريقة تسجيل الدخول.
+2. إنشاء الحساب.
+3. التحقق من البريد إذا كان مطلوباً.
+4. إعداد الاسم والصورة والهوية.
+5. سؤال المستخدم عن هدفه الرئيسي.
+6. اختيار أول Workspace.
+7. إعداد Workspace.
+8. عرض إرشادات تفعيل أول ميزة.
+9. الدخول إلى Dashboard المناسبة.
+
+اختيار Player أو Creator أو Server Owner عند التسجيل لا يجب أن يمنع المستخدم من إنشاء مساحات أخرى بعد ذلك.
+
+حساب واحد يستطيع امتلاك عدة Workspaces.
+
+3.3 Returning User
+
+إذا كان المستخدم مسجلاً بالفعل:
+
+- سجل الدخول.
+- أعده إلى آخر Workspace استخدمها.
+- اعرض الإشعارات غير المقروءة.
+- اعرض المهام والبلاغات التي تنتظر إجراءه.
+- اعرض التكاملات التي تحتاج إعادة اتصال.
+
+لا تعيده دائماً إلى الصفحة الرئيسية للزائر.
+
+---
+
+PART 4 — SINGLE ACCOUNT, MULTIPLE WORKSPACES
+
+4.1 Account Architecture
+
+يجب أن يكون لدى كل شخص:
+
+User Account واحد.
+
+يمكنه امتلاك أو المشاركة في:
+
+- Player Profile.
+- Creator Workspace.
+- Server Workspace.
+- Developer Workspace.
+- Community Workspace.
+- 3D Workspace.
+- Business Workspace.
+
+لا تنشئ حساباً جديداً لنفس المستخدم لكل نشاط.
+
+4.2 Workspace Switcher
+
+ضع Workspace Switcher في Header واضح.
+
+عند فتحه، تظهر:
+
+- My Workspaces.
+- Workspace Type.
+- Workspace Name.
+- Owner.
+- My Role.
+- Current Plan.
+- Connection Status.
+- Create Workspace.
+
+اسمح للمستخدم بإنشاء أكثر من مساحة عند الحاجة.
+
+مثلاً:
+
+- My Player Account.
+- My Twitch & YouTube Creator Studio.
+- My FiveM Server — Los Santos RP.
+- My Developer Workspace.
+- My Blender Studio.
+
+لا تدمج قناتي Twitch وYouTube قسراً في Workspaces منفصلة إذا كان المستخدم يريد إدارتهما معاً في Creator Workspace واحدة.
+
+4.3 Workspace Context
+
+كل صفحة يجب أن تعرف Workspace الحالي.
+
+كل API Query وMutation يجب أن تتحقق من:
+
+- User ID.
+- Workspace ID.
+- Workspace Type.
+- Membership.
+- Role.
+- Entitlements.
+
+لا تعتمد على Client-Side Workspace ID وحده.
+
+يجب ألا يستطيع عضو في Server Workspace الوصول إلى ملفات Developer Workspace غير المرتبطة به.
+
+---
+
+PART 5 — GLOBAL NETWORK: THE CONNECTION BETWEEN EVERY SPACE
+
+هذه أهم طبقة بعد الهوية.
+
+لا أريد أن تكون الوحدات Islands.
+
+أنشئ طبقة مشتركة تشمل:
+
+5.1 Global Social Hub
+
+- User Posts.
+- Workspace Posts.
+- Server Announcements.
+- Creator Updates.
+- Developer Release Posts.
+- 3D Portfolio Posts.
+- Community Announcements.
+- Comments.
+- Reactions.
+- Shares.
+- Mentions.
+- Follows.
+- Hashtags إذا كانت موجودة في التصميم الحالي.
+- Media Attachments.
+- Reporting.
+- Moderation.
+
+يستطيع المستخدم متابعة:
+
+- Player.
+- Creator.
+- Developer.
+- Server.
+- Community.
+- 3D Artist.
+
+5.2 Discover
+
+اجعل Discover يستطيع اكتشاف:
+
+- Servers.
+- Players.
+- Creators.
+- Developers.
+- Resources.
+- Communities.
+- 3D Portfolios.
+- Events.
+- Public Projects.
+
+أضف فلاتر حسب:
+
+- Category.
+- Framework.
+- Region إن كان المستخدم اختار إظهارها.
+- Activity.
+- Type.
+- Compatibility.
+
+لا تعرض التقييمات أو ترتيب النتائج أو Online Status من بيانات غير موثوقة.
+
+5.3 Unified Messages
+
+أنشئ نظام رسائل واحداً.
+
+يدعم:
+
+- Direct Messages.
+- Workspace Discussions.
+- Team Conversations.
+- Project Conversations.
+- FIXLOOP Issue Discussions.
+- Support Conversations.
+
+تحقق من صلاحيات الرسائل حسب Workspace والخصوصية.
+
+لا تجعل كل وحدة تنشئ Chat منفصلاً.
+
+5.4 Unified Notifications
+
+أنشئ Notification Engine موحداً.
+
+أمثلة:
+
+- Player أرسل Bug Report.
+- Server Staff عيّن بلاغاً لمطور.
+- Developer أصدر Fix.
+- Server Owner طلب إعادة الاختبار.
+- Player أكد الإصلاح.
+- Creator بدأ Live Stream.
+- YouTube Video جديد.
+- GitHub Release جديد.
+- Blender Project تمت مراجعته.
+- Community Event قادم.
+- Team Invitation.
+- Subscription أو Quota Warning.
+
+كل إشعار يجب أن:
+
+- يحدد مصدره.
+- يحدد المستلم.
+- يحترم صلاحياته.
+- يحتوي على Deep Link صحيح.
+- يمكن وضع علامة Read.
+- لا يكرر الإشعار بسبب Webhooks المكررة.
+
+5.5 Unified Search
+
+ابحث في:
+
+- Accounts.
+- Workspaces.
+- Servers.
+- Creators.
+- Developers.
+- Resources.
+- Communities.
+- Posts.
+- Projects.
+- FIXLOOP Issues العامة للمستخدم.
+- Events.
+
+احترم Privacy وVisibility Permissions.
+
+---
+
+PART 6 — PLAYER NETWORK
+
+6.1 Target User
+
+اللاعب الذي يريد:
+
+- اكتشاف سيرفرات.
+- الانضمام لمجتمعات.
+- التواصل مع اللاعبين.
+- متابعة صناع المحتوى.
+- الإبلاغ عن مشكلات السيرفرات.
+- متابعة حالة المشكلة والإصلاح.
+- إدارة هويته العامة.
+
+6.2 Player Interface
+
+Sidebar:
+
+1. Home.
+2. Feed.
+3. Discover Servers.
+4. Discover People.
+5. Communities.
+6. FIXLOOP Reports.
+7. Messages.
+8. Notifications.
+9. Player Pass.
+10. Privacy & Settings.
+
+Home
+
+- Feed من الأشخاص والسيرفرات والمجتمعات التي يتابعها.
+- Server Announcements.
+- Events.
+- Creator Updates.
+- Developer Releases التي تخص اهتماماته.
+
+Player Pass
+
+يحتوي على:
+
+- Username.
+- Avatar.
+- Bio.
+- Game Identity عند تفعيله.
+- Favorite Servers.
+- Community Memberships.
+- Public Activities.
+- Player Preferences.
+
+كل حقل يجب أن يحترم Visibility Controls.
+
+Server Discovery
+
+يعرض:
+
+- Server Profile.
+- Status إذا كان الاتصال الفعلي متاحاً.
+- Framework إذا كان معروفاً.
+- Community.
+- Rules.
+- Events.
+- Announcements.
+- Join Information.
+- FIXLOOP Report Link.
+
+لا تعرض Server Online إذا لم تصل Heartbeat حديثة.
+
+FIXLOOP Reports
+
+يستطيع اللاعب:
+
+- إرسال بلاغ.
+- اختيار السيرفر.
+- وصف المشكلة.
+- اختيار Resource إن كان معروفاً.
+- إرفاق صورة أو دليل.
+- متابعة الحالة.
+- الرد على أسئلة المطور.
+- تأكيد أن الإصلاح نجح.
+- طلب إعادة فتح البلاغ إذا استمرت المشكلة.
+
+Player Plus
+
+السعر الموجود في التقرير الحالي: $2.99/month.
+
+المزايا المبلغ عنها:
+
+- 30 FIXLOOP Reports.
+- 300 Downloads.
+- 1 GB Storage.
+
+تحقق من أن هذه الحدود موجودة في Backend وتطبق فعلياً.
+
+لا تكتبها في UI فقط.
+
+---
+
+PART 7 — CREATOR HUB: GIVE IT A COMPLETE PRODUCT EXPERIENCE
+
+هذه المساحة تحتاج اهتماماً كبيراً.
+
+لا أريد Creator Hub مجرد مكان لربط Twitch أو YouTube.
+
+أريدها مساحة عمل لصانع المحتوى يستطيع من خلالها إدارة قنواته ومحتواه وبثه وحملاته وجمهوره ومشاركته مع المجتمعات والسيرفرات.
+
+7.1 Creator Workspace Concept
+
+اسم المساحة:
+
+SIDEQUEST Creator Hub.
+
+المستخدم يستطيع:
+
+- إنشاء Creator Workspace.
+- تسمية المساحة.
+- ربط Twitch.
+- ربط YouTube.
+- ربط OBS.
+- إعداد Discord Announcements.
+- إضافة أعضاء فريق.
+- إدارة أكثر من Channel Connection.
+- إنشاء حملات.
+- إعداد Overlay.
+- إدارة Clips.
+- مشاركة المحتوى في Social Hub.
+
+Twitch وYouTube ليسا نوعين من الحسابات يجب الفصل بينهما بالضرورة.
+
+يمكن للمستخدم إنشاء Creator Workspace واحدة وربط الاثنين داخلها.
+
+إذا أراد إدارة علامتين أو فريقين مستقلين، يستطيع إنشاء Creator Workspace أخرى.
+
+7.2 Creator Main Dashboard
+
+Header:
+
+- Creator Workspace Name.
+- Channel Selector.
+- Connection Status.
+- Create Content.
+- New Campaign.
+- Notifications.
+
+Summary Cards:
+
+- Connected Channels.
+- Current Live Status.
+- Recent Videos.
+- Clips.
+- Active Campaigns.
+- Content Drafts.
+- Community Engagement.
+- Storage Usage.
+
+لا تعرض بيانات Viewer أو Views أو Earnings إذا لم يكن مصدرها API موثوقاً.
+
+7.3 Creator Sidebar
+
+1. Overview.
+2. My Channels.
+3. Content Calendar.
+4. Campaigns.
+5. Clip Studio.
+6. OBS Bridge.
+7. Browser Overlay.
+8. YouTube Studio Connection.
+9. Twitch Studio Connection.
+10. Analytics.
+11. Community & Audience.
+12. Social Publishing.
+13. Team.
+14. Settings & Billing.
+
+7.4 Twitch Connection
+
+زر:
+
+Connect Twitch.
+
+بعد الربط:
+
+- اعرض اسم القناة.
+- Channel ID.
+- Avatar.
+- Connection State.
+- Last Sync.
+- Required Scopes.
+- Token Status.
+
+الوظائف المستهدفة:
+
+- قراءة بيانات الحساب المسموح بها.
+- اكتشاف Live Status.
+- قراءة معلومات البث.
+- عرض Viewer Count عندما يقدم API القيمة ويكون البث Live.
+- جلب Clips.
+- عرض Clip Metadata.
+- ربط Clip بحملة.
+- استقبال أحداث البث عند إعداد EventSub.
+- إرسال Go-Live Announcement إلى Discord Webhook المرتبط.
+- نشر إعلان داخل SIDEQUEST Social Hub.
+
+لا تدّعِ أن Twitch API يتيح كل عمليات النشر والإدارة التي نريدها.
+
+لكل عملية:
+
+- افحص API الرسمي الحالي.
+- افحص Required Scopes.
+- افحص Token Type.
+- اختبر الطلب الحقيقي.
+- اعرض الميزة فقط عندما يمكن تنفيذها.
+
+فرّق بين:
+
+- Twitch Login.
+- Twitch Channel Integration.
+
+تسجيل الدخول عبر Twitch لا يثبت أن جميع صلاحيات القناة متاحة.
+
+7.5 YouTube Connection
+
+زر:
+
+Connect YouTube Channel.
+
+يجب فصل هذا عن:
+
+- Google Sign-In.
+- Google OAuth.
+- YouTube Channel Integration.
+
+هذه عمليات مختلفة حتى لو استخدمت Google OAuth في الخلفية.
+
+بعد الربط:
+
+- Channel Name.
+- Channel ID.
+- Thumbnail.
+- Channel Link.
+- Connection State.
+- Authorized Scopes.
+- Last Sync.
+
+الوظائف:
+
+- قراءة معلومات القناة المسموح بها.
+- قراءة قائمة الفيديوهات المسموح بها.
+- ربط فيديو بحملة.
+- إدارة معلومات الفيديو.
+- عرض البيانات المتاحة عبر YouTube API.
+- إدارة Captions عندما يسمح API بذلك.
+- إنشاء بحث في Captions فقط للفيديوهات ومسارات الترجمة التي يملك المستخدم صلاحية الوصول إليها.
+- لا تستخرج Transcripts من أي فيديو عام بلا إذن.
+- لا تستخدم Scraping لتجاوز صلاحيات YouTube.
+- لا تدّعِ أن جميع الفيديوهات متاحة للتحميل أو استخراج الترجمات.
+
+إذا لم يكن المستخدم مالكاً أو Editor مخولاً لمسار الترجمة:
+
+- أظهر أن Transcript غير متاح.
+- لا تعرض خطأ وهمياً على أنه لا توجد ترجمة.
+
+إذا كانت ميزة Upload/Publish غير مكتملة، لا تعرضها كميزة تعمل.
+
+7.6 OBS Bridge
+
+زر:
+
+Connect OBS.
+
+المطلوب:
+
+- Desktop Bridge أو Local Agent.
+- OBS WebSocket v5.
+- OBS 28+ كبداية عندما تتأكد من التوافق.
+- Password Authentication.
+- Secure Local Pairing.
+- Connection Status.
+- Device Name.
+- Active Scene.
+- Streaming Status.
+- Recording Status.
+- Stream Start/Stop Events.
+- Scene Information عند دعمها.
+- Browser Overlay.
+
+لا تفتح OBS WebSocket على الإنترنت.
+
+لا تضع كلمة المرور في URLs العامة أو Logs.
+
+اجعل الاتصال محلياً وآمناً.
+
+اختبر:
+
+- OBS Running.
+- OBS Closed.
+- Invalid Password.
+- WebSocket Disconnect.
+- Reconnect.
+- Scene Change.
+- Start Stream.
+- Stop Stream.
+
+لا تعتبر OBS Connected لمجرد حفظ إعدادات الاتصال.
+
+7.7 Discord Go-Live Connection
+
+افصل بين:
+
+A. Discord Login.
+
+B. Discord Guild OAuth / Bot Integration.
+
+C. Discord Webhook.
+
+Webhook يرسل الإعلانات إلى قناة مخصصة، لكنه لا يعني أن SIDEQUEST تمتلك صلاحيات إدارة السيرفر.
+
+اجعل المستخدم يستطيع:
+
+- اختبار Webhook.
+- اختيار نوع الإعلانات.
+- تحديد متى ترسل.
+- تعطيل الإرسال.
+- تحديد القناة التي تصلها الإعلانات عبر Webhook المهيأ.
+
+7.8 Campaigns & Leaderboard
+
+اجعل الحملات مفيدة فعلاً.
+
+يمكن للCreator أو Server Owner أو Community Owner إنشاء Campaign.
+
+كل Campaign يحتوي على:
+
+- Title.
+- Description.
+- Sponsor/Organizer.
+- Start Date.
+- End Date.
+- Requirements.
+- Submission Type.
+- Allowed Platforms.
+- Media Link.
+- Review Status.
+- Participants.
+- Results.
+
+الـ Leaderboard:
+
+- يعتمد على Metrics حقيقية محددة.
+- يعرض معايير الحساب.
+- لا يعرض أرقاماً وهمية.
+- يمنع Duplicate Submissions.
+- يسجل المراجعات.
+- لا يعد بمكافآت أو مدفوعات غير متاحة.
+
+7.9 Creator Clip Studio
+
+التبويبات:
+
+- Clip Drafts.
+- Imported Clips.
+- Video Notes.
+- Timestamp Markers.
+- Captions.
+- SRT Export.
+- Crop Guides.
+- Aspect Ratio Guides.
+- Project History.
+
+حسب التقرير الحالي:
+
+- مسودات المقاطع موجودة.
+- إرشادات التأطير موجودة.
+- تصدير SRT موجود.
+- Server MP4 Rendering غير موجود حالياً.
+
+احتفظ بهذا الفرق.
+
+لا تعرض زر Export MP4 على أنه يعمل ما لم يكن هناك Renderer حقيقي.
+
+يمكن دراسة Local Rendering Engine لاحقاً عبر Desktop Agent، لكن لا تدّعِ تنفيذه قبل اختباره.
+
+7.10 Social Publishing
+
+Creator يجب أن يستطيع:
+
+- إنشاء Post داخل SIDEQUEST.
+- مشاركة رابط Twitch Live.
+- مشاركة YouTube Video.
+- مشاركة Clip.
+- ربط المنشور بـ Campaign.
+- نشر الإعلان في Community يملك صلاحية النشر فيها.
+- إرسال Go-Live Webhook إلى Discord.
+
+لا تفترض أن كل منصة خارجية تسمح بالنشر المباشر.
+
+يجب أن تظهر كل وجهة نشر مستقلة مع حالة نجاح أو فشل.
+
+7.11 Creator Value
+
+يجب أن يفهم المستخدم أنه يحصل على:
+
+- إدارة Twitch وYouTube من مساحة واحدة.
+- ربط OBS.
+- Overlay.
+- Campaign Management.
+- Clips Workflow.
+- Captions.
+- Community Reach.
+- Notifications.
+- Content Calendar.
+- Social Distribution داخل SIDEQUEST.
+- تعاون مع Servers وDevelopers.
+
+7.12 Creator Plans
+
+حسب التقرير الحالي:
+
+Free:
+
+- 1 Campaign.
+- 3 OBS Sessions.
+
+Creator $9/month:
+
+- 15 Campaigns/month.
+- 60 OBS Sessions/month.
+- 2 Seats.
+- 5 GB Storage.
+- 25,000 API Requests/month.
+
+لا تغيّر الأرقام دون موافقتي.
+
+لكن عرّف بدقة:
+
+- ما هي Campaign؟
+- ما المقصود بـ OBS Session؟
+- هل Session تعني اتصالاً ناجحاً أم فترة تشغيل؟
+- هل يتم احتسابها عند كل Reconnect؟
+- متى تعود الحصة؟
+- هل API Requests تشمل الطلبات الداخلية أم الخارجية؟
+- هل Storage تحتسب الملفات فقط أم الملفات والنسخ المصدرة؟
+
+يجب تطبيق كل حدود الخطة في Backend.
+
+---
+
+PART 8 — SERVER OS / FIVE M SERVER OWNER CONSOLE
+
+هذه المساحة هي نقطة الدخول الأولى للسوق.
+
+لا أريد أن تكون مجرد صفحة تعرض Online أو Offline.
+
+أريدها مركز عمليات للسيرفر.
+
+8.1 Server Workspace Concept
+
+صاحب السيرفر يستطيع:
+
+- إنشاء Server Workspace.
+- إضافة أكثر من Server Instance.
+- ربط كل سيرفر ببرنامج FXServer.
+- إدارة الموارد.
+- مراقبة الحالة.
+- استقبال بلاغات اللاعبين.
+- إدارة فريقه.
+- ربط Discord.
+- إدارة Community.
+- التواصل مع Developers.
+- نشر الإعلانات.
+- استخدام FIXLOOP.
+
+يجب حل التناقض في نموذج البيانات:
+
+التقرير يقول إن خطة Server تسمح حتى 5 Servers، وفي الوقت نفسه يتحدث عن Workspace مستقل للسيرفر.
+
+افحص البنية الحالية وحدد النموذج الصحيح.
+
+التصميم المطلوب مبدئياً:
+
+Server Workspace = مساحة عمل واحدة للمالك وفريقه.
+
+وتحتها يمكن أن توجد عدة Server Instances وفق الخطة.
+
+كل Server Instance له:
+
+- Server ID.
+- Name.
+- Environment.
+- Framework.
+- FXServer Build.
+- Bridge Identity.
+- Health.
+- Resources.
+- Logs.
+- Reports.
+
+إذا كانت البنية الحالية مختلفة، اشرح أثر التحويل وحافظ على البيانات.
+
+8.2 Server Sidebar
+
+1. Overview.
+2. My Servers.
+3. Server Health.
+4. Diagnostics.
+5. Resource Registry.
+6. Compatibility.
+7. Security.
+8. Performance.
+9. FIXLOOP.
+10. Reports.
+11. Public Status.
+12. Community.
+13. Discord.
+14. Staff & Team.
+15. Activity Logs.
+16. Billing & Usage.
+17. Settings.
+
+8.3 Server Overview
+
+اعرض:
+
+- Server Status.
+- Last Heartbeat.
+- FXServer Version.
+- Framework.
+- Active Resources.
+- Resource Errors.
+- Open FIXLOOP Issues.
+- Recent Restarts.
+- Pending Staff Tasks.
+- Latest Announcements.
+- Connected Integrations.
+
+لا تعرض قيم CPU أو RAM أو عدد لاعبين إلا من بيانات فعلية.
+
+8.4 Server Bridge
+
+المورد الحالي المذكور:
+
+sq_bridge.
+
+افحص:
+
+- Installation.
+- Authentication.
+- Heartbeat.
+- Resource Metadata.
+- Server Identity.
+- Connection State.
+- Runtime Signals.
+- Reconnect.
+- Invalid Token Handling.
+
+لا تعتبر وجود الملف دليلاً على عمله.
+
+اختبر FXServer فعلياً.
+
+8.5 /sqreport
+
+هذه وظيفة يجب أن تكون مركزية.
+
+تحقق من الكود الحالي لمعرفة هل "/sqreport" أمر لاعب فعلي، أو أمر إدارة، أو آلية أخرى.
+
+لا تفترض وظيفته من اسمه.
+
+إذا كان أمر بلاغات:
+
+- اسمح للاعب بإرسال تقرير.
+- اجعله يحدد وصف المشكلة.
+- أرفق Server ID.
+- أرفق الوقت.
+- أرفق Resource إذا كان معروفاً.
+- أرفق Diagnostic Context ضمن حدود الخصوصية.
+- أرسل البلاغ إلى FIXLOOP.
+- اعرض رقم البلاغ للاعب.
+- اسمح له بمتابعة حالته عبر SIDEQUEST.
+
+لا تجمع بيانات شخصية أو معلومات غير ضرورية.
+
+إذا كان "/sqreport" غير مكتمل، أعد تصميمه واختبره داخل FXServer.
+
+8.6 Resource Registry
+
+لكل Server Instance:
+
+- Resource Name.
+- Installed Version إذا أمكن التحقق.
+- Running State إذا توفرت إشارة موثوقة.
+- Dependencies.
+- Framework.
+- Last Observed.
+- Health Findings.
+- Linked Developer Project إذا وافق المالك.
+
+لا تدّعِ اكتشاف كل تفاصيل الموارد إذا كان Bridge لا يوفرها.
+
+8.7 Health & Diagnostics
+
+- Heartbeat History.
+- Restart History.
+- Runtime Errors.
+- Resource Failures.
+- Connection Errors.
+- Incident Timeline.
+- Diagnostic Reports.
+
+8.8 Public Status Page
+
+يمكن لصاحب السيرفر إنشاء صفحة عامة.
+
+تعرض:
+
+- حالة السيرفر.
+- الخدمات المعلنة.
+- الحوادث العامة.
+- الصيانة المخطط لها.
+- آخر تحديث.
+
+لا تعرض معلومات داخلية أو IP أو Secrets أو Logs خاصة.
+
+8.9 Discord Connections
+
+افصل بين:
+
+- Discord Guild OAuth.
+- Bot Installation.
+- Discord Webhook.
+
+يجب أن يعرف المستخدم ماذا يعطي كل ربط.
+
+Webhook للإعلانات والتنبيهات فقط حسب إعداداته.
+
+Bot يحتاج Scopes وPermissions مستقلة.
+
+8.10 Staff & Team
+
+- Owner.
+- Admin.
+- Staff.
+- Support.
+- Moderator.
+- Developer Guest.
+
+كل شخص يحصل على الصلاحيات اللازمة فقط.
+
+أدرج المقاعد المشمولة في خطة Server وفق الأرقام المعتمدة.
+
+8.11 Server Plan
+
+حسب التقرير:
+Server $29/month:
+
+- Up to 5 Servers.
+- 12 Included Team Seats.
+- 400 FIXLOOP Tickets/month.
+- 50 Managed Agent Operations/month.
+- 20 GB Storage.
+- 100,000 API Requests/month.
+
+Free:
+استخدم الأرقام الفعلية من Billing Catalog الحالي.
+
+تحقق من:
+
+- هل Five Servers تعني Server Instances؟
+- هل كل Workspace يمكنه تملك خمسة Instances؟
+- هل 400 FIXLOOP Ticket تشمل البلاغات القادمة من اللاعبين أم تذاكر الدعم فقط؟
+- كيف تحتسب 50 Managed Agent Operations؟
+- ما حدود Storage؟
+- ما طريقة احتساب API Requests؟
+
+لا تغير الأسعار أو الحصص دون موافقتي.
+
+---
+
+PART 9 — DEVELOPER WORKBENCH
+
+لا تخلط بين Developer Workbench وFiveM Studio.
+
+Developer Workbench هو مساحة المطور لإدارة ملفه ومشاريعه وفريقه وعلاقاته مع أصحاب السيرفرات.
+
+FiveM Studio هو مجموعة أدوات التطوير والفحص والاختبار داخلها.
+
+9.1 Developer Workspace
+
+Sidebar:
+
+1. Overview.
+2. Developer Profile.
+3. My Projects.
+4. Resource Registry.
+5. Releases.
+6. Compatibility Lab.
+7. Performance Analysis.
+8. Manifest & Drift.
+9. GitHub.
+10. FIXLOOP Developer Inbox.
+11. Documentation.
+12. Support Center.
+13. Team.
+14. FiveM Studio.
+15. Developer Products.
+16. Billing.
+
+9.2 Developer Profile
+
+- Skills.
+- Frameworks.
+- Projects.
+- Public Resources.
+- GitHub.
+- Portfolio.
+- Release History.
+- Reputation Indicators.
+- Public Contact Preferences.
+
+لا تنشئ تقييماً رقمياً وهمياً.
+
+9.3 Developer Projects
+
+كل مشروع له:
+
+- Files.
+- Versions.
+- Dependencies.
+- Framework Support.
+- Documentation.
+- Tests.
+- Release Notes.
+- Linked FIXLOOP Issues.
+- Assigned Server Testers.
+
+9.4 FiveM Studio
+
+يحتوي على:
+
+- AI Builder.
+- Code Editor.
+- Compatibility Doctor.
+- Secure Event Auditor.
+- Performance Lab.
+- Framework Migration Assistant.
+- Local FXServer Test Lab.
+- Documentation Generator.
+
+لا تكرر هذه الأدوات في أماكن متعددة.
+
+يمكن الوصول إليها من Developer Workbench ومن المشروع المعني.
+
+9.5 Developer FIXLOOP Inbox
+
+المطور يجب أن يرى البلاغات المعينة له، مع:
+
+- Priority.
+- Server.
+- Resource.
+- Version.
+- Reproduction Steps.
+- Evidence.
+- Assigned Team.
+- SLA.
+- Related Issues.
+- Linked GitHub Issue/PR عند توفره.
+
+يجب أن يستطيع تحويل البلاغ إلى مهمة إصلاح ومشروع.
+
+بعد إصلاحه:
+
+- يربط الإصدار.
+- يكتب Release Notes.
+- يطلب اختباراً من صاحب السيرفر.
+- يتابع تأكيد اللاعب.
+
+9.6 Developer Plan
+
+حسب التقرير:
+Developer $19/month:
+
+- 20 Resources.
+- 150 Releases/month.
+- 6 Included Seats.
+- 15 GB Storage.
+
+تحقق من أن هذه الأرقام موجودة فعلياً.
+
+150 Releases/month يجب أن يكون تعريفها واضحاً: هل هي إصدارات منشورة، أم عمليات Build، أم Releases Events؟
+
+لا تستخدم الرقم في الواجهة إذا كان معناه غير محدد أو غير مطبق.
+
+9.7 Developer Tool Bundles
+
+التقرير الحالي يذكر:
+
+- 10 أدوات جاهزة.
+- 10 Bundles × 10 Tools.
+- 90 أداة تحت التخطيط.
+- $15 لكل حزمة من 10 أدوات.
+- 0 Whop Product Mappings حالياً.
+
+هذه الأرقام غير متسقة بما يكفي.
+
+أوقف كل Buy Buttons التي لا تملك Whop Product Mapping صالحاً.
+
+أنشئ Product Inventory دقيقاً يحتوي على:
+
+- Unique Tool ID.
+- Tool Name.
+- Bundle ID.
+- Implementation Status.
+- Test Status.
+- Price.
+- Whop Product ID.
+- Whop Variant/Plan ID.
+- License Type.
+
+وضّح الفرق بين:
+
+- عدد الأدوات الفردية.
+- عدد الحزم.
+- عدد الأدوات المكتملة.
+- عدد الأدوات غير المكتملة.
+- عدد المنتجات القابلة للشراء.
+
+لا تسجل 100 أداة مكتملة لأن هناك 100 اسم في ملف JSON.
+
+لا تعلن وجود 10 حزم قابلة للشراء ما دام عدد Product Mappings يساوي صفر.
+
+لا تغيّر نموذج السعر الحالي دون تقرير وموافقة.
+
+---
+
+PART 10 — COMMUNITY OS
+
+هذه مساحة لأصحاب المجتمعات والمشرفين.
+
+لا تجعلها مجرد لوحة أحداث وتذاكر.
+
+10.1 Community Workspace
+
+Sidebar:
+
+1. Overview.
+2. My Communities.
+3. Members.
+4. Roles & Moderation.
+5. Community Feed.
+6. Channels & Discussions.
+7. Events.
+8. RSVP.
+9. Tickets.
+10. FIXLOOP Connections.
+11. Announcements.
+12. Discord.
+13. Community Insights.
+14. Team.
+15. Settings & Billing.
+
+10.2 Community Features
+
+- Create Community.
+- Community Profile.
+- Rules.
+- Members.
+- Member Roles.
+- Moderators.
+- Invite Links.
+- Posts.
+- Discussions.
+- Events.
+- RSVP.
+- Tickets.
+- Reporting.
+- Moderation.
+- Blocking.
+- Announcement Feed.
+- Pinned Posts.
+- Community Privacy.
+
+10.3 Connection With Server OS
+
+يمكن ربط Community بـ FiveM Server Workspace.
+
+عند الربط:
+
+- تظهر صفحة المجتمع في Server Profile.
+- يمكن للاعب الانضمام إليه.
+- يمكن مشاركة Server Announcements.
+- يمكن عرض Events.
+- يمكن استخدام FIXLOOP لبلاغات السيرفر عند ضبط الصلاحيات.
+
+لا تجعل Community منفصلة عن Server.
+
+10.4 Connection With Creator Hub
+
+يمكن لصانع المحتوى:
+
+- نشر محتواه في Community عند السماح.
+- إنشاء Creator Campaign.
+- تنظيم Live Event.
+- دعوة المتابعين.
+- مشاركة محتوى YouTube/Twitch.
+
+10.5 Connection With Developer Workbench
+
+يمكن للمطور:
+
+- نشر Update للمورد في Community التقنية.
+- طلب Beta Testers.
+- استقبال ملاحظات.
+- مشاركة Documentation.
+
+10.6 Community Plan
+
+حسب التقرير:
+Community $15/month:
+
+- 3 Communities.
+- 1,000 Members.
+- 8 Included Moderator Seats.
+- 40 Events/month.
+- 200 Tickets/month.
+
+تحقق من هذه الحدود في Backend.
+
+فرّق بين:
+
+- Community Support Ticket.
+- FIXLOOP Bug Report.
+- Server Support Incident.
+
+لا تجعلها كلها Counter واحدة باسم Tickets.
+
+---
+
+PART 11 — 3D ASSET STUDIO / BLENDER
+
+هذه مساحة أساسية لفناني 3D، وأريد ألا تختزل في إضافة Blender فقط.
+
+11.1 Target Users
+
+- Blender Artists.
+- MLO Creators.
+- Vehicle Modelers.
+- EUP Creators.
+- Asset Teams.
+- Server Owners الذين يحتاجون أصولاً مخصصة.
+- Developers الذين يحتاجون أصولاً لمواردهم.
+
+11.2 3D Workspace Interface
+
+Sidebar:
+
+1. Overview.
+2. My 3D Projects.
+3. Asset Library.
+4. Models.
+5. MLO Projects.
+6. Vehicles.
+7. EUP Projects.
+8. Blender Connect.
+9. QA & Validation.
+10. Versions.
+11. Previews.
+12. Reviews.
+13. Collaboration.
+14. GitHub.
+15. Documentation.
+16. Team.
+17. Settings.
+
+11.3 Project Management
+
+كل مشروع يحتوي على:
+
+- Project Name.
+- Asset Type.
+- Blender Version.
+- Files.
+- Dependencies.
+- Textures.
+- Export Presets.
+- Metadata.
+- Preview.
+- QA Findings.
+- Versions.
+- Contributors.
+- Review Status.
+
+11.4 Blender Add-on
+
+الاتصال يكون Integration مع الحساب الحالي، وليس تسجيل دخول جديداً باسم Blender.
+
+يجب:
+
+- تثبيت Add-on.
+- عرض SIDEQUEST Panel داخل Blender.
+- فتح Browser Authentication Flow باستخدام PKCE إذا كان ذلك هو المسار المطبق.
+- ربط Blender Instance بمستخدم ومساحة محددة.
+- مزامنة مشروع محدد فقط.
+- عرض Project Files.
+- رفع Preview/Metadata حسب الوظائف المتاحة.
+- إرسال QA Reports.
+- دعم Disconnect.
+- إلغاء Tokens عند توفر آلية ذلك.
+
+لا تحفظ Access Tokens مكشوفة داخل ملفات المشروع.
+
+اختبر على إصدارات Blender التي تدعمها الإضافة فعلياً.
+
+التقرير يقول Blender 4.2+؛ تحقق من ذلك من خلال تثبيت وتشغيل Add-on في نسخ فعلية.
+
+11.5 Asset QA
+
+افحص ما يمكن فحصه فعلياً:
+
+- Mesh Information.
+- Missing Textures.
+- Naming.
+- File Size.
+- Material References.
+- Project Structure.
+- Export Files.
+- Unsupported Formats.
+- Metadata.
+
+لا تدّعِ أن Blender Add-on وحده يستطيع إنهاء دورة تطوير كل MLO أو EUP أو Vehicle دون الأدوات الخارجية المطلوبة.
+
+اعرض بوضوح الأدوات والإصدارات الإضافية المطلوبة لكل نوع أصل.
+
+11.6 Connection With Developers and Servers
+
+يمكن للفنان:
+
+- ربط Asset بمشروع Developer.
+- إرسال Preview للمطور.
+- استقبال Task.
+- مشاركة Version.
+- طلب Review.
+- إرسال Asset إلى Server Project عند موافقة المالك.
+- مشاركة Portfolios.
+
+يجب أن يكون لكل ملف صلاحيات واضحة.
+
+11.7 Billing
+
+التقرير يقول إن 3D Asset Studio يستخدم Developer Plan $19.
+
+افحص هل:
+
+- 3D Projects تشترك في حد Developer Resources.
+- أم لها Entitlement مستقل داخل الخطة نفسها.
+- أم يتم احتسابها بعدد منفصل.
+
+لا تجعل المستخدم يدفع مرتين عن نفس المقعد أو الحصة دون تفسير.
+
+اكتب Pricing & Quotas Matrix دقيقة.
+
+---
+
+PART 12 — MANAGED OPS & BUSINESS
+
+هذه ليست مساحة لصاحب سيرفر عادي فقط.
+
+إنها مساحة لمزودي الاستضافة والخدمات المدارة والمؤسسات التي تدير أكثر من عميل أو أكثر من سيرفر.
+
+12.1 Business Workspace Interface
+
+Sidebar:
+
+1. Overview.
+2. Client Organizations.
+3. Managed Servers.
+4. Hosting Products.
+5. Plans & Packages.
+6. Managed Agents.
+7. Operations Queue.
+8. Backups.
+9. Deployments.
+10. Rollbacks.
+11. Monitoring.
+12. Support Tickets.
+13. FIXLOOP.
+14. Staff.
+15. Audit Logs.
+16. Billing & Usage.
+17. Settings.
+
+12.2 Customers and Tenants
+
+كل مزود يستطيع إدارة عدة عملاء.
+
+كل عميل يحصل على:
+
+- Client Account.
+- Managed Server Instances.
+- Support Access.
+- Service History.
+- Operational Reports.
+- Permissions.
+
+لا تخلط بيانات العملاء بين بعضهم.
+
+12.3 Managed Agent Operations
+
+التقرير يقول إن النظام يدعم:
+
+- Backups.
+- Deployments.
+- Rollbacks.
+- Restarts.
+
+اختبر هذه الوظائف فعلياً.
+
+لا تعتبر وجود Endpoint دليلاً على تنفيذ عملية على VPS.
+
+استخدم:
+
+- Signed Jobs.
+- Allowlisted Operations.
+- Server Authentication.
+- Role Checks.
+- Approval Before Destructive Operations.
+- Audit Trail.
+- Execution Logs.
+- Timeout.
+- Retry Strategy.
+- Rollback Information.
+
+لا تنشئ Remote Shell مفتوحاً.
+
+لا تسمح بتنفيذ أمر عشوائي من Browser إلى VPS.
+
+12.4 Provider Support
+
+يجب أن يربط الدعم بين:
+
+- العميل.
+- السيرفر.
+- FIXLOOP.
+- Agent Operation.
+- الفريق المسؤول.
+- سجل العملية.
+
+12.5 Business Plan
+
+حسب التقرير:
+Business $99/month:
+
+- 25 Servers.
+- 500 Managed Agent Operations/month.
+- 30 Seats.
+- 100 GB Storage.
+
+تحقق من التطبيق الفعلي لكل حد.
+
+لا تخلطها مع Server Plan.
+
+---
+
+PART 13 — FIXLOOP: THE SHARED PROBLEM-TO-RESOLUTION ENGINE
+
+هذه من أهم وظائف SIDEQUEST كلها.
+
+لا أريد FIXLOOP مجرد نظام Tickets عادي.
+
+أريدها الحلقة التي تربط اللاعب وصاحب السيرفر وطاقم الإدارة والمطور حتى يتم إثبات حل المشكلة.
+
+13.1 ما هي FIXLOOP؟
+
+FIXLOOP هي نظام لإدارة المشكلات والإبلاغ عنها وربطها بالإصلاحات واختبارها والتحقق من نتيجتها.
+
+المشكلة لا تعتبر محلولة لمجرد أن المطور قال إنه أصلحها.
+
+يجب أن تمر بدورة واضحة.
+
+13.2 Sources of Reports
+
+يمكن إنشاء مشكلة من:
+
+- Player Network.
+- "/sqreport" داخل FiveM إذا تأكدنا من تنفيذ الأمر.
+- Server Staff.
+- Server OS.
+- Developer Test.
+- Resource Compatibility Doctor.
+- Security Auditor.
+- Managed Agent Alert.
+- Community Support عند اختيار النوع الصحيح.
+
+13.3 FIXLOOP Interface
+
+أريد أربعة أقسام رئيسية:
+
+A. Issue Console
+
+تعرض:
+
+- All Issues.
+- Open.
+- My Reports.
+- Assigned to Me.
+- Overdue SLA.
+- Needs Testing.
+- Reopened.
+- Resolved.
+- Watching.
+
+كل Issue يحتوي:
+
+- Issue ID.
+- Title.
+- Severity.
+- Status.
+- Server.
+- Resource.
+- Version.
+- Reporter.
+- Assigned Developer.
+- Assigned Staff.
+- SLA.
+- Latest Update.
+- Evidence.
+
+B. Report Problem
+
+نموذج يتيح:
+
+- اختيار Server.
+- وصف المشكلة.
+- اختيار Category.
+- اختيار Resource إن أمكن.
+- اختيار Version إن كانت معروفة.
+- Steps to Reproduce.
+- Expected Behavior.
+- Actual Behavior.
+- Screenshot / Attachment.
+- Consent to Share Diagnostic Information عند الحاجة.
+
+C. Network Correlation
+
+ابحث عن بلاغات متشابهة.
+
+يمكن تجميع:
+
+- نفس Error Pattern.
+- نفس Resource.
+- نفس Version.
+- نفس Framework.
+- نفس المشكلة عبر سيرفرات مختلفة.
+
+لكن احترم Privacy.
+
+لا تعرض للمالك سجلات أو بيانات سيرفر آخر.
+
+استعمل Aggregated/Anonymized Signals عندما يسمح المستخدم بذلك.
+
+لا تجعل تشابه النص وحده دليلاً على أن البلاغين نفس المشكلة.
+
+D. Intelligence Reports
+
+اعرض:
+
+- Issue Volume.
+- Resolution Time.
+- Reopened Rate.
+- Top Resources With Issues.
+- Recurring Problems.
+- SLA Compliance.
+- Developer Workload.
+- Server Reliability Signals.
+
+لا تعرض مؤشرات من Sample Data كأنها حقيقية.
+
+13.4 FIXLOOP Workflow
+
+الدورة الأساسية:
+
+1. Report Submitted.
+2. Triage & Classification.
+3. Assigned to Staff/Developer.
+4. Reproduction & Investigation.
+5. Developer Says Fixed.
+6. Fix Version Released.
+7. Server Tested.
+8. Player Confirms.
+9. Independent Validation إذا كانت مطلوبة.
+10. Resolved أو Inconclusive أو Reopened.
+
+احتفظ بالحالات الحالية إن كانت مستخدمة في الكود:
+
+- developer_says_fixed.
+- fix_released.
+- server_tested.
+- player_confirmed.
+- independently_validated.
+- inconclusive.
+
+أضف حالات تنظيمية واضحة مثل:
+
+- New.
+- Triaged.
+- Assigned.
+- Reproducing.
+- In Progress.
+- Waiting for Release.
+- Waiting for Server Test.
+- Waiting for Player Confirmation.
+- Resolved.
+- Reopened.
+
+لا تجعل الحالات مجرد أزرار تغير Status بلا سجل أدلة.
+
+13.5 Roles in FIXLOOP
+
+Player
+
+يبلغ، يضيف معلومات، يتابع، يختبر، يؤكد، يعيد فتح.
+
+Server Owner
+
+يرى كل بلاغات سيرفره، يحدد الأولوية، يعين الفريق، يطلب الاختبار، يعتمد الإصدار.
+
+Server Staff
+
+يفرز البلاغات ويجمع الأدلة ويشارك في الاختبارات ضمن دوره.
+
+Developer
+
+يرى البلاغ المعين، يعيد إنتاج المشكلة، ينشئ Fix، يربط الإصدار، ويطلب الاختبار.
+
+Community Moderator
+
+يساعد في توجيه البلاغات والمناقشات ولا يحصل تلقائياً على صلاحيات التطوير.
+
+Managed Provider
+
+يتابع مشاكل البنية التحتية والعمليات المدارة.
+
+13.6 FIXLOOP and Other Workspaces
+
+من Player:
+Report → FIXLOOP.
+
+من Server:
+Triage → Assign.
+
+من Developer:
+Fix → Release.
+
+من Test Lab:
+Runtime Evidence → FIXLOOP.
+
+من Player:
+Confirm.
+
+من Social Hub:
+Public Resolution Update إذا سمح Server Owner بنشره.
+
+من Creator:
+يمكن مشاركة قصة التحديث أو حملة تعريفية بعد الموافقة.
+
+من Community:
+يمكن عرض إعلان الإصلاح للأعضاء.
+
+كل هذا يجب أن يستعمل نفس Issue ID ونفس Timeline.
+
+لا تنشئ نسخاً متضاربة من البلاغ في كل مساحة.
+
+13.7 SLA
+
+عرّف:
+
+- First Response SLA.
+- Triage SLA.
+- Developer Response SLA.
+- Fix Validation SLA.
+
+لا تعد بوقت حل ثابت لا يسيطر عليه صاحب الخدمة.
+
+13.8 Plan Quotas
+
+يجب الفصل بين:
+
+- Player Report Allowance.
+- Server FIXLOOP Issue Quota.
+- Community Support Ticket Quota.
+- Managed Provider Operations.
+
+لا تحتسب البلاغ مرتين بصورة غير مفهومة.
+
+مثلاً: Player Plus يمنح اللاعب قدرة على إرسال عدد معين من البلاغات، وخطة Server تحسب حجم العمل الذي يديره السيرفر. عرّف هذه العلاقة بدقة حتى لا يتلقى المستخدم خصماً أو منعاً مزدوجاً.
+
+---
+
+PART 14 — INTEGRATIONS CENTER: ONE PLACE TO MANAGE ALL CONNECTIONS
+
+أنشئ Integrations Center موحداً.
+
+لكن كل ربط يجب أن يكون Scoped to Workspace.
+
+14.1 Integration Types
+
+افصل بين:
+
+A. Authentication Providers.
+
+B. Workspace Integrations.
+
+C. Local Desktop Integrations.
+
+D. Server Agents.
+
+مثال:
+
+- Discord Login لا يعني Discord Guild Bot.
+- GitHub Login لا يعني GitHub App Installation.
+- Twitch Login لا يعني Twitch Channel Scopes.
+- Google Login لا يعني YouTube Channel Connection.
+- Blender Add-on Connection ليست طريقة تسجيل دخول.
+- OBS Pairing ليس OAuth Login.
+
+14.2 Integration Status
+
+كل تكامل يعرض:
+
+- Connected.
+- Disconnected.
+- Expired.
+- Needs Permission.
+- Needs Setup.
+- Error.
+- Not Tested.
+
+مع:
+
+- Account/Channel/Server.
+- Scopes.
+- Last Successful Check.
+- Token Expiration إن أمكن.
+- Reconnect.
+- Disconnect.
+- Test Connection.
+
+لا تعتبر وجود OAuth Row في Database دليلاً على اتصال حي.
+
+14.3 Discord
+
+اختبر منفصلاً:
+
+- Login.
+- Guild OAuth.
+- Bot Installation.
+- Bot Permissions.
+- Webhook.
+- Announcement Delivery.
+- Disconnect.
+
+14.4 GitHub
+
+اختبر:
+
+- Login.
+- GitHub App Installation أو OAuth حسب التصميم.
+- Repository Access.
+- Branches.
+- Pull/Push.
+- Webhooks.
+- Signature Validation.
+- Token Refresh.
+
+لا تعتبر تسجيل الدخول عبر GitHub دليلاً على الوصول إلى Repository.
+
+14.5 Twitch
+
+افحص Scopes والـ API Token الصحيح.
+
+تحقق من:
+
+- Get Streams.
+- Viewer Count فقط عندما تكون البيانات متاحة.
+- Get Clips.
+- EventSub إن كان مُعداً.
+- Token Expiration.
+- Reconnect.
+
+روابط التوثيق الرسمية:
+https://dev.twitch.tv/docs/api/reference/streams
+https://dev.twitch.tv/docs/api/clips
+https://dev.twitch.tv/docs/authentication/scopes/
+
+14.6 YouTube
+
+افصل Google Login عن YouTube Integration.
+
+اختبر:
+
+- OAuth.
+- Channel Identity.
+- Videos.
+- Captions.
+- Authorized Caption Download.
+- Token Refresh.
+- Quota Errors.
+
+لا تسمح باستخراج Captions لفيديو لا يملك المستخدم صلاحية الوصول إلى مسارات ترجمته.
+
+لا تستخدم Scraping لتجاوز صلاحيات API.
+
+Official Documentation:
+https://developers.google.com/youtube/v3/docs/captions/list
+https://developers.google.com/youtube/data/guides/implementation/captions
+
+14.7 OBS
+
+استخدم OBS WebSocket مع Authentication.
+
+تحقق من الإصدار الحقيقي.
+
+لا تعرض WebSocket للعالم عبر Public Internet.
+
+وثائق OBS:
+https://obsproject.com/kb/remote-control-guide
+
+14.8 Blender
+
+Blender Integration تتم عبر Add-on.
+
+تحقق من:
+
+- Installation.
+- Version Compatibility.
+- Browser Login.
+- PKCE Flow إذا كان مستخدماً.
+- Token Storage.
+- Project Sync.
+- Upload.
+- Disconnect.
+
+لا تصف Blender كطريقة تسجيل دخول للمستخدم.
+
+14.9 FiveM
+
+اختبر:
+
+- Resource Installation.
+- Server Identity.
+- Heartbeat.
+- Reconnect.
+- "/sqreport" إذا كان مطبقاً.
+- Diagnostics.
+- Runtime Metadata.
+
+14.10 Managed Agent
+
+اختبر عمليات حقيقية على بيئة اختبار.
+
+لا تعتبر Unit Tests نجاحاً للتكامل الخارجي.
+
+---
+
+PART 15 — AUTHENTICATION AND USER IDENTITY CORRECTIONS
+
+التقرير السابق قال إن Discord وGitHub وTwitch وBlender تم إصلاح تسجيل الدخول لها.
+
+أعد تدقيق هذا الاستنتاج.
+
+تسجيل الدخول عبر:
+
+- Discord.
+- GitHub.
+- Twitch.
+- Google.
+
+يجب أن يكون منفصلاً عن ربط:
+
+- Discord Guild.
+- GitHub Repository.
+- Twitch Channel.
+- YouTube Channel.
+- Blender Add-on.
+- OBS.
+- FiveM.
+
+Blender لا يصنف Provider لتسجيل دخول المستخدم لمجرد وجود Add-on Authentication.
+
+Google Provider:
+التقرير السابق يقول إنه غير مفعّل وأنه يعيد "provider is not enabled".
+
+لذلك:
+
+- لا تعرض Google Sign-In على أنه PASS.
+- لا تعتبر HTTP 307 نجاحاً.
+- افحص Supabase Provider Configuration.
+- افحص Google OAuth Client.
+- افحص Redirect URLs.
+- اختبر Callback.
+- اختبر إنشاء جلسة حقيقية.
+
+أي طريقة Auth لا تكمل جلسة صالحة يجب أن تبقى FAIL أو BLOCKED.
+
+وحّد حالة الجلسة داخل التطبيق، لكن لا تخلطها مع حالة ربط الخدمات الخارجية.
+
+---
+
+PART 16 — BILLING AND PRICING AUDIT
+
+احتفظ بالأسعار المبلغ عنها حالياً إلى أن نراجع الكتالوج الفعلي:
+
+Workspace| Free| Paid
+Player| $0| Player Plus $2.99/month
+Creator| $0| Creator $9/month
+Server| $0| Server $29/month
+Developer| $0| Developer $19/month
+Community| $0| Community $15/month
+Managed/Business| $0| Business $99/month
+3D Asset Studio| حسب البنية الحالية| Developer $19 وفق التقرير
+
+لا تغيّر الأسعار دون موافقة.
+
+لا تفترض أن اشتراكاً في Workspace يمنح ميزات جميع المساحات.
+
+16.1 Workspace Entitlements
+
+كل اشتراك مرتبط بـ:
+
+- Workspace ID.
+- Workspace Type.
+- Owner.
+- Subscription.
+- Plan.
+- Entitlements.
+- Quotas.
+- Included Seats.
+
+تبديل المستخدم بين المساحات لا يغير اشتراك أي مساحة.
+
+16.2 Plan Enforcement
+
+كل Quota يجب أن يكون Server-Side.
+
+اختبر:
+
+- Campaign Limits.
+- OBS Sessions.
+- Storage.
+- API Requests.
+- Projects.
+- Resources.
+- Releases.
+- Seats.
+- FIXLOOP Reports.
+- Tickets.
+- Managed Agent Operations.
+
+لا تكتفِ بعرض الأرقام.
+
+16.3 Resolve Shared Plan Questions
+
+التقرير يقول إن Developer Plan يستخدم أيضاً 3D Asset Studio.
+
+حدد:
+
+- هل 3D Projects تشترك في Developer Project Limit؟
+- أم لها Quota منفصلة داخل Developer Plan؟
+- هل المقاعد نفسها تستخدمها مساحتا Developer و3D؟
+- هل يتم احتساب التخزين بشكل مشترك؟
+
+اكتب قراراً واضحاً ولا تفرض حسبة غير ظاهرة للعميل.
+
+16.4 Whop Developer Tool Bundles
+
+المنتجات المربوطة حالياً بحسب التقرير = صفر.
+
+إذن لا تدّعِ أن الشراء يعمل فعلياً.
+
+تحقق من:
+
+- Product IDs.
+- Variant/Plan IDs.
+- Price.
+- Currency.
+- Sandbox Mapping.
+- Production Mapping.
+- Webhook.
+- Fulfillment.
+
+افصل بين:
+
+- أدوات جاهزة.
+- أدوات مخططة.
+- حزم منشورة.
+- منتجات قابلة للشراء.
+
+لا تنفذ Live Billing أو تغيّر مفاتيح Production دون موافقة.
+
+---
+
+PART 17 — PRIVACY, TERMS AND USER TRUST
+
+لا أريد صفحات سياسة فقط.
+
+أريد نظام Privacy وTerms فعلياً ومتسقاً مع سلوك التطبيق.
+
+17.1 Privacy Interface
+
+يستطيع المستخدم:
+
+- التحكم بمن يستطيع مراسلته.
+- التحكم في ظهور بيانات Player Pass.
+- إدارة Public Profile Fields.
+- مشاهدة Connections.
+- Disconnect Integration.
+- Export Account Data.
+- طلب حذف الحساب.
+- معرفة حالة طلب الحذف.
+
+17.2 Integration Disconnection
+
+عند Disconnect:
+
+- احذف أو أوقف Tokens حسب الحاجة.
+- استدعِ Revocation إن كانت الخدمة تدعمه.
+- امنع عمليات Sync المستقبلية.
+- لا تحذف بيانات المستخدم الأخرى دون موافقته.
+- احتفظ بسجل تدقيق محدود وغير حساس.
+
+17.3 Data Export
+
+يجب أن يشمل:
+
+- Profile.
+- Workspaces.
+- Posts.
+- Messages وفق حدود الخصوصية والقانون.
+- Projects Metadata.
+- Integrations Metadata دون أسرار.
+- Purchase History.
+- FIXLOOP Reports.
+- User Settings.
+
+لا تصدر Tokens أو Secrets.
+
+17.4 Account Deletion
+
+لا تجعل زر Delete ينفذ حذفاً عشوائياً لكل سجلات الفوترة والتدقيق.
+
+أنشئ Workflow واضحاً:
+
+- User Confirmation.
+- Reauthentication عند الحاجة.
+- Pending Deletion.
+- Active Data Cleanup.
+- OAuth Revocation.
+- Workspace Ownership Transfer أو إغلاق.
+- Retained Records وفق متطلبات الاحتفاظ المعلنة.
+- Completion Status.
+
+17.5 Terms and Privacy Content
+
+يجب أن تصف الوثائق حقيقة النظام:
+
+- البيانات التي نجمعها.
+- خدمات الأطراف الثالثة.
+- التكاملات.
+- حدود التخزين.
+- رسائل المستخدمين.
+- نشر المحتوى.
+- عمليات الدفع.
+- الإلغاء والاسترداد.
+- الاشتراكات.
+- ملفات المستخدم.
+- ملكية المحتوى.
+- البلاغات والإشراف.
+- الحذف والاحتفاظ.
+
+لا تدّعِ امتثالاً قانونياً شاملاً لمجرد وجود صفحة.
+
+قارن محتوى الوثائق بسلوك API وقاعدة البيانات.
+
+احفظ Versioned Consent.
+
+اجعل الصفحات قابلة للقراءة قبل تسجيل الدخول.
+
+---
+
+PART 18 — NETWORK ADMIN & MODERATION
+
+هذه مساحة داخلية للمنصة، وليست Workspace عامة.
+
+يجب ألا يراها المستخدم العادي أو يستطيع تحويل Workspace إليها بمجرد تغيير Browser Request.
+
+تحتوي على:
+
+- User Management.
+- Workspace Management.
+- Abuse Reports.
+- Content Moderation.
+- FIXLOOP Oversight.
+- Billing Reconciliation.
+- Whop Webhook Logs.
+- Integration Health.
+- Security Events.
+- Policy Management.
+- Audit Logs.
+- Resource Registry Governance.
+- Support Escalations.
+
+أي دخول أو إجراء إداري يجب أن:
+
+- يعتمد على Server-Side Role.
+- يسجل في Audit Log.
+- يخضع لأقل صلاحية.
+- يطلب Confirmation للعمليات الخطرة.
+
+لا تمنح Network Admin صلاحية للمستخدم العادي.
+
+---
+
+PART 19 — CROSS-WORKSPACE SCENARIOS
+
+هذه الاختبارات الأهم لإثبات أن SIDEQUEST شبكة واحدة.
+
+Scenario A — Server Owner to Player to Developer
+
+1. صاحب السيرفر ينشئ Server Workspace.
+2. يربط FXServer.
+3. يدعو Staff.
+4. لاعب يدخل إلى Server Profile.
+5. اللاعب يرسل Report.
+6. البلاغ يدخل FIXLOOP.
+7. Staff يفرزه.
+8. المطور يستلمه في Developer Inbox.
+9. المطور يصلح Resource.
+10. يصدر Version.
+11. السيرفر يختبر الإصدار.
+12. اللاعب يؤكد الإصلاح.
+13. FIXLOOP يغلق البلاغ.
+14. السيرفر ينشر Update.
+15. اللاعبون يتلقون Notification.
+
+يجب أن يكون هذا السيناريو أساس الإطلاق.
+
+Scenario B — Creator to Server and Community
+
+1. Creator يربط Twitch.
+2. Creator يربط YouTube.
+3. Creator يربط OBS.
+4. يضبط Discord Announcement.
+5. يبدأ Live Stream.
+6. تستقبل SIDEQUEST حالة البث من مصدر فعلي.
+7. يرسل Creator إعلاناً إلى Social Hub.
+8. ينشر في Community عند السماح.
+9. يظهر التحديث لمتابعيه.
+
+لا تستخدم بيانات بث وهمية.
+
+Scenario C — Developer to GitHub to Server
+
+1. Developer يربط GitHub Repository.
+2. ينشئ Release.
+3. يصل إشعار إلى أصحاب السيرفرات المرتبطة بالمورد.
+4. صاحب السيرفر يشاهد Changelog.
+5. يشغّل Compatibility Check.
+6. يختبر المورد.
+7. يستطيع فتح FIXLOOP Issue إذا ظهر خطأ.
+
+Scenario D — 3D Artist to Developer
+
+1. الفنان ينشئ مشروع Blender.
+2. يربط Add-on.
+3. يرسل Asset Preview.
+4. المطور يربطه بمشروع Resource.
+5. الفريق يراجع Version.
+6. صاحب السيرفر يعتمد الاستخدام.
+7. يتم توثيق النسخة.
+
+Scenario E — Community to Player and Creator
+
+1. Community Owner ينشئ Event.
+2. اللاعب يسجل RSVP.
+3. Creator يربط حملة بالحدث.
+4. المجتمع ينشر Announcement.
+5. المشاركون يحصلون على Notifications.
+6. تنعكس النتائج في Event Activity.
+
+Scenario F — Provider to Client Server
+
+1. Managed Provider ينشئ Client.
+2. يربط Managed Server.
+3. ينفذ Backup أو Operation مسموحاً.
+4. يسجل Logs.
+5. تظهر النتائج للعميل ضمن الصلاحيات.
+6. يتم إنشاء FIXLOOP Issue عند حدوث خطأ.
+7. فريق الدعم يتابع المعالجة.
+
+كل السيناريوهات يجب أن تستخدم معرفات موحدة وصلاحيات مشتركة وأحداثاً مترابطة.
+
+---
+
+PART 20 — UI/UX DESIGN SYSTEM AND NAVIGATION
+
+أريد أن تكون جميع المساحات متناسقة.
+
+Global Header
+
+يتضمن:
+
+- SIDEQUEST Logo.
+- Workspace Switcher.
+- Global Search.
+- Create Button.
+- Messages.
+- Notifications.
+- Help.
+- Profile.
+
+Main Navigation
+
+- Home.
+- Social.
+- Discover.
+- Messages.
+- Notifications.
+
+Workspace Navigation
+
+تتغير حسب نوع المساحة الحالية.
+
+لا تعرض أدوات Creator داخل Server Sidebar بصورة عشوائية، لكن اسمح بالوصول إلى الخدمات العامة أو المشتركة.
+
+Consistency
+
+كل صفحة يجب أن تحتوي:
+
+- Loading State.
+- Empty State.
+- Error State.
+- Permission Denied State.
+- Success State.
+- Responsive Layout.
+- Correct Active Workspace Context.
+
+لا تستخدم Placeholder Buttons.
+
+لا تستخدم بيانات Demo لتغطية غياب Backend.
+
+لا تجعل المستخدم يحتاج لفهم Architecture كي يستطيع إنجاز مهمته.
+
+---
+
+PART 21 — CORRECT THE PREVIOUS REPORT'S LOGICAL INCONSISTENCIES
+
+التقرير السابق يحتوي على نقاط يجب إعادة تدقيقها.
+
+لا تعتبرها حقائق مكتملة.
+
+1. Authentication
+
+ذُكر أن Discord وGitHub وTwitch وBlender تم إصلاح تسجيل دخولها.
+
+Blender Integration ليست مزود تسجيل دخول عادي.
+
+افصل Authentication عن Integration.
+
+كما أن Google Provider ما زال غير مفعّل وفق التقرير.
+
+307 Redirect لا يمثل تسجيل دخول ناجحاً.
+
+2. External Integrations
+
+ذُكر أن Discord وGitHub وTwitch وYouTube تعمل.
+
+يجب تقديم دليل مستقل لكل عملية:
+
+- OAuth Flow.
+- Callback.
+- Token.
+- API Request.
+- Permissions.
+- Refresh.
+- Disconnect.
+
+3. Tool Bundles
+
+10 أدوات جاهزة + 10 Bundles × 10 Tools + 90 أداة مخططة + 0 Product Mappings.
+
+احسم الأرقام.
+
+لا تجعل واجهة الشراء قابلة للنقر إذا لم يوجد منتج مرتبط في Whop.
+
+4. OBS / Managed Agent
+
+11/11 Tests لا تثبت بالضرورة اتصالاً واقعياً ببرنامج OBS أو VPS.
+
+حدد نوع كل اختبار:
+
+- Unit.
+- Integration.
+- Local Runtime.
+- External Service.
+
+5. FiveM Resources
+
+فحص غياب WHOP_API_KEY وloadstring وos.execute لا يثبت اكتمال المورد.
+
+افحص:
+
+- Functionality.
+- FXServer Boot.
+- Game Behavior.
+- Permissions.
+- Database.
+- Framework Compatibility.
+
+6. Privacy
+
+HTTP 200 أو 401 ليس إثباتاً أن Export/Delete/Disconnect تعمل فعلياً.
+
+نفذ رحلة مستخدم كاملة في حساب اختبار.
+
+7. Billing
+
+لا تعتبر Whop Sandbox دليلاً على Production.
+
+ولا تعتبر فتح Checkout دليلاً على Payment Confirmation أو Access Fulfillment.
+
+تحقق من Webhook وEntitlements.
+
+8. Workspace Plan Separation
+
+تحقق من الفرق بين:
+
+- Workspace.
+- Server Instance.
+- Community.
+- Channel.
+- Project.
+- Organization.
+
+لا تستخدم كل هذه الكيانات بالتبادل.
+
+9. FIXLOOP Quotas
+
+فرّق بين:
+
+- Player Report Allowance.
+- Server Issue Quota.
+- Community Support Tickets.
+- Managed Operations.
+
+لا تخصم نفس العملية من حصص متعددة دون سبب موثق.
+
+10. Resource and Developer Counts
+
+فرّق بين:
+
+- Planned.
+- Implemented.
+- Tested.
+- Released.
+- Available to Users.
+
+لا تكتب 100 منتج في التقرير باعتبارها مكتملة إذا لم توجد 100 وظائف حقيقية.
+
+---
+
+PART 22 — REQUIRED TESTING LEVELS
+
+لكل ميزة، سجل مستوى التحقق:
+
+1. Present in Code.
+2. Unit Tested.
+3. Local Runtime Tested.
+4. Browser E2E Tested.
+5. External Integration Tested.
+6. Staging Deployed and Verified.
+7. Production Deployed and Verified.
+
+الحالات:
+
+PASS.
+FAIL.
+BLOCKED.
+NOT TESTED.
+PARTIAL.
+
+لا تخلط بينها.
+
+مثلاً:
+
+- Google Login: BLOCKED إذا Provider غير مفعل.
+- Twitch OAuth: لا يصبح PASS حتى يصل Callback وتُثبت الجلسة والـ API Permissions.
+- YouTube Captions: لا يصبح PASS لكل الفيديوهات؛ يجب تسجيل قيود الملكية.
+- OBS Bridge: لا يصبح PASS حتى الاتصال الفعلي.
+- FXServer Bridge: لا يصبح PASS حتى Heartbeat حقيقي.
+- FIXLOOP: لا يصبح PASS إذا تم إنشاء البلاغ ولم تكتمل دورة الإصلاح.
+- Billing: لا يصبح PASS بمجرد فتح Checkout.
+- Policies: لا تصبح مكتملة لمجرد ظهور صفحاتها.
+
+---
+
+PART 23 — EXECUTION ORDER
+
+نفذ العمل على مراحل مرتبة.
+
+Phase 1 — Architecture and Truth Audit
+
+افحص كل شيء.
+
+أنشئ خريطة:
+Account → Workspace → Members → Roles → Integrations → Shared Engines → Entitlements.
+
+أنشئ تقريراً بالتناقضات والأشياء المكررة والميزات الناقصة.
+
+Phase 2 — Global Experience
+
+أكمل:
+
+- Landing Page.
+- Authentication.
+- Onboarding.
+- Workspace Switcher.
+- Global Social.
+- Search.
+- Messages.
+- Notifications.
+- Privacy.
+- Policies.
+
+Phase 3 — Server Owner First Journey
+
+اجعل Server OS وFIXLOOP وPlayer Report وDeveloper Inbox مترابطة بالكامل.
+
+هذه أولوية الإطلاق الأولى.
+
+Phase 4 — Creator Hub
+
+أكمل ربط Twitch وYouTube وOBS وDiscord.
+
+اكمل Campaigns وClip Studio وCalendar وAnalytics ضمن إمكانيات API الحقيقية.
+
+Phase 5 — Developer Workbench and FiveM Studio
+
+اكمل المشاريع وGitHub وAI Builder وCompatibility وSecurity وTest Lab وRelease Pipeline.
+
+Phase 6 — Community OS
+
+اربط Community باللاعبين والسيرفرات والمطورين وصناع المحتوى.
+
+Phase 7 — 3D Asset Studio
+
+اختبر Blender Add-on الفعلي وأكمل دورة المشروع والمراجعة والتسليم.
+
+Phase 8 — Managed Ops & Business
+
+اختبر Agent على بيئة اختبار فعلية مع جميع صلاحيات العمليات.
+
+Phase 9 — Billing & Entitlement Audit
+
+اختبر جميع الخطط والحصص والمقاعد وتبديل المساحات.
+
+Phase 10 — Cross-Ecosystem E2E
+
+نفذ السيناريوهات الستة المذكورة أعلاه.
+
+Phase 11 — Staging
+
+جهز Staging وMigrations وSecrets وSmoke Tests وRegression.
+
+لا تنشر Production دون موافقتي.
+
+---
+
+PART 24 — FINAL REQUIRED REPORT
+
+أريد تقريراً يشرح المنصة كاملة، وليس فقط ما تم إصلاحه.
+
+A. What SIDEQUEST Is
+
+اشرح:
+
+- رؤية المنصة.
+- المستخدمون.
+- المساحات.
+- محركاتها المشتركة.
+- تأثيرها الشبكي.
+
+B. Landing and Onboarding
+
+اشرح ما يراه الزائر قبل تسجيل الدخول.
+وما الذي يراه بعد إنشاء الحساب.
+وكيف يختار مساحة أولى.
+وكيف يضيف مساحات أخرى.
+
+C. Complete Workspace Matrix
+
+لكل Workspace اذكر:
+
+- من يستخدمها؟
+- ما فائدتها؟
+- شكل الواجهة.
+- Sidebar.
+- جميع Tabs.
+- الوظائف.
+- التكاملات.
+- الدفع.
+- الحصص.
+- الصلاحيات.
+- علاقاتها بباقي المساحات.
+- ما هو مكتمل فعلياً؟
+- ما لم يتم تنفيذه؟
+
+لا تختصر أي مساحة إلى سطرين.
+
+D. Creator Hub Deep Dive
+
+اشرح:
+
+- Twitch.
+- YouTube.
+- OBS.
+- Discord.
+- Campaigns.
+- Clips.
+- Overlay.
+- Calendar.
+- Analytics.
+- Social Publishing.
+- Plans.
+- Quotas.
+- القيمة لصانع المحتوى.
+
+E. Server OS Deep Dive
+
+اشرح:
+
+- Server Bridge.
+- Resource Registry.
+- Health.
+- Diagnostics.
+- Discord.
+- Public Status.
+- Staff.
+- FIXLOOP.
+- Player Reports.
+- Pricing.
+- Included Seats.
+- القيمة لصاحب السيرفر.
+
+F. Developer Workbench and FiveM Studio
+
+اشرح الفرق بينهما، وكل أداة، وكيف يعمل المطور، وكيف يصل إلى مشروع منشور، وكيف يرتبط بالسيرفر.
+
+G. Community OS
+
+اشرح كل الوظائف وكيف ترتبط بالسيرفر واللاعب وصانع المحتوى.
+
+H. 3D Asset Studio
+
+اشرح Blender Connection ودورة المشاريع وQA والتسليم والتوافق.
+
+I. Managed Ops & Business
+
+اشرح إدارة العملاء والسيرفرات والعمليات والدعم والصلاحيات.
+
+J. Player Network
+
+اشرح Profile وDiscover وFeed وMessages وFIXLOOP وCommunities.
+
+K. FIXLOOP Deep Dive
+
+اشرح دورة البلاغ من اللاعب حتى التحقق من الإصلاح مع أمثلة عملية.
+
+L. Integration Matrix
+
+لكل Provider:
+
+- Sign-In or Integration.
+- Scope.
+- Status.
+- Last Test.
+- Permissions.
+- Errors.
+- Reconnect.
+- Disconnect.
+- Evidence.
+
+M. Pricing and Entitlements
+
+جدول نهائي لكل خطة ومزاياها وحصصها ومقاعدها ومصدرها.
+
+N. First Customer Journey
+
+اشرح كيف يستخدم صاحب السيرفر المنصة في أول يوم، وكيف يدخل لاعب ومطور ومجتمع، وكيف تنتشر SIDEQUEST بينهم.
+
+O. Remaining Blockers
+
+لا تخفِ نقص إعدادات OAuth أو Whop أو FXServer أو Blender أو OBS أو Managed Hosting.
+
+اكتب ما يحتاج إعداداً خارجياً وما يمكن إصلاحه بالكود.
+
+P. Final Readiness
+
+أعطني:
+
+- PASS.
+- FAIL.
+- BLOCKED.
+- NOT TESTED.
+- Critical Issues.
+- High Issues.
+- Medium Issues.
+- Low Issues.
+
+أصدر قرار:
+
+- READY FOR PILOT.
+- NOT READY FOR PILOT.
+- READY FOR GENERAL LAUNCH.
+- NOT READY FOR GENERAL LAUNCH.
+
+لا تخلط Pilot مع General Launch.
+
+---
+
+FINAL PRODUCT REQUIREMENT
+
+أريد SIDEQUEST NETWORK أن تعمل كشبكة واحدة:
+
+اللاعب يجد السيرفر ويتفاعل معه ويرسل مشكلته.
+
+السيرفر يستقبلها ويديرها ويعينها للفريق.
+
+المطور يصلح المشكلة ويربط الإصلاح بمشروع وإصدار.
+
+FiveM Test Lab يساعد في التحقق.
+
+FIXLOOP يسجل النتيجة.
+
+اللاعب يؤكد أن المشكلة اختفت.
+
+صاحب السيرفر ينشر التحديث.
+
+صانع المحتوى يشارك التحديث أو البث في مجتمع المنصة.
+
+Community تنظم التفاعل والفعاليات.
+
+3D Artist يوفر الأصول التي يحتاجها المطور.
+
+Managed Provider يدير البنية التحتية عند الحاجة.
+
+كل ذلك عبر هوية واحدة ومساحات عمل متعددة وصلاحيات واضحة.
+
+أريد أن تكون كل مساحة قوية بذاتها، لكنها تصبح أكثر قيمة عندما تتصل بالمساحات الأخرى.
+
+ابدأ بمراجعة الكود والبيانات والواجهات الموجودة، ثم عالج التناقضات، ثم أكمل رحلة Server Owner → Player → FIXLOOP → Developer → Verified Fix، ثم توسع إلى بقية المساحات دون إهمال أي منها.
+
+لا تكتفِ بإنتاج صفحات جديدة أو تقرير طويل.
+
+نفّذ العمليات الفعلية، واختبرها، وأصلحها، ووثق الأدلة.
+
+لا تنشر Production ولا تنفذ تغييرات مالية حقيقية دون موافقتي الصريحة.

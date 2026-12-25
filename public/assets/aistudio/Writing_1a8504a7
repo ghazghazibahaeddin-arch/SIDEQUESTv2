@@ -1,0 +1,721 @@
+SIDEQUEST NETWORK — FULL QA REMEDIATION & PRODUCTION READINESS
+
+Act as a principal software engineer, senior QA automation engineer, security engineer, accessibility specialist, product engineer, and release manager.
+
+You are working on the existing SIDEQUEST NETWORK production project.
+
+Live website:
+https://sidequestnetwork.ai.studio
+
+Your task is to investigate, fix, and verify the actual issues identified in the external interactive QA audit dated November 20, 2026.
+
+IMPORTANT: This is an implementation and remediation task, not a redesign task.
+
+Do not rebuild the application from scratch. Preserve existing architecture, features, users, databases, integrations, visual identity, and existing successful behavior.
+
+Do not simply explain what should be fixed. Inspect the actual repository, modify the real source code, run tests, fix failures, and prepare a verified deployment.
+
+PART 1 — REQUIRED ENGINEERING RULES
+
+1. Inspect the current repository and identify the deployed commit/version before editing.
+2. Verify the actual production deployment at https://sidequestnetwork.ai.studio.
+3. Compare the production deployment with the current source code and build output.
+4. Identify whether the live deployment is stale, incomplete, or using different route configuration.
+5. Preserve existing working functionality.
+6. Never generate fake production activity, fake users, fake servers, fake developers, fake posts, fake issue reports, fake integrations, fake transactions, or fake statistics.
+7. Demo data must be isolated in a clearly marked demo environment or demo workspace and must never contaminate actual production analytics.
+8. Do not overwrite, truncate, or delete production data.
+9. Use additive and reversible database migrations.
+10. Do not expose API keys, OAuth secrets, private player identifiers, or customer data.
+11. Do not mark a feature as working unless its relevant acceptance test passes.
+12. Do not claim a deployment is complete unless the deployed production build has been checked.
+13. Add regression tests for every corrected issue.
+14. If an external credential or external software is unavailable, clearly mark the test BLOCKED rather than fabricating success.
+15. Work through all sections below, not just the first few visual fixes.
+
+PART 2 — ISSUE SQ-001: EMPTY PLATFORM AND FIRST-USER EXPERIENCE
+
+Observed problem:
+
+The public homepage and almost all product sections contain zero data:
+
+- Active Servers: 0
+- Verified Resources: 0
+- Tracked FIXLOOP Issues: 0
+- Independent Communities: 0
+- No public posts.
+- No discussions.
+- No registered developers.
+- No registered resources.
+- No events.
+- No connected servers.
+- No issue reports.
+- Search returns zero results.
+- Bootstrap returns currentUser: null and empty entity collections.
+
+This may be a genuinely new database, but it creates a poor first-user experience.
+
+Implement a full First-User Onboarding System.
+
+A. Role-aware onboarding
+
+Create separate onboarding flows for:
+
+1. Player
+2. Server Owner
+3. Server Administrator
+4. Server Staff
+5. Developer
+6. Developer Team Member
+7. Streamer
+8. Content Creator
+9. Community Owner
+10. Community Moderator
+11. 3D Artist
+12. Asset Team Member
+13. Managed FiveM Provider
+14. Enterprise Organization Owner
+
+Each flow should show:
+
+- What SIDEQUEST does for this role.
+- The first three useful actions.
+- Setup progress.
+- Required integrations.
+- Optional integrations.
+- A clear skip option.
+- A direct link to the relevant workspace.
+- A completion state based on actual saved data.
+
+Do not make onboarding require connecting every integration.
+
+B. Improve data-empty states
+
+Replace unhelpful empty states with useful role-specific actions.
+
+Examples:
+
+Home:
+
+- No servers yet → Register your first FiveM server.
+- No resources yet → Register your first resource.
+- No communities yet → Create your community.
+- No issues yet → Learn how FIXLOOP works or submit a report.
+- No activity yet → Follow a server, developer, or creator.
+
+Social:
+
+- No posts yet → Write the first community discussion.
+- No followed members → Discover and follow members.
+
+Discover:
+
+- No results → explain how to broaden the search and reset filters.
+- Show real categories and curated discovery topics without inventing members or resources.
+
+Creators:
+
+- No campaigns → Create a campaign or connect a channel.
+
+Developers:
+
+- No resources → Register a resource and publish the first release.
+
+Communities:
+
+- No communities → Create the first community.
+
+All CTA buttons must navigate to the actual corresponding workflows.
+
+C. Founding ecosystem launch experience
+
+Create an optional Founding Members program for the first real participants.
+
+Allow actual users to register as:
+
+- Founding Server
+- Founding Developer
+- Founding Creator
+- Founding Community
+
+Track real registrations and onboarding completion.
+
+Do not automatically grant credentials, badges, certifications, or verified status without satisfying their actual requirements.
+
+Show genuine ecosystem numbers only.
+
+D. Demo mode
+
+If a demo experience is needed, create a separate and clearly labelled demo workspace.
+
+Every demo card, user, server, report, community, event, resource, and chart must visibly be marked as SAMPLE / DEMO.
+
+Never include demo data in public production counts, rankings, search results, verified-resource claims, or commercial analytics.
+
+PART 3 — ISSUE SQ-002: FIXLOOP REPORT FORM VALIDATION
+
+Observed problem:
+
+On the public FIXLOOP → Report Problem form, pressing Submit Report with empty required fields showed a browser validation message for the description field, but did not provide matching visible feedback on the Issue Title field.
+
+The Issue Title is also required.
+
+Implement consistent accessible validation.
+
+Requirements:
+
+1. Validate Issue Title.
+2. Validate What happened? description.
+3. Display a red border or another consistent error indicator.
+4. Display a human-readable inline error beneath each invalid field.
+5. Set aria-invalid="true" when invalid.
+6. Associate error text using aria-describedby.
+7. Focus the first invalid field.
+8. Preserve entered values when validation fails.
+9. Remove the error as soon as the field becomes valid.
+10. Prevent duplicate submissions.
+11. Display a proper loading state while submitting.
+12. Display a real success state only after the backend confirms successful creation.
+13. Display a clear retryable error if the API fails.
+14. Preserve server-side validation; client-side validation is not sufficient.
+
+Required acceptance tests:
+
+- Both fields empty.
+- Only title missing.
+- Only description missing.
+- Both fields valid.
+- Description too short.
+- Description over maximum length.
+- Invalid or oversized upload.
+- API timeout.
+- Duplicate click.
+- Unauthorized submission.
+- Rate-limited submission.
+
+All cases must produce the correct validation state.
+
+PART 4 — ISSUE SQ-003: SHAREABLE DISCOVER SEARCH
+
+Observed problem:
+
+Discover filtering works in the UI, but entering a search query does not update the URL.
+
+This prevents users from sharing a specific search and makes browser history less useful.
+
+Implement URL-synchronized search.
+
+Support these parameters:
+
+- q
+- category
+- framework
+- language
+- sort
+
+Example:
+
+https://sidequestnetwork.ai.studio/discover?q=inventory&category=resources&framework=qbcore&language=english&sort=recent
+
+Adapt the example to the actual routing structure if Discover is a client-side view rather than a dedicated route.
+
+Requirements:
+
+1. Loading a URL with query parameters must restore the filters.
+2. Changing filters must update the URL.
+3. Pressing Reset must clear the corresponding query parameters.
+4. Browser Back and Forward must restore previous search states.
+5. Search links must be shareable.
+6. Avoid pushing a history entry for every character typed; use debounced replacement while typing and a sensible navigation history strategy.
+7. The search API must receive the same normalized parameters used by the interface.
+8. Results must reflect every selected filter.
+9. Loading, empty, error, and result states must be distinct.
+10. Do not fabricate search results or facet counts.
+
+Verify actual backend query behavior, not just client-side state.
+
+PART 5 — ISSUE SQ-004: ACCESSIBILITY AND KEYBOARD FOCUS
+
+Observed problem:
+
+Some input elements use focus:outline-none without a clearly visible replacement focus style.
+
+This makes keyboard navigation difficult.
+
+Audit every:
+
+- button
+- input
+- textarea
+- select
+- checkbox
+- radio
+- dropdown
+- tab
+- dialog
+- modal close button
+- navigation link
+- icon-only button
+
+Implement consistent keyboard-visible focus states.
+
+Requirements:
+
+1. Use :focus-visible styles.
+2. Do not remove the browser outline unless an accessible replacement exists.
+3. Ensure visible focus indicators in dark and light themes.
+4. Ensure visible focus indicators in LTR and RTL layouts.
+5. Add accessible names to icon-only buttons.
+6. Ensure dialogs have appropriate roles and accessible labels.
+7. Ensure keyboard users can open and close menus.
+8. Ensure Escape closes appropriate modals.
+9. Ensure focus returns to the element that opened a modal.
+10. Add appropriate focus management to dialogs and popovers.
+11. Check logical tab order.
+12. Avoid keyboard traps.
+13. Verify text contrast against WCAG AA where applicable.
+
+Run an accessibility audit using an available automated tool such as axe-core or equivalent.
+
+Do not claim WCAG compliance based only on CSS inspection.
+
+PART 6 — ISSUE SQ-005: FIXLOOP PRIVACY DEFAULTS
+
+Observed problem:
+
+The FIXLOOP Report Problem form has "Public issue visibility" checked by default.
+
+There is no sufficient explanation of what public visibility means.
+
+Improve privacy controls.
+
+Requirements:
+
+1. Default new issue reports to private unless the user explicitly chooses public.
+2. Clearly explain what public visibility exposes.
+3. Explain what private visibility means.
+4. Provide a clear public/private selector.
+5. Require explicit consent before publishing a report publicly.
+6. Preserve anonymous submission as a separate control.
+7. Never expose raw player identifiers.
+8. Do not disclose server secrets, access tokens, IP addresses, or private staff notes.
+9. Treat screenshots and attachments as potentially sensitive.
+10. Provide permission checks for viewing private reports.
+11. Public report pages must contain only approved public fields.
+12. Provide a way for authorized report owners to change visibility.
+13. Log visibility changes securely.
+
+Write tests proving that an unauthorized account cannot access a private report.
+
+PART 7 — ISSUE SQ-006: RESOURCE VERSION DEFAULT
+
+Observed problem:
+
+The optional Resource Version field is pre-filled with "1.0.0".
+
+Change this to an empty optional field with placeholder:
+
+"e.g. 1.0.0"
+
+Requirements:
+
+- Do not silently submit 1.0.0 when the user did not provide a version.
+- Preserve valid user-entered versions.
+- Validate version length and format appropriately.
+- Clearly mark the field optional.
+- Handle missing version consistently in the API and database.
+
+PART 8 — ISSUE SQ-007: PRODUCTION API ROUTE MISMATCH
+
+This is an important deployment investigation.
+
+Observed production results on:
+
+https://sidequestnetwork.ai.studio
+
+GET /api/health → 200
+GET /api/bootstrap → 200
+GET /api/search → 200
+GET /api/integrations/status → 404
+GET /api/integrations/youtube/oauth → 404
+
+A previous implementation report claimed these integration routes existed and that the YouTube OAuth configuration was ready.
+
+Do not assume the source report matches the deployed production build.
+
+Investigate:
+
+1. Inspect the real app/api directory.
+2. Confirm the exact route.ts paths.
+3. Confirm exported HTTP methods.
+4. Confirm route casing and file naming.
+5. Inspect the frontend fetch calls.
+6. Inspect the actual production deployment commit and build.
+7. Inspect deployment environment variables without printing secret values.
+8. Confirm which custom domain points to which deployment.
+9. Compare the public domain with the configured Cloud Run or hosting origin.
+10. Determine whether the OAuth routes are deployed at all.
+11. Determine whether the browser is using a stale deployment.
+12. Determine whether route requests are being rewritten or blocked.
+13. Check whether the frontend points to a different API base URL.
+
+Specifically inspect:
+
+- /api/integrations/status
+- /api/integrations/youtube/oauth
+- /auth/youtube/callback
+- /api/integrations/youtube
+- /api/integrations/youtube/transcripts
+
+Requirements:
+
+- The integration status UI must use the exact real backend endpoint.
+- A signed-in user must receive their actual integration statuses.
+- An unauthenticated request must receive the intended authentication response, such as 401 or 403, unless there is an intentional documented 404-hiding policy.
+- OAuth initiation must use the actual implemented HTTP method and route.
+- Invalid OAuth state must be rejected.
+- Callback URLs must match the production deployment exactly.
+- No secrets may be returned from a status endpoint.
+- No fake Connected status may appear.
+- Add deployment smoke tests for all important routes.
+- Add a production release check so source routes cannot silently be omitted from the deployment.
+
+The custom domain is:
+
+https://sidequestnetwork.ai.studio
+
+The earlier implementation report listed Cloud Run callback hosts:
+
+https://ais-dev-mz5zp5nogiugtnaaaf5ymz-441981771031.europe-west3.run.app/auth/youtube/callback
+
+https://ais-pre-mz5zp5nogiugtnaaaf5ymz-441981771031.europe-west3.run.app/auth/youtube/callback
+
+Investigate whether these are still the correct OAuth redirect URIs. Do not change production OAuth settings blindly. Identify the canonical production origin and make the environment configuration, Google Cloud authorized redirect URI, and actual callback implementation consistent.
+
+PART 9 — SETTINGS AND INTEGRATION DISCOVERABILITY
+
+The external UI audit found Discord, GitHub, and Twitch integration controls in Settings, but did not identify a YouTube tile in the inspected integration list.
+
+Inspect the actual integration architecture.
+
+Requirements:
+
+- Make YouTube discoverable under Settings and/or Creator Hub.
+- Provide a clear connection path.
+- Show the actual granted scopes.
+- Show the connected channel identity when connected.
+- Provide disconnect and revoke controls.
+- Distinguish not configured, disconnected, pending, connected, and error states.
+- Avoid duplicate integration cards or inconsistent status across pages.
+- Ensure the same integration state is used by Settings and Creator Hub.
+
+PART 10 — RESPONSIVE DESIGN REGRESSION TESTS
+
+The first external review did not identify obvious desktop layout overflow, and Arabic RTL layout appeared to work.
+
+Do not break these successful behaviors.
+
+Test:
+
+- 1920 × 1080 desktop
+- 1440 × 900 desktop
+- 1024 × 768 tablet landscape
+- 768 × 1024 tablet portrait
+- 390 × 844 mobile
+- 360 × 800 narrow mobile
+
+For each viewport, test:
+
+- Sidebar expansion and collapse.
+- Top navigation.
+- Dropdown menus.
+- Dialogs and modals.
+- Search controls.
+- Filter rows.
+- Data tables.
+- Charts.
+- Long Arabic text.
+- Long English text.
+- Form controls.
+- Upload controls.
+- Empty states.
+- Error messages.
+
+Test all supported themes and both language directions.
+
+Do not allow clipped forms, hidden submit buttons, unreadable controls, overlapping navigation, or horizontal overflow unless explicitly intended for a scrollable table or filter group.
+
+PART 11 — AUTHENTICATION AND ROLE-BASED PERMISSIONS
+
+Inspect the existing Firebase Auth, OAuth, session, and database authorization implementation.
+
+Create a full role-permission matrix.
+
+Test the roles:
+
+- Player
+- Creator
+- Streamer
+- Community Owner
+- Community Moderator
+- Server Owner
+- Server Administrator
+- Server Staff
+- Developer
+- Developer Team Member
+- 3D Artist
+- Asset Team Member
+- Managed Provider
+- Provider Support Agent
+- SIDEQUEST Moderator
+- Enterprise Organization Owner
+
+Requirements:
+
+1. Test each role's allowed navigation.
+2. Test each role's allowed CRUD operations.
+3. Prevent privilege escalation through direct API requests.
+4. Verify organization membership.
+5. Verify tenant isolation.
+6. Verify private messages are private.
+7. Verify private FIXLOOP reports are private.
+8. Verify server credentials cannot be retrieved by unauthorized users.
+9. Verify developer resources cannot be modified by unrelated accounts.
+10. Verify moderator actions are audited.
+11. Verify account deletion and data export permissions.
+12. Ensure UI hiding is never the only authorization control.
+
+Create unit tests for permission logic and integration tests for API authorization.
+
+PART 12 — SOCIAL NETWORK FUNCTIONAL TESTS
+
+Test actual behavior for:
+
+- Create post
+- Edit own post
+- Delete own post
+- Upload image
+- Add link
+- Add hashtags
+- Poll creation and voting
+- Comments
+- Reactions
+- Reposts
+- Follow and unfollow
+- Friend requests
+- Accept and reject requests
+- Block and unblock
+- Report content
+- Group/community membership
+- Search
+- Notifications
+- Direct messages
+- Message privacy
+- Moderation and appeals
+
+Use isolated test accounts and test data in staging.
+
+Do not create test content in the public production feed.
+
+PART 13 — FIXLOOP END-TO-END TESTS
+
+Test:
+
+1. Create a report.
+2. Validate report input.
+3. Upload a permitted image.
+4. Submit anonymously.
+5. Submit privately.
+6. Submit publicly with explicit consent.
+7. Receive a real case ID.
+8. Retrieve the case using its authorized tracking method.
+9. Assign the issue to a developer.
+10. Add a response.
+11. Change issue status.
+12. Link the fix to a release.
+13. Submit verification.
+14. Confirm the verified resolution.
+15. Reopen an issue.
+16. Merge duplicate reports only when justified.
+17. Enforce permission checks at every step.
+18. Confirm public and private issue views are correctly separated.
+
+Test server-side rate limiting and duplicate submissions.
+
+PART 14 — SERVER, DEVELOPER, CREATOR, COMMUNITY AND 3D WORKSPACE TESTS
+
+Server Hub:
+
+- Register server.
+- Generate server key.
+- Reveal key once.
+- Revoke and rotate key.
+- Download resource package.
+- Receive real heartbeat.
+- Display actual server health.
+- Check permissions across organizations.
+- Confirm no fabricated uptime or player count.
+
+Developer Workbench:
+
+- Create resource profile.
+- Publish release.
+- Update version.
+- Add changelog.
+- Link FIXLOOP issue.
+- Test compatibility evidence.
+- Prevent unsupported verified compatibility claims.
+
+Creator Hub:
+
+- Connect YouTube using genuine OAuth.
+- Connect other supported OAuth providers.
+- Create campaign.
+- Create challenge.
+- Generate public challenge link.
+- Receive genuine submissions.
+- Display actual campaign analytics.
+- Connect OBS only after actual Bridge pairing.
+
+Community OS:
+
+- Create community.
+- Configure rules.
+- Create event.
+- Create ticket.
+- Assign staff.
+- Resolve ticket.
+- Verify member permissions.
+
+3D Studio:
+
+- Create project.
+- Connect Blender extension.
+- Run real asset QA.
+- Upload an asset with consent.
+- Verify its digest.
+- Keep private assets private.
+- Publish only after explicit approval.
+- Download only when authorized.
+
+PART 15 — SECURITY AND PRIVACY TESTS
+
+Perform a security review of:
+
+- Authentication.
+- Session handling.
+- Authorization.
+- Cross-tenant access.
+- IDOR vulnerabilities.
+- CSRF.
+- XSS.
+- SQL injection.
+- File uploads.
+- File type validation.
+- Rate limiting.
+- API keys.
+- OAuth state validation.
+- Refresh token storage.
+- Webhook secrets.
+- CORS.
+- Error messages.
+- Audit logs.
+- Account deletion.
+- Data export.
+
+Do not run destructive tests against production.
+
+Use staging and isolated test accounts for security testing.
+
+Do not print live secrets in logs or reports.
+
+PART 16 — AUTOMATED REGRESSION TEST SUITE
+
+Use the current test framework if one already exists.
+
+Add or expand:
+
+- Unit tests.
+- API tests.
+- Database integration tests.
+- Role-permission tests.
+- Form validation tests.
+- Search URL synchronization tests.
+- RTL tests.
+- Accessibility tests.
+- End-to-end browser tests.
+- Production smoke tests.
+
+If Playwright is already present, reuse it. Otherwise select a suitable testing framework and justify the addition.
+
+Build a reusable test setup with isolated data fixtures.
+
+Every test must clean up only its own isolated test data.
+
+PART 17 — IMPLEMENTATION AND DEPLOYMENT WORKFLOW
+
+Perform the work in this order:
+
+Phase A:
+Inspect the actual repository, identify the current deployment revision, and reproduce every observed issue.
+
+Phase B:
+Fix form validation, privacy defaults, resource version defaults, focus states, and discover URL synchronization.
+
+Phase C:
+Implement first-user onboarding, role-specific empty-state CTAs, and safe demo mode.
+
+Phase D:
+Investigate and repair the API route mismatch and deployment drift.
+
+Phase E:
+Audit authentication, role permissions, social features, FIXLOOP, and all workspace flows.
+
+Phase F:
+Run accessibility, responsive, security, unit, integration, and browser regression tests.
+
+Phase G:
+Deploy to staging first and repeat all tests.
+
+Phase H:
+Prepare a production release only after successful staging verification.
+
+Do not run destructive migrations or modify customer data.
+
+Do not deploy directly to production without a successful staging build and regression suite.
+
+PART 18 — REQUIRED FINAL DELIVERABLE
+
+Return a detailed remediation report containing:
+
+1. Every issue found.
+2. Reproduction steps.
+3. Root cause.
+4. Files modified.
+5. Database migrations.
+6. Exact implementation changes.
+7. Test cases added.
+8. Test results.
+9. Before/after behavior.
+10. Production deployment revision.
+11. Staging URL if available.
+12. Live production verification results.
+13. Remaining blockers.
+14. External credentials/software required.
+15. Known limitations.
+
+Use exactly these statuses:
+
+- FIXED AND VERIFIED
+- FIXED BUT NOT DEPLOYED
+- IMPLEMENTED BUT NOT VERIFIED
+- BLOCKED BY MISSING EXTERNAL ACCESS
+- NOT FIXED
+
+Do not report a task as fixed if only a UI mockup was created.
+
+Do not report a test as passed if it was not actually executed.
+
+Do not report the platform as production-ready until the critical user journeys pass.
+
+Start by inspecting the current repository and reproduce the seven SQ issues above. Then implement the fixes and continue through the remaining phases. Do not stop after providing an audit summary.

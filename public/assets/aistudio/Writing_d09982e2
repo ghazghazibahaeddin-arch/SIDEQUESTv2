@@ -1,0 +1,1398 @@
+SIDEQUEST NETWORK — EXHAUSTIVE FILE-BY-FILE CODE AUDIT, SECURITY PENETRATION TESTING, LOGIC VERIFICATION AND FULL PRODUCT END-TO-END VALIDATION
+
+You are acting as a principal software architect, senior code auditor, application security engineer, penetration tester, database engineer, frontend engineer, backend engineer, QA automation engineer, accessibility specialist, DevOps engineer, and product reliability engineer.
+
+Your responsibility is to perform the deepest possible technical audit of the EXISTING SIDEQUEST NETWORK codebase.
+
+LIVE PRODUCTION WEBSITE:
+https://sidequestnetwork.ai.studio
+
+This is an authorized audit of my own application and its infrastructure.
+
+Your mission is to identify every discoverable:
+
+- Programming error.
+- Runtime error.
+- Type error.
+- Logical error.
+- Security vulnerability.
+- Exploitable application weakness.
+- Broken API.
+- Broken integration.
+- Broken button.
+- Broken user journey.
+- Incorrect permission.
+- Database inconsistency.
+- Race condition.
+- UI glitch.
+- UX problem.
+- Authentication defect.
+- Authorization defect.
+- Data exposure.
+- Incorrect business rule.
+- Deployment problem.
+- Performance problem.
+- Accessibility problem.
+- Missing error state.
+- Misleading success state.
+- Feature that is visually present but does not actually work.
+
+You must inspect each relevant source file individually, not merely inspect representative files.
+
+You must also verify that the actual product features work for real users, not just that their components compile.
+
+THIS IS AN EXHAUSTIVE TECHNICAL AUDIT AND REPAIR TASK.
+
+Do not stop after providing recommendations.
+
+Do not redesign the project unnecessarily.
+
+Do not replace working systems with simplified mock implementations.
+
+Do not create fake integrations, fake data, simulated success states, or pretend external connections.
+
+Do not state that a feature works unless you have evidence from an executed test.
+
+==================================================
+PART 1 — SAFETY, SCOPE AND ENVIRONMENT
+
+Before beginning:
+
+1. Inspect the complete repository.
+2. Identify the actual project root.
+3. Identify the production revision.
+4. Identify the current workspace revision.
+5. Identify the deployment platform.
+6. Identify available staging environments.
+7. Identify the available test framework.
+8. Identify available browser automation tools.
+9. Identify available external software runtimes.
+10. Identify available test credentials and integrations.
+
+Create a separate audit branch or isolated working copy.
+
+Do not immediately modify production.
+
+All intrusive, destructive, security, and exploitability testing must occur in an isolated staging environment using synthetic test accounts and test data.
+
+Production testing must be limited to safe, read-only checks unless explicitly authorized.
+
+NEVER:
+
+- Delete production customer data.
+- Modify real customer accounts.
+- Publish test posts to the public feed.
+- Create fake production servers or resources.
+- Charge real payment methods.
+- Send unsolicited notifications.
+- Send destructive payloads to real users.
+- Exfiltrate customer information.
+- Attempt persistence, backdoors, or unauthorized access to third-party infrastructure.
+- Perform denial-of-service testing against production.
+- Expose secrets in reports or logs.
+- Change external OAuth permissions without authorization.
+- Modify production DNS or payment configuration without explicit approval.
+
+Test third-party integration behavior only through documented and authorized interfaces.
+
+If a required environment is missing, mark that test as blocked. Do not simulate it.
+
+==================================================
+PART 2 — COMPLETE FILE INVENTORY
+
+Perform a complete source repository inventory.
+
+Inspect every relevant tracked file individually.
+
+Do not sample files.
+
+Do not inspect only the main application directory.
+
+Include:
+
+A. Frontend
+
+- React components.
+- Next.js pages.
+- App Router pages.
+- Layouts.
+- Hooks.
+- Context providers.
+- Client components.
+- Server components.
+- Forms.
+- Shared UI components.
+- Styling.
+- CSS.
+- Tailwind configuration.
+- Responsive behavior.
+- Localization files.
+- Arabic translations.
+- RTL support.
+
+B. Backend
+
+- API routes.
+- Route handlers.
+- Server actions.
+- Authentication middleware.
+- Authorization middleware.
+- Validation modules.
+- Business logic.
+- Integration handlers.
+- Webhook handlers.
+- Background jobs.
+- Queue processors.
+- Database access.
+- Caching.
+- Logging.
+- Error handling.
+
+C. Database
+
+- Drizzle schema.
+- Migrations.
+- Relationships.
+- Indexes.
+- Constraints.
+- Transactions.
+- Foreign keys.
+- Cascading operations.
+- Data access patterns.
+- Tenant boundaries.
+- Row-level or application-level permissions.
+
+D. External integrations
+
+- FiveM resource.
+- OBS desktop application.
+- Blender extension.
+- YouTube OAuth and API.
+- Twitch OAuth/API.
+- Discord OAuth/Bot/Webhooks.
+- GitHub OAuth/API.
+- Tebex integration if implemented.
+- Hosting provider integrations.
+- GitHub Actions workflows.
+
+E. Infrastructure
+
+- Dockerfiles.
+- Deployment configuration.
+- Cloud Run or hosting settings.
+- Environment variable definitions.
+- Secrets references.
+- CI/CD pipelines.
+- GitHub workflows.
+- Build scripts.
+- Package scripts.
+- Installer scripts.
+- Static assets.
+- Download packages.
+
+F. Tests
+
+- Unit tests.
+- Integration tests.
+- End-to-end tests.
+- Security tests.
+- Mock fixtures.
+- Test utilities.
+- Test environment setup.
+
+G. Documentation
+
+- Installation guides.
+- API documentation.
+- Integration setup.
+- Security policies.
+- User onboarding.
+- Developer onboarding.
+- Deployment instructions.
+
+Do not waste time reviewing generated dependencies line by line, such as node_modules, or minified build artifacts. However, inspect dependency manifests and lockfiles, identify third-party dependencies, and assess their security and maintenance status.
+
+For each relevant tracked file, create a file-level audit record containing:
+
+1. File path.
+2. File type.
+3. Purpose.
+4. Lines of code.
+5. Main functions/classes/components.
+6. Dependencies and imports.
+7. Exports and consumers.
+8. Authentication responsibilities.
+9. Authorization responsibilities.
+10. Input validation.
+11. Error handling.
+12. Database interactions.
+13. Security risks.
+14. Logic risks.
+15. Performance concerns.
+16. Missing tests.
+17. Findings.
+18. Recommended fix.
+19. Final verification status.
+
+Do not omit a file simply because it appears small or unimportant.
+
+If a file is genuinely irrelevant, mark it NOT APPLICABLE and provide a reason.
+
+Maintain a progress ledger showing:
+
+- Total relevant tracked files.
+- Files reviewed individually.
+- Files with findings.
+- Files fixed.
+- Files tested.
+- Files blocked.
+- Files not yet inspected.
+
+The audit is not complete until every relevant tracked file has an explicit status.
+
+==================================================
+PART 3 — DEPENDENCY AND ARCHITECTURE AUDIT
+
+Inspect the complete application dependency graph.
+
+Identify:
+
+- Circular dependencies.
+- Duplicated business logic.
+- Multiple competing sources of truth.
+- Components that make inconsistent API calls.
+- Incorrect environment-specific URLs.
+- Dead code.
+- Unused components.
+- Unused imports.
+- Unreachable code.
+- Incorrect state ownership.
+- Inconsistent data models.
+- Missing abstractions.
+- Hidden coupling.
+- Inappropriate server/client boundaries.
+- Incorrect async behavior.
+- Inconsistent response structures.
+
+Check:
+
+- package.json.
+- Package lockfile.
+- TypeScript configuration.
+- Next.js configuration.
+- ESLint configuration.
+- Drizzle configuration.
+- Firebase setup.
+- Build scripts.
+- Deployment scripts.
+- Environment configuration.
+
+Run applicable dependency security checks.
+
+Identify known vulnerable packages, abandoned dependencies, incompatible versions, and unsafe dependency behavior.
+
+Do not blindly upgrade every package. Determine compatibility and test any required upgrades.
+
+==================================================
+PART 4 — DEEP LOGIC AUDIT
+
+Inspect the actual business logic, not only syntax.
+
+For every major feature, verify:
+
+1. Expected input.
+2. Validation.
+3. Business rules.
+4. Permissions.
+5. Database operations.
+6. Transaction behavior.
+7. API response.
+8. UI state update.
+9. Error handling.
+10. Reload persistence.
+11. Concurrent operations.
+12. Repeated submissions.
+13. Cancellation.
+14. Recovery after failure.
+
+Look for:
+
+- Incorrect conditionals.
+- Wrong comparisons.
+- Reversed permissions.
+- Incorrect default values.
+- Missing null checks.
+- Incorrect optional field handling.
+- Incorrect pagination.
+- Incorrect sorting.
+- Incorrect filters.
+- Incorrect date/time zones.
+- Integer and floating-point errors.
+- Incorrect counters.
+- Duplicate records.
+- Incorrect status transitions.
+- Stale cached values.
+- Lost updates.
+- Race conditions.
+- Non-atomic operations.
+- Promise handling errors.
+- Unhandled promise rejections.
+- Incorrect retry logic.
+- Infinite loading states.
+- UI states that contradict database state.
+
+Test edge cases, empty values, invalid values, unusually large inputs, expired sessions, missing relations, and simultaneous requests.
+
+==================================================
+PART 5 — SECURITY AND CONTROLLED EXPLOITABILITY TESTING
+
+Perform a structured authorized security assessment.
+
+Use the latest applicable OWASP Top 10 and OWASP ASVS guidance.
+
+Test the application for:
+
+A. Authentication weaknesses
+
+- Login bypass.
+- Session fixation.
+- Session reuse after logout.
+- Improper session expiration.
+- Weak password handling.
+- Account enumeration.
+- Password reset weaknesses.
+- Incorrect email verification.
+- OAuth account confusion.
+- Incorrect identity-provider linking.
+- Missing state validation.
+- CSRF in authentication flows.
+
+B. Authorization weaknesses
+
+- IDOR.
+- Broken object-level authorization.
+- Broken function-level authorization.
+- Privilege escalation.
+- Role confusion.
+- Cross-organization access.
+- Cross-tenant data leakage.
+- Unauthorized issue access.
+- Unauthorized file access.
+- Insecure resource ownership checks.
+- User-controlled privileged role assignment.
+
+C. Injection vulnerabilities
+
+- SQL injection.
+- XSS.
+- Stored XSS.
+- Reflected XSS.
+- DOM-based XSS.
+- Command injection.
+- Template injection.
+- Path traversal.
+- Unsafe deserialization.
+- Header injection.
+- Log injection.
+
+D. Network and external request security
+
+- SSRF.
+- DNS rebinding risks.
+- Open redirects.
+- Unsafe webhook destinations.
+- Internal network access.
+- Cloud metadata access.
+- Unsafe URL parsing.
+- Credential forwarding.
+- Unexpected redirect behavior.
+
+E. File and asset handling
+
+- File upload bypass.
+- MIME spoofing.
+- Path traversal.
+- Oversized files.
+- Malicious file types.
+- SVG/script risks.
+- Private asset exposure.
+- Unauthorized downloads.
+- Signed URL expiration.
+- Hash verification issues.
+- Asset replacement race conditions.
+
+F. API security
+
+- Missing authentication.
+- Missing authorization.
+- Missing rate limits.
+- Incorrect HTTP methods.
+- Excessive response data.
+- Mass assignment.
+- Missing input validation.
+- Incorrect status codes.
+- Unsafe API pagination.
+- Token leakage.
+- Secrets in error messages.
+- Inconsistent tenant isolation.
+
+G. OAuth and integration security
+
+- CSRF state forgery.
+- OAuth redirect manipulation.
+- Token substitution.
+- Incorrect audience.
+- Incorrect issuer.
+- Expired token handling.
+- Refresh token leakage.
+- Insecure token storage.
+- Incorrect disconnect behavior.
+- Incorrect permission scope.
+- External account identity confusion.
+- Replay of pairing codes.
+- Reuse of revoked tokens.
+
+H. WebSocket and desktop bridge security
+
+- Unauthorized OBS pairing.
+- Pairing code brute-force resistance.
+- Replay attacks.
+- Token reuse.
+- Unauthorized overlay access.
+- External exposure of local OBS WebSocket.
+- Local credential exposure.
+- Unsafe desktop IPC.
+- Unsafe Electron preload bridge.
+- Insecure renderer privileges.
+- Arbitrary code execution risks.
+- Unsafe update mechanism.
+
+I. FiveM-specific security
+
+- Client-side exposure of server keys.
+- Server key reuse.
+- Key forgery.
+- Key rotation defects.
+- Player identifier exposure.
+- Report spoofing.
+- Event abuse.
+- Rate limit bypass.
+- Trusting client-supplied server state.
+- Incorrect framework adapter permissions.
+- Unauthorized server registration.
+- Forged heartbeat data.
+
+J. Business logic abuse
+
+- Self-issuing verified credentials.
+- Self-confirming a fix.
+- Forging resource compatibility.
+- Manipulating leaderboards.
+- Duplicate challenge submissions.
+- Replaying rewards or claims.
+- Circumventing plan quotas.
+- Reusing expired trials.
+- Circumventing storage limits.
+- Manipulating billing entitlements.
+- Unauthorized organization ownership transfer.
+- Abuse of invitations.
+- Abuse of referral or founding-member programs.
+
+For each suspected vulnerability:
+
+1. Identify the affected file and endpoint.
+2. Explain the root cause.
+3. Define the attacker capabilities required.
+4. Define the affected role or data.
+5. Attempt a controlled proof of concept in isolated staging.
+6. Use synthetic records only.
+7. Capture a minimal sanitized evidence record.
+8. Determine exploitability.
+9. Determine impact.
+10. Fix the issue.
+11. Add a regression test.
+12. Verify the fix.
+
+Use safe, non-destructive proof-of-concept tests.
+
+Never access another real customer's data, extract secrets, or leave persistent unauthorized changes.
+
+Do not run denial-of-service or destructive testing on production.
+
+==================================================
+PART 6 — COMPLETE API AND BACKEND AUDIT
+
+Discover every API route and exported HTTP method.
+
+Build an endpoint inventory containing:
+
+- Route path.
+- HTTP methods.
+- Authentication requirement.
+- Required role/permission.
+- Request parameters.
+- Request body.
+- Validation schema.
+- Database operations.
+- External dependencies.
+- Response format.
+- Error responses.
+- Rate limit.
+- Test coverage.
+
+Check every endpoint for:
+
+- Missing route exports.
+- Incorrect methods.
+- Incorrect content types.
+- Missing validation.
+- Missing authorization.
+- Incorrect API base URL.
+- CORS mistakes.
+- Unexpected 404 responses.
+- Unexpected 500 responses.
+- Missing transaction rollback.
+- Incorrect serialization.
+- Leaked internal information.
+- Inconsistent frontend/backend schemas.
+
+Inspect every frontend fetch call and compare it with the actual backend route.
+
+Verify the deployed route exists and supports the method actually used by the frontend.
+
+Test authenticated and unauthenticated behavior separately.
+
+Do not treat a 404 from GET as proof a POST route is missing. Test the expected method based on the real implementation.
+
+Add automated API tests for every important route.
+
+==================================================
+PART 7 — DATABASE AND DATA INTEGRITY AUDIT
+
+Inspect every database schema, migration, query, and mutation.
+
+Check:
+
+- Foreign keys.
+- Missing constraints.
+- Uniqueness.
+- Indexing.
+- Nullability.
+- Default values.
+- Cascading behavior.
+- Transaction isolation.
+- Race conditions.
+- Duplicate records.
+- Orphaned rows.
+- Incorrect joins.
+- Cross-organization leakage.
+- Incorrect tenant scope.
+- Pagination.
+- Query performance.
+- Unsafe dynamic SQL.
+- Incorrect aggregation.
+- Stale materialized values.
+- Data retention.
+- Account deletion.
+- Organization deletion.
+- Data export.
+
+Verify that every production metric is computed from genuine records.
+
+Never insert synthetic data into production analytics.
+
+Create isolated database fixtures for tests.
+
+Test backup/restore procedures where access is available.
+
+Do not run destructive migrations against production.
+
+==================================================
+PART 8 — EVERY USER ROLE MUST BE TESTED
+
+Create a complete feature-permission matrix.
+
+Test actual journeys for:
+
+1. Regular Player.
+2. Server Owner.
+3. Server Administrator.
+4. Server Staff.
+5. Developer.
+6. Developer Team Member.
+7. Creator.
+8. Streamer.
+9. Community Owner.
+10. Community Moderator.
+11. 3D Artist.
+12. Asset Team Member.
+13. Managed Hosting Provider.
+14. Provider Support Agent.
+15. Enterprise Organization Owner.
+16. SIDEQUEST Moderator / Administrator.
+
+Privileged platform roles must only be granted through authorized administrative processes.
+
+For each user role:
+
+- Create an isolated staging test account.
+- Complete registration.
+- Log in.
+- Complete onboarding.
+- Open the correct workspace.
+- Execute permitted actions.
+- Attempt disallowed actions.
+- Verify authorization server-side.
+- Reload pages and verify persistence.
+- Sign out.
+- Log in again.
+- Verify that data and role permissions remain correct.
+
+Test each role's actual permissions, not merely its visible navigation.
+
+Create a matrix:
+
+Role × Feature × Allowed Action × Denied Action × Test Result.
+
+Every role must have an evidence-based result.
+
+==================================================
+PART 9 — FULL FRONTEND, BUTTON AND USER EXPERIENCE AUDIT
+
+Inspect every visible interactive element across the entire application.
+
+Create a complete inventory of:
+
+- Buttons.
+- Links.
+- Navigation elements.
+- Tabs.
+- Dropdowns.
+- Search fields.
+- Filters.
+- Forms.
+- Checkboxes.
+- Radio controls.
+- File uploads.
+- Modals.
+- Dialogs.
+- Context menus.
+- Pagination.
+- Sort controls.
+- Toggle switches.
+- Cards with click actions.
+- Integration connection buttons.
+- Download buttons.
+- Disconnect buttons.
+- Revoke buttons.
+- Save buttons.
+- Submit buttons.
+- Delete buttons.
+- Cancel buttons.
+
+For every interactive element, verify:
+
+1. It is visible when appropriate.
+2. It has an accurate label.
+3. It is enabled or disabled correctly.
+4. It performs its advertised action.
+5. It sends the correct request where applicable.
+6. It has a loading state.
+7. It handles success.
+8. It handles failure.
+9. It prevents duplicate actions.
+10. It does not silently fail.
+11. It preserves state.
+12. It respects user permissions.
+13. It works with a keyboard.
+14. It works on mobile.
+15. It has an appropriate accessible name.
+
+Find:
+
+- Dead buttons.
+- Incorrect navigation.
+- Wrong destinations.
+- Misleading labels.
+- Buttons that always show success.
+- Buttons that do nothing.
+- Buttons that send the wrong request.
+- Forms with missing required fields.
+- Forms with incorrect defaults.
+- Broken validation.
+- Fields that lose their values.
+- Filters that do not filter.
+- Search that does not search.
+- Modal dismissal problems.
+- Loading states that never end.
+- Incorrect disabled states.
+- Hidden submit buttons.
+- Clipped dropdowns.
+- Unreachable controls.
+- Duplicate click handlers.
+
+For destructive controls, test only in staging with disposable records and explicit confirmation.
+
+==================================================
+PART 10 — SOCIAL NETWORK AND COMMUNITY FEATURES
+
+Verify that these are real working backend features:
+
+- Profile creation.
+- Profile editing.
+- Follow.
+- Unfollow.
+- Friend request.
+- Accept and reject.
+- Block and unblock.
+- Create post.
+- Edit post.
+- Delete own post.
+- Comment.
+- Reply.
+- Reactions.
+- Reposts.
+- Polls.
+- Poll voting.
+- Screenshot upload.
+- Video/link post.
+- Hashtags.
+- Search.
+- Discovery.
+- Groups.
+- Community membership.
+- Events.
+- Event participation.
+- Direct messaging.
+- Group messaging.
+- Notifications.
+- Mentions.
+- Privacy settings.
+- Content reporting.
+- Moderation.
+- Appeals.
+
+Test:
+
+- Public.
+- Followers only.
+- Friends only.
+- Community members only.
+- Private.
+- Deleted.
+- Blocked user.
+- Muted user.
+- Unauthorized account.
+
+Verify the database record and permissions after every action.
+
+Never post synthetic test content publicly.
+
+==================================================
+PART 11 — FIVE M INTEGRATION END-TO-END AUDIT
+
+Inspect every file in the FiveM Resource package individually.
+
+Audit:
+
+- fxmanifest.lua.
+- server.lua.
+- client.lua.
+- server_config.lua.
+- config.lua.
+- Framework adapters.
+- NUI HTML.
+- NUI CSS.
+- NUI JavaScript.
+- Packaging scripts.
+- Installation instructions.
+
+Verify:
+
+1. Manifest correctness.
+2. Resource start and stop.
+3. Configuration names.
+4. Secret isolation.
+5. Authentication.
+6. Heartbeat delivery.
+7. Retry and timeout logic.
+8. Report submission.
+9. Player input validation.
+10. Rate limiting.
+11. Duplicate report prevention.
+12. Tracking references.
+13. Private report access.
+14. Server key rotation.
+15. Server key revocation.
+16. Organization ownership.
+17. Resource association.
+18. Framework adapter behavior.
+19. NUI callbacks.
+20. Error recovery.
+
+Run tests on a real isolated FXServer if available.
+
+Use a dedicated test client to execute /sqreport.
+
+Verify an actual ticket appears in the staging dashboard.
+
+Verify a revoked key is rejected.
+
+Verify a player cannot forge another server's identity.
+
+Do not trust client-reported server identity or player state.
+
+Never expose server secrets to client.lua or NUI.
+
+Do not claim a FiveM connection is live unless a real server sent a valid heartbeat.
+
+==================================================
+PART 12 — OBS DESKTOP BRIDGE END-TO-END AUDIT
+
+Inspect every Electron file individually.
+
+Include:
+
+- package.json.
+- main process.
+- preload.
+- renderer.
+- WebSocket implementation.
+- Credential vault.
+- Pairing.
+- Sync.
+- Overlay.
+- Installer.
+- Build workflow.
+- Update configuration.
+
+Audit:
+
+- Electron security settings.
+- Context isolation.
+- Node integration.
+- IPC validation.
+- Renderer permissions.
+- WebSocket v5 authentication.
+- Challenge response.
+- Localhost restrictions.
+- Credential storage.
+- Pairing expiration.
+- Pairing replay.
+- Token revocation.
+- Outbound HTTPS.
+- Error handling.
+- Automatic reconnect.
+- Application shutdown.
+- Logging.
+- Windows installer.
+- Desktop startup.
+- Update mechanism.
+
+Test on an actual Windows 10/11 system with OBS Studio 28+.
+
+Verify:
+
+1. Install.
+2. Launch.
+3. Log in.
+4. Pair.
+5. Enter local OBS credentials.
+6. Authenticate to OBS.
+7. Detect scenes.
+8. Receive supported events.
+9. Connect to SIDEQUEST.
+10. Sync actual state.
+11. Load Browser Source.
+12. Receive a real challenge/leaderboard event.
+13. Disconnect.
+14. Revoke token.
+15. Attempt reuse of revoked token and verify rejection.
+
+The end user must not need Node.js.
+
+If a real Windows runtime or OBS instance is unavailable, mark these tests BLOCKED.
+
+Do not declare OBS production-ready from WebSocket unit tests alone.
+
+==================================================
+PART 13 — BLENDER EXTENSION END-TO-END AUDIT
+
+Inspect every Blender extension file individually.
+
+Include:
+
+- blender_manifest.toml.
+- init.py.
+- Authentication.
+- API client.
+- QA inspector.
+- Operators.
+- Panels.
+- Packaging scripts.
+
+Audit:
+
+- Blender extension manifest.
+- Supported Blender versions.
+- Python compatibility.
+- bpy API usage.
+- UI registration.
+- Authentication.
+- PKCE.
+- Callback listener.
+- Token storage.
+- Session expiration.
+- File handling.
+- Asset inspection.
+- Upload.
+- Download.
+- SHA-256 verification.
+- Visibility controls.
+- Publish approval.
+- Error messages.
+- Cleanup on unregister.
+
+Test inside a real Blender 4.2+ runtime.
+
+Verify:
+
+1. Install from ZIP.
+2. Extension appears in Blender.
+3. Panel opens.
+4. Login works.
+5. Projects load.
+6. Asset QA runs against real Blender data.
+7. Results are accurate.
+8. User selects an asset.
+9. Upload requires consent.
+10. Actual upload succeeds.
+11. Hash integrity is verified.
+12. Asset appears in SIDEQUEST.
+13. Private access controls work.
+14. Authorized download works.
+15. Disconnect works.
+
+Do not claim runtime compatibility with FiveM from static Blender QA alone.
+
+If Blender runtime is unavailable, mark it BLOCKED.
+
+==================================================
+PART 14 — YOUTUBE, TWITCH, DISCORD AND GITHUB
+
+Inspect all OAuth and integration source files.
+
+YouTube:
+
+- Google OAuth.
+- Exact production callback.
+- State/CSRF protection.
+- youtube.readonly scope.
+- Token refresh.
+- Encrypted token storage.
+- Channel identification.
+- Video retrieval.
+- Playlist retrieval.
+- Search quota behavior.
+- SRT/VTT import.
+- Timestamp indexing.
+- Disconnect and revocation.
+
+Never call captions.download using youtube.readonly.
+
+Only use authorized caption access or creator-uploaded SRT/VTT.
+
+Twitch:
+
+- Client configuration.
+- OAuth flow.
+- Channel lookup.
+- Token validation.
+- Disconnect.
+- Error states.
+
+Discord:
+
+- OAuth.
+- Bot permissions.
+- Webhook URL validation.
+- Test delivery.
+- Event handling.
+- Revocation.
+
+GitHub:
+
+- OAuth.
+- Repository authorization.
+- Release synchronization.
+- Issue synchronization.
+- Organization ownership checks.
+- Rate limits.
+- Webhook signature verification.
+- Token revocation.
+
+For every integration test:
+
+- Missing credentials.
+- Incorrect credentials.
+- Expired tokens.
+- Revoked tokens.
+- Invalid OAuth state.
+- Incorrect redirect.
+- Successful authentication.
+- Real API response.
+- Permission denial.
+- Disconnect.
+- Reconnect.
+
+A credential being configured is NOT proof that an integration works.
+
+Only mark Connected after a genuine external authentication or connection test passes.
+
+==================================================
+PART 15 — MANAGED PROVIDER AND BILLING LOGIC
+
+Inspect managed hosting and billing code.
+
+Test:
+
+- Provider registration.
+- Provider authorization.
+- Customer isolation.
+- Webhook handling.
+- Provisioning where supported.
+- Server limits.
+- Member limits.
+- Storage limits.
+- Subscription plans.
+- Trial start.
+- Trial expiration.
+- Upgrade.
+- Downgrade.
+- Renewal.
+- Cancellation.
+- Failed payments.
+- Entitlement refresh.
+- Grace periods.
+- Data retention.
+
+Use payment sandbox environments.
+
+Never initiate real charges without explicit approval.
+
+Verify that users cannot bypass quotas by direct API calls.
+
+Verify that expired trials do not silently delete customer data.
+
+==================================================
+PART 16 — PERFORMANCE, RELIABILITY AND SCALE
+
+Inspect for:
+
+- Slow database queries.
+- Missing indexes.
+- N+1 queries.
+- Excessive API calls.
+- Large bundle sizes.
+- Unnecessary rerenders.
+- Memory leaks.
+- Unbounded subscriptions.
+- Stuck WebSocket connections.
+- Slow uploads.
+- Large unoptimized assets.
+- Inefficient search.
+- Cache invalidation defects.
+- Concurrency problems.
+- Retry storms.
+- Rate-limit bypass.
+- Queue backlog.
+- Improper timeout handling.
+
+Measure real page loading behavior where tools permit.
+
+Run load tests only in isolated staging, using agreed traffic levels.
+
+Do not stress production.
+
+Provide concrete measured results, not estimated performance claims.
+
+==================================================
+PART 17 — RESPONSIVE DESIGN, RTL AND ACCESSIBILITY
+
+Test:
+
+- 1920 × 1080.
+- 1440 × 900.
+- 1024 × 768.
+- 768 × 1024.
+- 390 × 844.
+- 360 × 800.
+
+Test:
+
+- Dark mode.
+- Light mode.
+- English LTR.
+- Arabic RTL.
+
+Inspect every main role workspace.
+
+Find:
+
+- Horizontal overflow.
+- Overlapping controls.
+- Clipped modals.
+- Broken forms.
+- Hidden buttons.
+- Unreadable labels.
+- Wrong text direction.
+- Incorrect dropdown alignment.
+- Wrong icon placement.
+- Missing keyboard focus.
+- Missing accessible labels.
+- Inconsistent font sizing.
+- Incorrect scrolling.
+- Mobile navigation failures.
+
+Run automated accessibility checks.
+
+Manually test keyboard-only navigation.
+
+Do not claim full accessibility compliance without corresponding evidence.
+
+==================================================
+PART 18 — AUTOMATED TEST COVERAGE AND REGRESSION
+
+Use the existing testing framework where suitable.
+
+Use Playwright or an equivalent real browser testing framework if available.
+
+Create a complete test matrix.
+
+Include:
+
+- Every API route and supported method.
+- Every core business function.
+- Every user role.
+- Every major visible interactive control.
+- Every external integration.
+- Every major error state.
+- Permission boundaries.
+- Data persistence.
+- Responsive layouts.
+- RTL.
+- Form validation.
+- Upload validation.
+- Search synchronization.
+- OAuth behavior.
+
+Add regression tests for every confirmed defect.
+
+Use isolated staging database fixtures.
+
+Do not rely exclusively on mocked external integrations.
+
+Mocks are acceptable for unit tests, but real integrations require separate external tests.
+
+Use code coverage to identify untested paths.
+
+Do not treat code coverage percentage as proof of correctness.
+
+Prioritize security-critical and business-critical paths.
+
+==================================================
+PART 19 — REPAIR MODE
+
+After identifying defects:
+
+1. Create a prioritized issue register.
+2. Explain root cause.
+3. Identify affected files.
+4. Implement the fix.
+5. Add a regression test.
+6. Run the test.
+7. Run related tests.
+8. Run the full suite.
+9. Recheck affected user journeys.
+10. Record evidence.
+
+Do not make superficial workarounds.
+
+Do not disable security controls to make tests pass.
+
+Do not suppress errors without fixing their causes.
+
+Do not hide a failing feature in the UI instead of repairing it.
+
+Do not fabricate fallback results.
+
+Do not silently change business rules.
+
+Preserve existing user data and product behavior.
+
+Make code changes in an isolated branch and deploy to staging first.
+
+==================================================
+PART 20 — FINAL FILE-BY-FILE AUDIT LEDGER
+
+Produce a complete file inventory table:
+
+File Path| Reviewed| Findings| Fixed| Tests Added| Test Result
+
+Every relevant tracked file must appear.
+
+Report:
+
+- Total relevant files.
+- Total individually reviewed.
+- Total files with issues.
+- Total corrected files.
+- Total files covered by tests.
+- Remaining files that could not be validated.
+- Reasons for every blocked item.
+
+A file cannot be marked reviewed merely because another file imports it.
+
+==================================================
+PART 21 — FINAL PRODUCT ACCEPTANCE MATRIX
+
+For every role, verify a complete end-to-end journey.
+
+PLAYER:
+Register → Onboard → Profile → Discover → Follow → Social → FIXLOOP report → Tracking → Notifications.
+
+DEVELOPER:
+Register → Onboard → Developer Profile → Resource → Version → Release → GitHub integration → Issue handling → Fix → Verification.
+
+CREATOR:
+Register → Onboard → Creator Profile → YouTube OAuth → Campaign → Challenge → Submissions → Leaderboard → Analytics.
+
+STREAMER:
+Creator account → OBS Bridge installation → Pairing → Local OBS connection → Overlay → Real event → Disconnect.
+
+SERVER OWNER:
+Register → Onboard → Server registration → Key generation → Resource download → FXServer installation → Heartbeat → /sqreport → Issue management.
+
+COMMUNITY OWNER:
+Register → Create community → Rules → Member invitations → Events → Tickets → Staff roles → Moderation → Audit log.
+
+COMMUNITY MEMBER:
+Join community → View rules → Participate in events → Post/comment → Message → Notifications → Privacy.
+
+3D ARTIST:
+Register → Project → Blender extension → PKCE → QA → Upload → Private asset → Publish approval → Download.
+
+MANAGED PROVIDER:
+Provider registration → Organization → Customer separation → Server limits → Webhook → Provisioning where supported.
+
+Every journey must be tested in staging with isolated test accounts.
+
+For each journey, record:
+
+- Start state.
+- Actions performed.
+- Expected result.
+- Actual result.
+- Database evidence.
+- API evidence.
+- Browser evidence.
+- Permission result.
+- Final status.
+
+==================================================
+PART 22 — FINAL CLASSIFICATION
+
+Use exactly these result classifications:
+
+- PASS — TESTED AND VERIFIED
+- FAIL — BUG REPRODUCED
+- FIXED — REGRESSION TEST PASSED
+- IMPLEMENTED — NOT YET TESTED
+- BLOCKED — EXTERNAL SOFTWARE UNAVAILABLE
+- BLOCKED — MISSING CREDENTIALS
+- BLOCKED — MISSING ENVIRONMENT
+- NOT IMPLEMENTED
+- NOT APPLICABLE
+
+Never classify a feature as PASS just because:
+
+- Its button exists.
+- Its page loads.
+- Its source code exists.
+- Its ZIP file exists.
+- Its API credentials are configured.
+- Its unit tests pass.
+- Its build succeeds.
+
+A real integration requires a successful end-to-end connection.
+
+A real user feature requires an actual successful user journey.
+
+A security fix requires a regression test demonstrating that the exploit attempt is rejected.
+
+==================================================
+PART 23 — FINAL DELIVERY
+
+Deliver:
+
+1. Full architecture report.
+2. Complete file-by-file audit ledger.
+3. Complete security findings report.
+4. Controlled proof-of-concept evidence.
+5. Logical error report.
+6. API route audit.
+7. Database integrity report.
+8. Button and interface audit.
+9. UX friction report.
+10. Role-permission matrix.
+11. Integration verification report.
+12. Runtime test report.
+13. Performance findings.
+14. Accessibility findings.
+15. Files modified.
+16. Tests added.
+17. Tests executed.
+18. Tests passed.
+19. Tests failed.
+20. Known limitations.
+21. Staging deployment result.
+22. Production deployment result.
+23. Remaining blockers.
+24. Prioritized remediation plan.
+
+For each vulnerability include:
+
+- Severity.
+- Exploitability.
+- Affected user roles.
+- Affected files.
+- Affected API.
+- Root cause.
+- Safe reproduction steps.
+- Evidence.
+- Business impact.
+- Fix.
+- Regression test.
+
+Prioritize:
+
+P0 — Critical security or data integrity defect.
+P1 — Authentication, authorization, integration, or core feature failure.
+P2 — Major user journey, logic, or usability defect.
+P3 — Minor UX, visual, or technical debt.
+
+Do not declare SIDEQUEST production-ready until all critical journeys and high-risk security controls have been verified.
+
+Do not claim 100% correctness or zero bugs. State exactly what was inspected and what remains uncertain.
+
+START NOW.
+
+First generate the complete file inventory. Then review every relevant file individually. Then perform the security and logic audits. Then run end-to-end tests. Then repair defects. Finally repeat the tests and produce the complete evidence-based report.
+
+Do not stop after generating the inventory or audit plan.
+
+Do not substitute a summary for implementation.
+
+Do not fabricate test results.
+
+The primary goal is a genuinely secure, stable, fully usable SIDEQUEST NETWORK platform for all supported user roles.

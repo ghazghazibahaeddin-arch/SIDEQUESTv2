@@ -1,0 +1,344 @@
+SIDEQUEST NETWORK — FINAL EXECUTION: LOCAL VERIFICATION, REAL STAGING DEPLOYMENT & PRODUCTION READINESS
+
+The previous remediation report confirms that changes were made locally, but the application is still NOT DEPLOYED.
+
+Your task now is to move the existing SIDEQUEST NETWORK project from locally repaired code to a genuinely running, verified deployment.
+
+Do not create a new project. Continue using the current workspace, source code, database architecture, deployment configuration and existing fixes.
+
+PHASE 1 — RECOVER AND VERIFY THE WORKSPACE
+
+The previous session encountered a filesystem/container timeout during the final build and lint operations.
+
+1. Check whether the workspace and development environment are responsive.
+2. Check for unfinished or partially applied file operations.
+3. Verify the 10 newly created App Router pages and SidequestApp.tsx changes.
+4. Do not run expensive processes concurrently.
+5. Execute the checks sequentially and record their real exit codes.
+
+Run the correct project commands after inspecting package.json and the package manager:
+
+- TypeScript check.
+- ESLint.
+- Production build.
+- All existing automated tests.
+- OBS Bridge tests.
+- Blender Python validation.
+- Existing route verification tests.
+
+Start the application locally and verify HTTP responses for:
+
+/servers
+/developers
+/communities
+/creators
+/social
+/messages
+/notifications
+/profile
+/workspace
+/settings
+
+Also test direct navigation, refresh, browser Back and Forward.
+
+Do not classify the new routes as WORKING solely because TypeScript passed.
+
+If the environment times out again, identify the actual cause, reduce resource contention and resume safely. Do not silently skip tests.
+
+PHASE 2 — VERIFY ALL REQUIRED ENVIRONMENT VARIABLES
+
+Inspect the source code and deployment configuration to identify every required environment variable.
+
+Do not assume that the previous report contains the complete list.
+
+Classify every variable as:
+
+- Required for core application startup.
+- Required for authentication.
+- Required for database access.
+- Required for encryption and secure sessions.
+- Optional external integration.
+- Required only for a specific feature.
+
+Verify the actual names expected by the code.
+
+Pay particular attention to:
+
+SESSION_SECRET
+INTEGRATION_ENCRYPTION_KEY
+SQL_HOST
+SQL_USER
+SQL_PASSWORD
+SQL_DATABASE
+APP_URL
+
+And any additional authentication, Firebase, storage, OAuth, mail, upload or hosting configuration actually required by the existing implementation.
+
+Check for missing values without exposing any secret.
+
+Never print secret values in logs, reports or generated documentation.
+
+Do not place server-side credentials in NEXT_PUBLIC variables.
+
+Provide clear instructions for storing secrets in the deployment platform's Secret Manager or secure environment configuration.
+
+Verify the database connection using the intended environment.
+
+IMPORTANT: Use a separate staging database for test accounts, synthetic records, destructive tests and cleanup operations. Never assume a database is staging merely because its name looks like staging. Verify its actual host and configuration before running tests.
+
+PHASE 3 — PREPARE A REAL STAGING ENVIRONMENT
+
+Identify the actual hosting provider and deployment mechanism used by the existing application.
+
+Do not invent deployment commands or assume the production provider.
+
+Check:
+
+- Existing deployment configuration.
+- Build configuration.
+- Runtime and Node.js version requirements.
+- Database connectivity.
+- Required environment variables.
+- Uploaded asset storage.
+- Package download routes.
+- OAuth callback configuration.
+- Domain and HTTPS configuration.
+- Logs and health-check endpoints.
+
+Create or use a separate Staging environment.
+
+Use a staging database, separate secrets and a staging APP_URL.
+
+Configure staging OAuth callback URLs separately where required.
+
+Do not modify the production database while preparing staging.
+
+If the required hosting access, credentials or deployment permissions are missing, report the exact missing requirement and continue with all other possible preparations.
+
+PHASE 4 — DEPLOY STAGING AND VERIFY REAL APPLICATION BEHAVIOR
+
+Deploy the current repaired code to Staging.
+
+After deployment:
+
+1. Confirm the deployment revision or commit.
+2. Confirm application startup.
+3. Verify the health endpoint.
+4. Verify the public bootstrap endpoint.
+5. Verify the authentication flow.
+6. Verify the 10 direct navigation routes.
+7. Verify protected route behavior.
+8. Verify API responses and database connectivity.
+9. Verify downloadable FiveM, OBS and Blender packages.
+10. Verify that no secrets or private data are exposed.
+
+Perform browser-based E2E tests with a real browser.
+
+Install or use a compatible Chromium/Playwright environment if the workspace supports it.
+
+Do not replace browser testing with TypeScript or static source inspection.
+
+Test at minimum:
+
+- Desktop.
+- Mobile viewport.
+- Arabic RTL.
+- English LTR.
+- Loading states.
+- Empty states.
+- Error states.
+- Modals and menus.
+- Keyboard navigation.
+- Focus indicators.
+
+Fix any discovered issues and redeploy Staging.
+
+PHASE 5 — TEST ALL 17 USER ROLES INDEPENDENTLY
+
+Use separate staging accounts for all actual roles in ALL_PLATFORM_ROLES.
+
+Do not use a single administrator account to claim all roles work.
+
+For each role, verify:
+
+- Registration or invitation.
+- Login and logout.
+- Correct role assignment.
+- Correct onboarding.
+- Correct sidebar and page access.
+- Correct feature visibility.
+- Successful permitted actions.
+- Rejected unauthorized actions.
+- Correct database ownership and isolation.
+- Correct persistence after refresh.
+- Correct user-facing success and failure messages.
+
+Test the full main journey for:
+
+Player
+Server Owner
+Server Administrator
+Server Staff
+Developer
+Developer Team Member
+Creator
+Streamer
+Community Owner
+Community Moderator
+3D Artist
+Asset Team Member
+Managed Provider
+Provider Support Agent
+Enterprise Organization Owner
+SIDEQUEST Moderator
+SIDEQUEST Administrator
+
+Verify every actual role from the source-of-truth role definitions and do not silently omit any additional roles.
+
+Create an evidence-based Role × Feature Matrix.
+
+PHASE 6 — VERIFY EXTERNAL INTEGRATIONS
+
+Perform real integration tests where the software and credentials are available.
+
+FiveM
+
+Install the resource on a real FXServer staging instance.
+
+Verify actual authentication, Heartbeat, server status, key rotation, report submission and error handling.
+
+OBS
+
+Install OBS Bridge on a supported operating system with OBS Studio.
+
+Verify real OBS WebSocket v5 connection, pairing, overlay and disconnection handling.
+
+Never expose OBS WebSocket port 4455 publicly or send the OBS password to SIDEQUEST.
+
+Blender
+
+Install the extension inside Blender 4.2+.
+
+Verify extension loading, PKCE authentication, explicit upload consent and a real QA operation.
+
+YouTube
+
+Use the real Google OAuth application and the correct staging callback.
+
+Verify the actual consent flow, token storage and channel metadata retrieval.
+
+Do not call captions.download under youtube.readonly. Prefer creator-provided SRT/VTT files where permission is unavailable.
+
+Discord, GitHub and Twitch
+
+Use real OAuth credentials and correct callback URIs.
+
+Verify the authorization flow, token security, actual external API requests and disconnect behavior.
+
+Never display Connected until the external service connection has been genuinely tested.
+
+When a dependency is unavailable, classify it as BLOCKED, not WORKING.
+
+PHASE 7 — FIX ALL REMAINING ISSUES
+
+Fix issues discovered during staging tests.
+
+For every fix:
+
+- Identify the root cause.
+- Change the relevant source files.
+- Add a regression test.
+- Rerun the affected tests.
+- Rerun the complete necessary validation.
+- Redeploy Staging.
+- Retest the affected workflow.
+
+Do not hide incomplete features or remove broken controls to make the tests pass.
+
+Do not substitute mock data for real integration proof.
+
+PHASE 8 — PREPARE PRODUCTION DEPLOYMENT
+
+Only after all critical staging checks pass:
+
+Prepare a production deployment plan containing:
+
+- Exact revision to deploy.
+- Full list of code changes.
+- Production environment variable requirements.
+- Database migration plan.
+- Verified backup plan.
+- Rollback plan.
+- Security considerations.
+- OAuth production callback requirements.
+- External integration status.
+- Known remaining limitations.
+
+Do not run destructive production migrations or overwrite production data without explicit authorization.
+
+Do not publish to production merely because staging deployment succeeded.
+
+If publishing permissions and explicit deployment approval are available, request/confirm the production release step before carrying it out.
+
+PHASE 9 — POST-DEPLOYMENT PRODUCTION VERIFICATION
+
+After authorized production deployment, verify the actual public URL:
+
+https://sidequestnetwork.ai.studio
+
+Check:
+
+- Correct deployed revision.
+- HTTPS.
+- Application startup.
+- Authentication.
+- Public pages.
+- Direct navigation.
+- Protected pages.
+- Core APIs.
+- Database connectivity.
+- Existing production data integrity.
+- Main user workflows.
+- Downloadable packages.
+- Integration status.
+- Logs and error rates.
+
+Use read-only production smoke tests only unless a separate production test is explicitly authorized.
+
+Never create synthetic production accounts or perform destructive security testing in production.
+
+FINAL DELIVERABLE
+
+Return a clear deployment and verification report with these separate statuses:
+
+1. LOCAL WORKSPACE:
+   Build, lint, tests and local routes.
+
+2. STAGING:
+   Deployment URL, deployed revision, database verification, role-based testing and browser testing.
+
+3. PRODUCTION:
+   Deployment status, actual public URL, deployed revision and post-deployment test evidence.
+
+4. EXTERNAL INTEGRATIONS:
+   Real verified connections, unconfigured connections and blocked runtime tests.
+
+5. REMAINING ISSUES:
+   Every known issue, affected role, affected feature, severity and exact action required.
+
+6. FINAL FEATURE MATRIX:
+   Do not label a feature WORKING unless its real workflow was successfully tested.
+
+Critical rules:
+
+- Local fixes are not production fixes.
+- A successful build does not prove a working application.
+- A successful API response does not prove the UI works.
+- A mock integration does not prove a real connection.
+- A test using one admin account does not prove all user roles work.
+- Never claim deployment if deployment did not happen.
+- Never claim external runtime verification without actually running the external software.
+- Never expose credentials.
+- Never destroy production data to run tests.
+
+Start now with Phase 1. Execute the available work in the current workspace, preserve all existing fixes, and continue through the phases wherever the required access and dependencies are available.

@@ -1,0 +1,2 @@
+-- sq_startup_planner client.lua
+-- Intentionally minimal: all startup inspection executes strictly on the server.

@@ -1,0 +1,2 @@
+-- sq_event_guard client.lua
+-- Intentionally minimal: all validation executes strictly server-side.

@@ -1,0 +1,27 @@
+-- Shared configuration (visible to clients — DO NOT place API keys here)
+Config = {}
+
+Config.ServerSlug = 'your-server-slug'
+Config.ServerId = 0
+Config.ReportCommand = 'sqreport'
+Config.Framework = 'auto' -- 'auto' | 'standalone' | 'esx' | 'qbcore' | 'qbox'
+Config.AllowAnonymous = true
+
+-- Privacy defaults: disabled unless explicitly enabled by the server owner
+Config.IncludeMapCoords = false
+Config.CollectRawIdentifiers = false
+
+-- Rate limit & anti-spam controls
+Config.ReportCooldownSeconds = 30
+Config.HeartbeatIntervalMs = 60000
+Config.RequestTimeoutMs = 8000
+Config.MaxRetries = 2
+
+Config.Categories = {
+    'Gameplay bugs',
+    'UI / NUI',
+    'Crashes',
+    'Economy / Inventory',
+    'Vehicle / Map',
+    'Other issues'
+}
