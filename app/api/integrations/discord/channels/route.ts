@@ -138,7 +138,16 @@ export async function POST(req: NextRequest) {
     );
   }
   const syncedChannels = perm.community.discordConfig?.channels || [];
-  if (syncedChannels.length > 0 && !syncedChannels.some((ch) => ch.id === channelId)) {
+  if (syncedChannels.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          'Sync your Discord guild channels before mapping a channel purpose so channel ownership can be verified.',
+      },
+      { status: 400 }
+    );
+  }
+  if (!syncedChannels.some((ch) => ch.id === channelId)) {
     return NextResponse.json(
       { error: 'Selected channel is not part of this community’s synced Discord guild.' },
       { status: 403 }

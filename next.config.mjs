@@ -9,10 +9,10 @@ const nextConfig = (phase) => {
     distDir: isDevServer ? '.next-dev' : '.next',
     reactStrictMode: true,
     eslint: {
-      ignoreDuringBuilds: true,
+      ignoreDuringBuilds: false,
     },
     typescript: {
-      ignoreBuildErrors: true,
+      ignoreBuildErrors: false,
     },
     turbopack: {
       resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],

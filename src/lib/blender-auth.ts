@@ -25,7 +25,7 @@ export async function authenticateBlenderOrWebUser(req: NextRequest): Promise<{
     }
 
     const [user] = await db.select().from(users).where(eq(users.id, session.userId)).limit(1);
-    if (!user) return null;
+    if (!user || user.accountStatus !== 'active') return null;
 
     await db
       .update(blenderSessions)

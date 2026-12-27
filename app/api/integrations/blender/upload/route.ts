@@ -8,6 +8,7 @@ import {
   blenderAssetVersions,
   issues,
   notifications,
+  users,
 } from '@/src/db/schema.ts';
 import {
   AssetValidationError,
@@ -24,7 +25,7 @@ import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src
 import { canUploadAssetVersion } from '@/src/lib/rbac.ts';
 import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
 import { SecretConfigurationError } from '@/src/lib/secrets.ts';
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +43,9 @@ export async function POST(req: NextRequest) {
     let assetProjectId = 0;
     let version = '1.0.0';
 
+    let grantNonce = '';
+    let grantExp = 0;
+
     if (tokenParam) {
       const grant = verifySignedUploadToken(tokenParam);
       if (!grant) {
@@ -50,6 +54,19 @@ export async function POST(req: NextRequest) {
       userId = grant.userId;
       assetProjectId = grant.assetProjectId;
       version = grant.version;
+      grantNonce = String(grant.nonce || '').trim();
+      grantExp = Number(grant.exp || 0);
+      if (!grantNonce) {
+        return NextResponse.json({ error: 'Upload grant is missing nonce.' }, { status: 401 });
+      }
+      const [grantUser] = await db
+        .select({ id: users.id, accountStatus: users.accountStatus })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (!grantUser || grantUser.accountStatus !== 'active') {
+        return NextResponse.json({ error: 'Account is not active.' }, { status: 403 });
+      }
     } else {
       const auth = await authenticateBlenderOrWebUser(req);
       if (!auth) {
@@ -170,7 +187,50 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(storageQuota.body, { status: storageQuota.status });
     }
 
+    let replayRejected = false;
+    const sizeMb = Math.max(1, Math.round(stored.sizeBytes / (1024 * 1024)));
+    const hasRealBlenderQa = qaSummary.inspectionKind === 'static_blender_bpy';
+    const qaErrors = Array.isArray(qaSummary.errors) ? qaSummary.errors.map(String) : [];
+    const qaWarnings = Array.isArray(qaSummary.warnings) ? qaSummary.warnings.map(String) : [];
+    const qaPassed = Array.isArray(qaSummary.passed) ? qaSummary.passed.map(String) : [];
+    const qaFixes = Array.isArray(qaSummary.fixes) ? qaSummary.fixes.map(String) : [];
+
     const created = await db.transaction(async (tx) => {
+      // Lock the parent project row to serialize current-version flips across concurrent uploads
+      await tx
+        .select({ id: assetProjects.id })
+        .from(assetProjects)
+        .where(eq(assetProjects.id, proj.id))
+        .for('update');
+
+      if (grantNonce) {
+        try {
+          const nonceRes = await tx.execute(sql`
+            INSERT INTO public.blender_upload_grants (nonce, user_id, asset_project_id, version, expires_at, consumed_at)
+            VALUES (
+              ${grantNonce},
+              ${userId},
+              ${proj.id},
+              ${version},
+              ${new Date(grantExp || Date.now() + 15 * 60_000)},
+              NOW()
+            )
+            ON CONFLICT (nonce) DO NOTHING
+            RETURNING nonce
+          `);
+          if (!nonceRes.rows?.[0]) {
+            replayRejected = true;
+            return null;
+          }
+        } catch (err) {
+          if (classifyDatabaseSetupError(err) && process.env.NODE_ENV !== 'production') {
+            // Allow local pre-0019 dev environments to run while failing closed in production.
+          } else {
+            throw err;
+          }
+        }
+      }
+
       await tx
         .update(blenderAssetVersions)
         .set({ isCurrent: false })
@@ -196,43 +256,46 @@ export async function POST(req: NextRequest) {
           source,
         })
         .returning();
+
+      await tx
+        .update(assetProjects)
+        .set({
+          currentVersion: version,
+          fileSizeMb: sizeMb,
+          polyCount: hasRealBlenderQa ? Number(qaSummary.totalTriangles || 0) : 0,
+          qaSource: hasRealBlenderQa ? 'blender_bpy' : 'none',
+          lastQaReport: hasRealBlenderQa
+            ? {
+                qaSource: 'blender_bpy',
+                passed: qaErrors.length === 0,
+                checkedAt: new Date().toISOString(),
+                blenderVersion: typeof qaSummary.blenderVersion === 'string' ? qaSummary.blenderVersion : '4.2.0',
+                fileName: stored.safeFileName,
+                errors: qaErrors,
+                warnings: qaWarnings,
+                passedChecks: qaPassed,
+                fixes: qaFixes,
+                metrics: qaSummary,
+              }
+            : null,
+          // Keep existing public release intact while marking active draft review cycle clearly
+          reviewStatus: proj.visibility === 'public' ? proj.reviewStatus : 'draft',
+          status: proj.visibility === 'public' ? proj.status : 'wip',
+          updatedAt: new Date(),
+        })
+        .where(eq(assetProjects.id, proj.id));
+
       return row;
     });
 
-    const sizeMb = Math.max(1, Math.round(stored.sizeBytes / (1024 * 1024)));
-    const hasRealBlenderQa = qaSummary.inspectionKind === 'static_blender_bpy';
-    const qaErrors = Array.isArray(qaSummary.errors) ? qaSummary.errors.map(String) : [];
-    const qaWarnings = Array.isArray(qaSummary.warnings) ? qaSummary.warnings.map(String) : [];
-    const qaPassed = Array.isArray(qaSummary.passed) ? qaSummary.passed.map(String) : [];
-    const qaFixes = Array.isArray(qaSummary.fixes) ? qaSummary.fixes.map(String) : [];
-
-    await db
-      .update(assetProjects)
-      .set({
-        currentVersion: version,
-        fileSizeMb: sizeMb,
-        polyCount: Number(qaSummary.totalTriangles || proj.polyCount || 0),
-        qaSource: hasRealBlenderQa ? 'blender_bpy' : proj.qaSource,
-        lastQaReport: hasRealBlenderQa
-          ? {
-              qaSource: 'blender_bpy',
-              passed: qaErrors.length === 0,
-              checkedAt: new Date().toISOString(),
-              blenderVersion: typeof qaSummary.blenderVersion === 'string' ? qaSummary.blenderVersion : '4.2.0',
-              fileName: stored.safeFileName,
-              errors: qaErrors,
-              warnings: qaWarnings,
-              passedChecks: qaPassed,
-              fixes: qaFixes,
-              metrics: qaSummary,
-            }
-          : proj.lastQaReport,
-        // Keep existing public release intact while marking active draft review cycle clearly
-        reviewStatus: proj.visibility === 'public' ? proj.reviewStatus : 'draft',
-        status: proj.visibility === 'public' ? proj.status : 'wip',
-        updatedAt: new Date(),
-      })
-      .where(eq(assetProjects.id, proj.id));
+    if (replayRejected || !created) {
+      await removeStoredAsset(stored.storagePath).catch(() => {});
+      uploadedStoragePath = '';
+      return NextResponse.json(
+        { error: 'Signed upload token has already been used.' },
+        { status: 409 }
+      );
+    }
 
     await db.insert(assetReviews).values({
       assetProjectId: proj.id,

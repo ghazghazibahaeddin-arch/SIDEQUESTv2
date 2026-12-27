@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import { clipProjects } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
+import { hasCreatorStudioAccess } from '@/src/lib/billing/entitlements.ts';
 import {
   formatSrtFromCues,
   sanitizeClipCues,
@@ -45,6 +46,23 @@ export async function POST(req: NextRequest) {
   const user = await verifyBearerUser(req);
   if (!user) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+  }
+  try {
+    const studioAccess = await hasCreatorStudioAccess(user);
+    if (!studioAccess.allowed) {
+      return NextResponse.json(
+        { error: studioAccess.reason, upgradeRequired: true, requiredPlan: 'creator' },
+        { status: 403 }
+      );
+    }
+  } catch (err) {
+    if (classifyDatabaseSetupError(err)) {
+      return NextResponse.json(
+        { error: 'Supabase PostgreSQL setup is pending.', setupRequired: true },
+        { status: 503 }
+      );
+    }
+    return NextResponse.json({ error: 'Unable to verify Clip Studio entitlement' }, { status: 503 });
   }
 
   try {

@@ -10,13 +10,27 @@ const crypto = require('node:crypto');
  */
 class CredentialStore {
   constructor(userDataDir, electronSafeStorage = null) {
+    this.userDataDir = userDataDir;
     this.filePath = path.join(userDataDir, 'sidequest-obs-credentials.vault');
+    this.keyFilePath = path.join(userDataDir, 'sidequest-obs-vault.key');
     this.safeStorage = electronSafeStorage;
   }
 
-  _machineKey() {
+  _legacyMachineKey() {
     const seed = `${os.hostname()}:${os.userInfo().username}:sidequest-obs-bridge-local`;
     return crypto.createHash('sha256').update(seed).digest();
+  }
+
+  _installKey() {
+    fs.mkdirSync(this.userDataDir, { recursive: true });
+    if (fs.existsSync(this.keyFilePath)) {
+      const existing = fs.readFileSync(this.keyFilePath, 'utf8').trim();
+      const buf = Buffer.from(existing, 'hex');
+      if (buf.length === 32) return buf;
+    }
+    const generated = crypto.randomBytes(32);
+    fs.writeFileSync(this.keyFilePath, generated.toString('hex'), { mode: 0o600 });
+    return generated;
   }
 
   _encrypt(plaintext) {
@@ -24,10 +38,10 @@ class CredentialStore {
       return `dpapi:${this.safeStorage.encryptString(plaintext).toString('base64')}`;
     }
     const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', this._machineKey(), iv);
+    const cipher = crypto.createCipheriv('aes-256-gcm', this._installKey(), iv);
     const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     const tag = cipher.getAuthTag();
-    return `aes:${iv.toString('base64')}:${tag.toString('base64')}:${enc.toString('base64')}`;
+    return `aes2:${iv.toString('base64')}:${tag.toString('base64')}:${enc.toString('base64')}`;
   }
 
   _decrypt(stored) {
@@ -36,9 +50,15 @@ class CredentialStore {
       const buf = Buffer.from(stored.slice(6), 'base64');
       return this.safeStorage.decryptString(buf);
     }
+    if (stored.startsWith('aes2:')) {
+      const [, ivB64, tagB64, dataB64] = stored.split(':');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', this._installKey(), Buffer.from(ivB64, 'base64'));
+      decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+      return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
+    }
     if (stored.startsWith('aes:')) {
       const [, ivB64, tagB64, dataB64] = stored.split(':');
-      const decipher = crypto.createDecipheriv('aes-256-gcm', this._machineKey(), Buffer.from(ivB64, 'base64'));
+      const decipher = crypto.createDecipheriv('aes-256-gcm', this._legacyMachineKey(), Buffer.from(ivB64, 'base64'));
       decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
       return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
     }

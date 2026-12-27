@@ -125,6 +125,24 @@ export async function POST(req: NextRequest) {
   const orderRef = `SQDEV-${bundle.bundleId}-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
   try {
+    const existingLic = await db.execute(sql`
+      SELECT id FROM public.dev_product_licenses
+      WHERE owner_user_id = ${user.id}
+        AND product_id = ${bundle.bundleId}
+        AND status = 'active'
+      LIMIT 1
+    `);
+    if (existingLic.rows?.[0]) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `You already own an active license for ${bundle.bundleId} (${bundle.name}). Duplicate purchase blocked.`,
+          bundleId: bundle.bundleId,
+        },
+        { status: 409 }
+      );
+    }
+
     await db.execute(sql`
       INSERT INTO public.dev_product_orders (
         order_ref, buyer_user_id, workspace_type, workspace_id,

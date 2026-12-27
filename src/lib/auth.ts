@@ -333,7 +333,7 @@ export async function verifyBearerUserIncludeRestricted(req: NextRequest): Promi
 export async function verifyBearerUser(req: NextRequest): Promise<DbUser | null> {
   const user = await verifyBearerUserIncludeRestricted(req);
   if (!user) return null;
-  if (user.accountStatus && user.accountStatus !== 'active') {
+  if (user.accountStatus !== 'active') {
     return null;
   }
   return user;

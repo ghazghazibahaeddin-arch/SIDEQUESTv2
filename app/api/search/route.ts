@@ -19,8 +19,9 @@ import {
   type SearchResultItem,
   type SearchSort,
 } from '@/src/lib/search.ts';
+import { isPublicActiveCampaign } from '@/src/lib/resource-access-scope.ts';
 import { parseJsonBody } from '@/src/lib/validation.ts';
-import { and, desc, eq, ilike, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, lte, or } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +52,7 @@ async function executeSearch(params: {
       db
         .select({ name: resources.name })
         .from(resources)
+        .where(eq(resources.visibility, 'public'))
         .orderBy(desc(resources.updatedAt))
         .limit(6),
     ]);
@@ -118,13 +120,16 @@ async function executeSearch(params: {
       .from(resources)
       .where(
         hasQuery
-          ? or(
-              ilike(resources.name, pattern),
-              ilike(resources.slug, pattern),
-              ilike(resources.description, pattern),
-              ilike(resources.category, pattern)
+          ? and(
+              eq(resources.visibility, 'public'),
+              or(
+                ilike(resources.name, pattern),
+                ilike(resources.slug, pattern),
+                ilike(resources.description, pattern),
+                ilike(resources.category, pattern)
+              )
             )
-          : undefined
+          : eq(resources.visibility, 'public')
       )
       .orderBy(desc(resources.updatedAt))
       .limit(rowCap),
@@ -154,7 +159,7 @@ async function executeSearch(params: {
       .where(
         hasQuery
           ? and(
-              ne(communities.visibility, 'private'),
+              eq(communities.visibility, 'public'),
               or(
                 ilike(communities.name, pattern),
                 ilike(communities.slug, pattern),
@@ -163,7 +168,7 @@ async function executeSearch(params: {
                 ilike(communities.language, pattern)
               )
             )
-          : ne(communities.visibility, 'private')
+          : eq(communities.visibility, 'public')
       )
       .orderBy(desc(communities.memberCount))
       .limit(rowCap),
@@ -252,22 +257,31 @@ async function executeSearch(params: {
       .from(campaigns)
       .where(
         hasQuery
-          ? or(
-              ilike(campaigns.title, pattern),
-              ilike(campaigns.slug, pattern),
-              ilike(campaigns.description, pattern)
+          ? and(
+              eq(campaigns.status, 'active'),
+              lte(campaigns.startDate, new Date()),
+              gte(campaigns.endDate, new Date()),
+              or(
+                ilike(campaigns.title, pattern),
+                ilike(campaigns.slug, pattern),
+                ilike(campaigns.description, pattern)
+              )
             )
-          : undefined
+          : and(
+              eq(campaigns.status, 'active'),
+              lte(campaigns.startDate, new Date()),
+              gte(campaigns.endDate, new Date())
+            )
       )
       .orderBy(desc(campaigns.createdAt))
       .limit(rowCap),
   ]);
 
-  const privateCommRows = await db
+  const publicCommRows = await db
     .select({ id: communities.id })
     .from(communities)
-    .where(eq(communities.visibility, 'private'));
-  const privateCommunityIds = new Set(privateCommRows.map((c) => c.id));
+    .where(eq(communities.visibility, 'public'));
+  const publicCommunityIds = new Set(publicCommRows.map((c) => c.id));
   const publicServers = allServers;
 
   const trendingTags = Array.from(
@@ -412,7 +426,7 @@ async function executeSearch(params: {
   }
 
   for (const c of allCommunities) {
-    if (c.visibility === 'private') continue;
+    if (c.visibility !== 'public') continue;
     if (
       !matchesOptionalFilters(
         {
@@ -556,7 +570,7 @@ async function executeSearch(params: {
     }
   }
 
-  for (const e of allEvents.filter((ev) => !ev.communityId || !privateCommunityIds.has(ev.communityId))) {
+  for (const e of allEvents.filter((ev) => ev.communityId === null || publicCommunityIds.has(ev.communityId))) {
     if (
       !matchesOptionalFilters(
         {
@@ -570,7 +584,7 @@ async function executeSearch(params: {
     const rel = computeSearchRelevance(
       q,
       [e.title, e.eventType],
-      [e.description, e.locationOrLink]
+      [e.description]
     );
     if (rel.score > 0) {
       allMatches.push({
@@ -587,7 +601,7 @@ async function executeSearch(params: {
     }
   }
 
-  for (const camp of allCampaigns) {
+  for (const camp of allCampaigns.filter((c) => isPublicActiveCampaign(c))) {
     if (
       !matchesOptionalFilters(
         {

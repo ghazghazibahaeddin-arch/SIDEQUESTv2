@@ -4,6 +4,28 @@
 local ledger = {}
 local anomalies = {}
 local seenOpIds = {}
+local seenOpQueue = {}
+
+local function getMaxSeenOps()
+    local explicit = tonumber(Config.MaxSeenOpIds)
+    if explicit and explicit > 0 then
+        return math.floor(explicit)
+    end
+    local base = tonumber(Config.MaxLedgerEntries) or 500
+    return math.max(100, math.floor(base * 2))
+end
+
+local function rememberOpId(txId)
+    seenOpIds[txId] = os.time()
+    seenOpQueue[#seenOpQueue + 1] = txId
+    local maxSeen = getMaxSeenOps()
+    while #seenOpQueue > maxSeen do
+        local oldest = table.remove(seenOpQueue, 1)
+        if oldest then
+            seenOpIds[oldest] = nil
+        end
+    end
+end
 
 local function pushBounded(tbl, item, maxLen)
     tbl[#tbl + 1] = item
@@ -32,9 +54,31 @@ local function flagAnomaly(entry, reason)
     ))
 end
 
+local function cloneEntryList(list)
+    local out = {}
+    for i = 1, #list do
+        local src = list[i]
+        if type(src) == 'table' then
+            local copy = {}
+            for k, v in pairs(src) do
+                copy[k] = v
+            end
+            out[i] = copy
+        else
+            out[i] = src
+        end
+    end
+    return out
+end
+
 local function recordTransaction(params)
     if type(params) ~= 'table' then
         return false, 'invalid_payload'
+    end
+
+    local delta = tonumber(params.delta)
+    if not delta or delta ~= delta or delta == math.huge or delta == -math.huge then
+        return false, 'invalid_delta'
     end
 
     local txId = tostring(params.txId or '')
@@ -46,16 +90,11 @@ local function recordTransaction(params)
                 source = params.source or 0,
                 resource = tostring(params.resource or 'unknown'),
                 asset = tostring(params.asset or 'unknown'),
-                delta = tonumber(params.delta) or 0,
+                delta = delta,
             }, 'duplicate_tx_id')
             return false, 'duplicate_tx_id'
         end
-        seenOpIds[txId] = os.time()
-    end
-
-    local delta = tonumber(params.delta)
-    if not delta or delta ~= delta then
-        return false, 'invalid_delta'
+        rememberOpId(txId)
     end
 
     local asset = tostring(params.asset or 'unknown')
@@ -93,8 +132,8 @@ end, true)
 
 exports('RecordTransaction', recordTransaction)
 exports('GetRecentLedger', function()
-    return ledger
+    return cloneEntryList(ledger)
 end)
 exports('GetAnomalies', function()
-    return anomalies
+    return cloneEntryList(anomalies)
 end)

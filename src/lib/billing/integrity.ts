@@ -414,6 +414,7 @@ export function hasActiveEntitlementPeriod(
   sub: {
     status: string;
     currentPeriodEnd: Date | null;
+    metadata?: unknown;
   },
   nowMs: number = Date.now()
 ): boolean {
@@ -423,6 +424,18 @@ export function hasActiveEntitlementPeriod(
   // Canceled subscriptions keep access until the paid period ends.
   if (sub.status === 'canceled' && sub.currentPeriodEnd) {
     return sub.currentPeriodEnd.getTime() > nowMs;
+  }
+  // Past-due renewals keep access during an explicit gracePeriodUntil window (or 3 days past period end)
+  if (sub.status === 'past_due') {
+    const meta = sub.metadata && typeof sub.metadata === 'object' ? (sub.metadata as Record<string, unknown>) : null;
+    if (meta && typeof meta.gracePeriodUntil === 'string') {
+      const graceMs = Date.parse(meta.gracePeriodUntil);
+      if (Number.isFinite(graceMs) && graceMs > nowMs) return true;
+    }
+    if (sub.currentPeriodEnd) {
+      const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+      return sub.currentPeriodEnd.getTime() + threeDaysMs > nowMs;
+    }
   }
   return false;
 }

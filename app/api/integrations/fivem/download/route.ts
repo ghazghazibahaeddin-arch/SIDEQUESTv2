@@ -40,9 +40,16 @@ export async function GET(req: NextRequest) {
       if (!srv) {
         return NextResponse.json({ error: 'Server not found' }, { status: 404 });
       }
-      const caller = await verifyBearerUser(req);
-      if (caller && caller.id !== srv.ownerId) {
-        // Still allow downloading generic package with non-secret slug, never secrets
+      if (srv.publicStatusEnabled === false) {
+        const caller = await verifyBearerUser(req);
+        const isAllowed = Boolean(
+          caller &&
+            (caller.id === srv.ownerId ||
+              caller.roles.some((r) => r === 'SIDEQUEST Moderator' || r === 'SIDEQUEST Administrator'))
+        );
+        if (!isAllowed) {
+          return NextResponse.json({ error: 'Server not found' }, { status: 404 });
+        }
       }
       serverSlug = srv.slug;
       command = srv.reportCommand;

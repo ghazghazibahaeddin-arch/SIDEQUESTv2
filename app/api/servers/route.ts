@@ -23,7 +23,7 @@ import { dispatchDiscordAutomationWebhook } from '@/src/lib/integrations.ts';
 import { canManageServerRow, canUserActInOrg, ORG_TEAM_ROLES, resolveUserAccessScope } from '@/src/lib/rbac.ts';
 import { parseJsonBody, parsePositiveInt, sanitizeHttpUrl, SEMVER_VALID_RE } from '@/src/lib/validation.ts';
 import { resolveWorkspaceEntitlement } from '@/src/lib/billing/entitlements.ts';
-import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
+import { enforceQuotaGate, releaseWorkspaceQuotaAtomic } from '@/src/lib/billing/quota-store.ts';
 import { logRouteError } from '@/src/lib/safe-log.ts';
 import { and, desc, eq } from 'drizzle-orm';
 
@@ -57,35 +57,17 @@ export async function GET(req: NextRequest) {
       }
       const srv = matched[0];
       const caller = await verifyBearerUser(req);
-      const canSeeIngestKey = caller ? await canManageServer(caller.id, srv) : false;
-      const rotateOnDownload = req.nextUrl.searchParams.get('rotateKey') === '1';
-      let injectedPlaintextKey: string | null = null;
-      if (canSeeIngestKey && rotateOnDownload && caller && srv.ownerId === caller.id) {
-        await db
-          .update(fivemServerKeys)
-          .set({ status: 'revoked', revokedAt: new Date() })
-          .where(and(eq(fivemServerKeys.serverId, srv.id), eq(fivemServerKeys.status, 'active')));
-        const generated = generatePrefixedSecret('sq_srv', 24);
-        await db
-          .update(servers)
-          .set({ ingestKey: `${generated.keyPrefix}...` })
-          .where(eq(servers.id, srv.id));
-        await db.insert(fivemServerKeys).values({
-          serverId: srv.id,
-          keyPrefix: generated.keyPrefix,
-          keyHash: generated.keyHash,
-          label: 'Resource Bundle Export Key',
-          status: 'active',
-          createdByUserId: caller.id,
-        });
-        await recordAuditLog({
-          actorUserId: caller.id,
-          action: 'FIVEM_KEY_ROTATED_ON_BUNDLE_EXPORT',
-          targetType: 'server',
-          targetId: String(srv.id),
-          metadata: { keyPrefix: generated.keyPrefix },
-        });
-        injectedPlaintextKey = generated.plaintext;
+      const canManageBundle = caller ? await canManageServer(caller.id, srv) : false;
+      const isGlobalModBundle = Boolean(caller && isGlobalModeratorOrAdmin(caller.roles));
+      if (srv.publicStatusEnabled === false && !canManageBundle && !isGlobalModBundle) {
+        return NextResponse.json({ error: 'Server not found' }, { status: 404 });
+      }
+      // Key rotation is strictly prohibited on GET to prevent CSRF link-triggered key revocation.
+      if (req.nextUrl.searchParams.get('rotateKey') === '1') {
+        return NextResponse.json(
+          { error: 'Ingest key rotation requires an authenticated PATCH request (action: regenerate_ingest_key).' },
+          { status: 405 }
+        );
       }
 
       const origin = resolveRequestOrigin(req);
@@ -95,11 +77,11 @@ export async function GET(req: NextRequest) {
         command: srv.reportCommand,
         endpointUrl: origin,
         framework: srv.framework,
-        ingestKey: injectedPlaintextKey,
+        ingestKey: null,
       });
       return NextResponse.json({
         server: srv.name,
-        includesIngestKey: Boolean(injectedPlaintextKey),
+        includesIngestKey: false,
         bundle,
       });
     }
@@ -114,10 +96,14 @@ export async function GET(req: NextRequest) {
     const visibleServers = allServers.filter(
       (s) => s.publicStatusEnabled !== false || (caller && (scope.ownedServerIds.has(s.id) || isGlobalMod))
     );
-    const visibleServerIds = new Set(visibleServers.map((s) => s.id));
+    const diagnosticsVisibleServerIds = new Set(
+      visibleServers
+        .filter((s) => s.publicDiagnosticsOptIn === true || (caller && (scope.ownedServerIds.has(s.id) || isGlobalMod)))
+        .map((s) => s.id)
+    );
     return NextResponse.json({
       servers: visibleServers.map((s) => ({ ...s, ingestKey: undefined })),
-      serverResources: allRegs.filter((sr) => visibleServerIds.has(sr.serverId)),
+      serverResources: allRegs.filter((sr) => diagnosticsVisibleServerIds.has(sr.serverId)),
     });
   } catch (err) {
     if (classifyDatabaseSetupError(err)) {
@@ -519,9 +505,21 @@ export async function PATCH(req: NextRequest) {
       if (memberUserId === org.ownerId) {
         return NextResponse.json({ error: 'Organization owner cannot be removed from their own organization' }, { status: 400 });
       }
-      await db
+      const deletedRows = await db
         .delete(organizationMembers)
-        .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, memberUserId)));
+        .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, memberUserId)))
+        .returning({ id: organizationMembers.id });
+      if (deletedRows.length > 0) {
+        await releaseWorkspaceQuotaAtomic({
+          workspaceType: 'organization',
+          workspaceId: organizationId,
+          actorUserId: user.id,
+          metric: 'team_seats',
+          delta: 1,
+          operationId: `org_seat_remove:${organizationId}:${memberUserId}:${Date.now()}`,
+          reason: `Removed member ${memberUserId} from organization ${organizationId}`,
+        }).catch(() => {});
+      }
       await recordAuditLog({
         actorUserId: user.id,
         organizationId,
@@ -544,9 +542,21 @@ export async function PATCH(req: NextRequest) {
       if (org.ownerId === user.id) {
         return NextResponse.json({ error: 'Organization owners cannot leave their own organization' }, { status: 400 });
       }
-      await db
+      const leftRows = await db
         .delete(organizationMembers)
-        .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, user.id)));
+        .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, user.id)))
+        .returning({ id: organizationMembers.id });
+      if (leftRows.length > 0) {
+        await releaseWorkspaceQuotaAtomic({
+          workspaceType: 'organization',
+          workspaceId: organizationId,
+          actorUserId: user.id,
+          metric: 'team_seats',
+          delta: 1,
+          operationId: `org_seat_leave:${organizationId}:${user.id}:${Date.now()}`,
+          reason: `User ${user.id} left organization ${organizationId}`,
+        }).catch(() => {});
+      }
       return NextResponse.json({ left: true });
     }
 
@@ -662,6 +672,15 @@ export async function PATCH(req: NextRequest) {
       await db.update(managedClients).set({ serverId: null }).where(eq(managedClients.serverId, serverId));
       await db.update(integrations).set({ serverId: null }).where(eq(integrations.serverId, serverId));
       await db.delete(servers).where(eq(servers.id, serverId));
+      await releaseWorkspaceQuotaAtomic({
+        workspaceType: existing[0].organizationId ? 'organization' : 'personal',
+        workspaceId: existing[0].organizationId ?? existing[0].ownerId,
+        actorUserId: user.id,
+        metric: 'servers',
+        delta: 1,
+        operationId: `server_delete:${serverId}`,
+        reason: `Deleted server "${existing[0].name.slice(0, 60)}"`,
+      }).catch(() => {});
       await recordAuditLog({
         actorUserId: user.id,
         action: 'SERVER_DELETED',

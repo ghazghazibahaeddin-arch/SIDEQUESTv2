@@ -79,7 +79,8 @@ test('CredentialStore encrypts with AES-256-GCM on disk, loads decrypted payload
     });
 
     const rawVault = fs.readFileSync(store.filePath, 'utf8');
-    assert.ok(rawVault.startsWith('aes:'));
+    assert.ok(rawVault.startsWith('aes2:'), `expected aes2: prefix, got ${rawVault.slice(0, 8)}`);
+    assert.ok(fs.existsSync(store.keyFilePath), 'per-install vault key file should exist');
     assert.equal(rawVault.includes('local-obs-password'), false);
     assert.equal(rawVault.includes('sq_obs_test_token'), false);
 

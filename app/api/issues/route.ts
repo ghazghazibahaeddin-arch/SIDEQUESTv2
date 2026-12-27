@@ -59,6 +59,23 @@ async function getIssueAccessScope(userId: number | null | undefined): Promise<I
   };
 }
 
+function redactIssueForCaller<T extends { isAnonymous: boolean; reporterUserId: number | null; reporterLabel: string; trackingToken: string }>(
+  issue: T,
+  caller: { id: number; roles: string[] } | null,
+  hasTokenAccess = false
+): T {
+  const isReporterOrMod = Boolean(
+    hasTokenAccess ||
+      (caller && (caller.id === issue.reporterUserId || isGlobalModeratorOrAdmin(caller.roles)))
+  );
+  return {
+    ...issue,
+    reporterUserId: issue.isAnonymous && !isReporterOrMod ? null : issue.reporterUserId,
+    reporterLabel: issue.isAnonymous && !isReporterOrMod ? 'Anonymous Player' : issue.reporterLabel,
+    trackingToken: hasTokenAccess || (caller && caller.id === issue.reporterUserId) ? issue.trackingToken : '',
+  };
+}
+
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get('token') || req.nextUrl.searchParams.get('trackingToken');
   const ref = req.nextUrl.searchParams.get('ref')?.toUpperCase();
@@ -101,31 +118,39 @@ export async function GET(req: NextRequest) {
         db.select().from(fixVerifications).where(eq(fixVerifications.issueId, issue.id)),
       ]);
       return NextResponse.json({
-        issue:
-          hasTokenAccess || (caller && caller.id === issue.reporterUserId)
-            ? issue
-            : { ...issue, trackingToken: '' },
+        issue: redactIssueForCaller(issue, caller, hasTokenAccess),
         comments: comments.filter((c) => canUserViewPrivateIssueComment(caller, c, issue, scope)),
         history,
         verifications,
       });
     }
 
-    const allIssues = !caller
-      ? await db
-          .select()
-          .from(issues)
-          .where(eq(issues.isPublic, true))
-          .orderBy(desc(issues.createdAt))
-          .limit(300)
+    const isModCaller = Boolean(caller && isGlobalModeratorOrAdmin(caller.roles));
+    const ownedSrvArr = Array.from(scope.ownedServerIds);
+    const ownedResArr = Array.from(scope.ownedResourceIds);
+    const accAssetArr = Array.from(scope.accessibleAssetIds ?? []);
+    const visibilityWhere = !caller
+      ? eq(issues.isPublic, true)
+      : isModCaller
+      ? undefined
+      : or(
+          eq(issues.isPublic, true),
+          eq(issues.reporterUserId, caller.id),
+          eq(issues.assignedStaffId, caller.id),
+          eq(issues.assignedDeveloperId, caller.id),
+          ...(ownedSrvArr.length > 0 ? [inArray(issues.serverId, ownedSrvArr)] : []),
+          ...(ownedResArr.length > 0 ? [inArray(issues.resourceId, ownedResArr)] : []),
+          ...(accAssetArr.length > 0 ? [inArray(issues.assetProjectId, accAssetArr)] : [])
+        );
+
+    const allIssues = visibilityWhere
+      ? await db.select().from(issues).where(visibilityWhere).orderBy(desc(issues.createdAt)).limit(300)
       : await db.select().from(issues).orderBy(desc(issues.createdAt)).limit(300);
+
     return NextResponse.json({
       issues: allIssues
         .filter((i) => canUserAccessIssue(caller, i, scope))
-        .map((i) => ({
-          ...i,
-          trackingToken: caller && i.reporterUserId === caller.id ? i.trackingToken : '',
-        })),
+        .map((i) => redactIssueForCaller(i, caller)),
     });
   } catch (err) {
     if (classifyDatabaseSetupError(err)) {
@@ -165,6 +190,25 @@ export async function POST(req: NextRequest) {
         { error: 'Too many issue submissions. Please wait before submitting another report.' },
         { status: 429, headers: rateLimitHeaders(rl) }
       );
+    }
+
+    if (!user) {
+      // Enforce daily ticket cap for unauthenticated reporters so logging out cannot bypass ticket quotas (#21)
+      const anonDailyRl = await checkEndpointRateLimit({
+        operation: 'issues_post_anon_daily',
+        ip: extractClientIp(req),
+        userId: null,
+        maxRequests: 5,
+        ipMaxRequests: 5,
+        windowMs: 24 * 60 * 60 * 1000,
+        sensitivity: 'standard',
+      });
+      if (!anonDailyRl.allowed) {
+        return NextResponse.json(
+          { error: 'Daily anonymous ticket limit (5/day) reached. Sign in to track and submit additional issues.' },
+          { status: 429, headers: rateLimitHeaders(anonDailyRl) }
+        );
+      }
     }
 
     const body = await parseJsonBody<Record<string, any>>(req);
@@ -530,13 +574,27 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: 'Incident cluster not found' }, { status: 404 });
       }
       const clusterScope = await getIssueAccessScope(user.id);
-      const isVerifiedClusterMaintainer =
-        isGlobalModeratorOrAdmin(user.roles) ||
-        clusterScope.ownedServerIds.size > 0 ||
-        clusterScope.ownedResourceIds.size > 0;
-      if (!isVerifiedClusterMaintainer) {
+      const isGlobalMod = isGlobalModeratorOrAdmin(user.roles);
+      let isLinkedClusterOwner = false;
+      if (!isGlobalMod) {
+        if (existingCluster.serverId !== null && clusterScope.ownedServerIds.has(existingCluster.serverId)) {
+          isLinkedClusterOwner = true;
+        } else {
+          const linkedIssues = await db
+            .select({ serverId: issues.serverId, resourceId: issues.resourceId })
+            .from(issues)
+            .where(eq(issues.clusterId, clusterId))
+            .limit(100);
+          isLinkedClusterOwner = linkedIssues.some(
+            (li) =>
+              (li.serverId !== null && clusterScope.ownedServerIds.has(li.serverId)) ||
+              (li.resourceId !== null && clusterScope.ownedResourceIds.has(li.resourceId))
+          );
+        }
+      }
+      if (!isGlobalMod && !isLinkedClusterOwner) {
         return NextResponse.json(
-          { error: 'Cluster workarounds can only be published by verified Server/Resource Owners or Platform Moderators.' },
+          { error: 'Cluster workarounds can only be published by owners of affected servers/resources or Platform Moderators.' },
           { status: 403 }
         );
       }
@@ -1037,6 +1095,50 @@ export async function PATCH(req: NextRequest) {
           (user && existing.reporterUserId === user.id) ||
           (user && canUserTriageIssue(user, existing, userScope))
       );
+
+      // Restrict independent verification to authenticated eligible stakeholders & prevent duplicate notification spam (#32)
+      if (!canTransitionIssueStatus && verificationType === 'independently_validated') {
+        if (!user) {
+          return NextResponse.json({ error: 'Authentication required to record independent verification.' }, { status: 401 });
+        }
+        const [voterRow] = await db
+          .select({ id: issueVotes.id })
+          .from(issueVotes)
+          .where(and(eq(issueVotes.issueId, issueId), eq(issueVotes.userId, user.id)))
+          .limit(1);
+        const hasAnyStake = Boolean(
+          voterRow ||
+            isGlobalModeratorOrAdmin(user.roles) ||
+            (existing.serverId !== null && userScope.ownedServerIds.has(existing.serverId)) ||
+            (existing.resourceId !== null && userScope.ownedResourceIds.has(existing.resourceId))
+        );
+        if (!hasAnyStake) {
+          return NextResponse.json(
+            { error: 'Only affected reporters, issue watchers, linked server/resource owners, or moderators can submit independent verifications.' },
+            { status: 403 }
+          );
+        }
+      }
+
+      if (user) {
+        const [dupVerification] = await db
+          .select({ id: fixVerifications.id })
+          .from(fixVerifications)
+          .where(
+            and(
+              eq(fixVerifications.issueId, issueId),
+              eq(fixVerifications.verifierUserId, user.id),
+              eq(fixVerifications.verificationType, verificationType)
+            )
+          )
+          .limit(1);
+        if (dupVerification) {
+          return NextResponse.json(
+            { error: 'You have already submitted this verification type for this issue.' },
+            { status: 409 }
+          );
+        }
+      }
 
       if (
         (verificationType === 'player_confirmed' || verificationType === 'fix_released' || verificationType === 'inconclusive') &&

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import {
@@ -16,8 +17,15 @@ import {
 } from '@/src/db/schema.ts';
 import { recordAuditLog, verifyBearerUser } from '@/src/lib/auth.ts';
 import { canManageResourceRow, canManageServerRow, canModerateCommunity, resolveUserAccessScope } from '@/src/lib/rbac.ts';
+import { isPublicCommunity } from '@/src/lib/resource-access-scope.ts';
 import { parseJsonBody, parsePositiveInt, sanitizeHttpUrl } from '@/src/lib/validation.ts';
-import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
+import {
+  IdempotencyConflictError,
+  QuotaExceededError,
+  consumeWorkspaceQuotaAtomicWithTx,
+  enforceQuotaGate,
+  releaseWorkspaceQuotaAtomic,
+} from '@/src/lib/billing/quota-store.ts';
 import { logRouteError } from '@/src/lib/safe-log.ts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
@@ -41,10 +49,10 @@ export async function GET(req: NextRequest) {
       db.select().from(communities).orderBy(desc(communities.memberCount)),
       db.select().from(communityEvents).orderBy(communityEvents.startsAt),
     ]);
-    const publicCommunityIds = new Set(allCommunities.filter((c) => c.visibility !== 'private').map((c) => c.id));
+    const publicCommunityIds = new Set(allCommunities.filter((c) => isPublicCommunity(c)).map((c) => c.id));
     if (!user) {
       return NextResponse.json({
-        communities: allCommunities.filter((c) => c.visibility !== 'private'),
+        communities: allCommunities.filter((c) => isPublicCommunity(c)),
         events: allEvents.filter((ev) => ev.communityId === null || publicCommunityIds.has(ev.communityId)),
         tickets: [],
         ticketReplies: [],
@@ -67,7 +75,7 @@ export async function GET(req: NextRequest) {
 
     const visibleCommunities = allCommunities.filter(
       (c) =>
-        c.visibility !== 'private' ||
+        isPublicCommunity(c) ||
         c.ownerId === user.id ||
         activeCommIds.has(c.id) ||
         isGlobalMod
@@ -206,49 +214,106 @@ export async function POST(req: NextRequest) {
       const communityId = parsePositiveInt(body.communityId);
       if (!communityId) return NextResponse.json({ error: 'Valid communityId required' }, { status: 400 });
 
-      const existing = await db
-        .select()
-        .from(communityMembers)
-        .where(
-          and(
-            eq(communityMembers.communityId, communityId),
-            eq(communityMembers.userId, user.id)
+      const txOutcome = await db.transaction(async (tx) => {
+        const [comm] = await tx
+          .select()
+          .from(communities)
+          .where(eq(communities.id, communityId))
+          .for('update')
+          .limit(1);
+        if (!comm) {
+          return { kind: 'not_found' as const };
+        }
+        const existing = await tx
+          .select()
+          .from(communityMembers)
+          .where(
+            and(
+              eq(communityMembers.communityId, communityId),
+              eq(communityMembers.userId, user.id)
+            )
           )
-        );
-      const [comm] = await db.select().from(communities).where(eq(communities.id, communityId)).limit(1);
-      if (!comm) return NextResponse.json({ error: 'Community not found' }, { status: 404 });
+          .for('update');
 
-      if (existing.length > 0) {
-        if (existing[0].status === 'banned') {
-          return NextResponse.json(
-            { error: 'You are banned from this community and cannot modify membership.' },
-            { status: 403 }
-          );
+        if (existing.length > 0) {
+          if (existing[0].status === 'banned') {
+            return { kind: 'banned' as const };
+          }
+          await tx.delete(communityMembers).where(eq(communityMembers.id, existing[0].id));
+          const wasActive = existing[0].status === 'active';
+          if (wasActive) {
+            await tx
+              .update(communities)
+              .set({ memberCount: sql`GREATEST(0, ${communities.memberCount} - 1)` })
+              .where(eq(communities.id, communityId));
+          }
+          return { kind: 'left' as const, wasActive };
         }
-        await db.delete(communityMembers).where(eq(communityMembers.id, existing[0].id));
-        if (existing[0].status === 'active') {
-          await db
-            .update(communities)
-            .set({ memberCount: sql`GREATEST(0, ${communities.memberCount} - 1)` })
-            .where(eq(communities.id, communityId));
-        }
-        return NextResponse.json({ joined: false });
-      } else {
+
         const status = comm.visibility === 'public' ? 'active' : 'pending';
-        await db.insert(communityMembers).values({
+        if (status === 'active') {
+          const outcome = await consumeWorkspaceQuotaAtomicWithTx(tx, {
+            workspaceType: 'community',
+            workspaceId: communityId,
+            actorUserId: comm.ownerId,
+            metric: 'community_members',
+            delta: 1,
+            operationId: `comm_join:${communityId}:${user.id}:${Date.now()}`,
+            reason: `Member joined community "${comm.name.slice(0, 60)}"`,
+            notifyUserId: comm.ownerId,
+            metadata: { communityId, userId: user.id },
+          });
+          if (!outcome.decision.allowed) {
+            throw new QuotaExceededError(outcome, 'community_members');
+          }
+        }
+        await tx.insert(communityMembers).values({
           communityId,
           userId: user.id,
           role: 'member',
           status,
         });
         if (status === 'active') {
-          await db
+          await tx
             .update(communities)
             .set({ memberCount: sql`${communities.memberCount} + 1` })
             .where(eq(communities.id, communityId));
         }
-        return NextResponse.json({ joined: true, status });
+        return { kind: 'joined' as const, status };
+      }).catch((err) => {
+        if (err instanceof QuotaExceededError) {
+          return { kind: 'quota' as const, status: err.status, payload: err.payload };
+        }
+        throw err;
+      });
+
+      if (txOutcome.kind === 'not_found') {
+        return NextResponse.json({ error: 'Community not found' }, { status: 404 });
       }
+      if (txOutcome.kind === 'banned') {
+        return NextResponse.json(
+          { error: 'You are banned from this community and cannot modify membership.' },
+          { status: 403 }
+        );
+      }
+      if (txOutcome.kind === 'quota') {
+        return NextResponse.json(txOutcome.payload, { status: txOutcome.status });
+      }
+      if (txOutcome.kind === 'left') {
+        if (txOutcome.wasActive) {
+          await releaseWorkspaceQuotaAtomic({
+            workspaceType: 'community',
+            workspaceId: communityId,
+            actorUserId: user.id,
+            metric: 'community_members',
+            delta: 1,
+            operationId: `comm_leave:${communityId}:${user.id}:${Date.now()}`,
+            reason: `User ${user.id} left community ${communityId}`,
+          }).catch(() => {});
+        }
+        return NextResponse.json({ joined: false });
+      }
+      return NextResponse.json({ joined: true, status: txOutcome.status });
     }
 
     if (action === 'create_event') {
@@ -284,44 +349,99 @@ export async function POST(req: NextRequest) {
       if (Number.isNaN(parsedStart.getTime())) {
         return NextResponse.json({ error: 'Invalid event start date' }, { status: 400 });
       }
-      const eventQuota = await enforceQuotaGate({
-        workspaceType: communityId ? 'community' : 'personal',
-        workspaceId: communityId ?? user.id,
-        actorUserId: user.id,
-        metric: 'community_events',
-        delta: 1,
-        operationId: `community_event:${communityId ?? user.id}:${parsedStart.getTime()}:${title.slice(0, 24).toLowerCase().replace(/[^a-z0-9]/g, '')}`,
-        reason: `Create event "${title.slice(0, 60)}"`,
-        notifyUserId: user.id,
-        metadata: { communityId },
+      const eventType = String(body.eventType || 'Community Event').slice(0, 60);
+      const description = String(body.description || '').slice(0, 2000);
+      const locationOrLink = String(body.locationOrLink || 'SIDEQUEST').slice(0, 300);
+      const canonicalPayload = JSON.stringify({
+        creatorId: user.id,
+        communityId,
+        startsAt: parsedStart.toISOString(),
+        title: title.slice(0, 100),
+        eventType,
+        description,
+        locationOrLink,
       });
-      if (!eventQuota.allowed) {
-        return NextResponse.json(eventQuota.body, { status: eventQuota.status });
-      }
-      const [ev] = await db
-        .insert(communityEvents)
-        .values({
-          communityId,
-          creatorId: user.id,
-          title: title.slice(0, 100),
-          description: String(body.description || ''),
-          eventType: String(body.eventType || 'Community Event'),
-          startsAt: parsedStart,
-          locationOrLink: String(body.locationOrLink || 'SIDEQUEST'),
-          attendeeCount: 1,
+      const payloadHash = crypto.createHash('sha256').update(canonicalPayload).digest('hex');
+      const rawIdemKey = req.headers.get('idempotency-key')?.trim() || '';
+      const cleanIdemKey = /^[A-Za-z0-9._:-]{8,100}$/.test(rawIdemKey) ? rawIdemKey : '';
+      const operationId = cleanIdemKey
+        ? `community_event:${communityId ?? user.id}:${cleanIdemKey}`
+        : `community_event:${communityId ?? user.id}:${payloadHash.slice(0, 40)}`;
+
+      const eventTx = await db
+        .transaction(async (tx) => {
+          const outcome = await consumeWorkspaceQuotaAtomicWithTx(tx, {
+            workspaceType: communityId ? 'community' : 'personal',
+            workspaceId: communityId ?? user.id,
+            actorUserId: user.id,
+            metric: 'community_events',
+            delta: 1,
+            operationId,
+            payloadHash,
+            reason: `Create event "${title.slice(0, 60)}"`,
+            notifyUserId: user.id,
+            metadata: { communityId },
+          });
+          if (!outcome.decision.allowed) {
+            throw new QuotaExceededError(outcome, 'community_events');
+          }
+          if (outcome.idempotentReplay) {
+            const [existingEv] = await tx
+              .select()
+              .from(communityEvents)
+              .where(
+                and(
+                  eq(communityEvents.creatorId, user.id),
+                  eq(communityEvents.title, title.slice(0, 100)),
+                  eq(communityEvents.startsAt, parsedStart)
+                )
+              )
+              .limit(1);
+            return { event: existingEv ?? null, replay: true };
+          }
+          const [ev] = await tx
+            .insert(communityEvents)
+            .values({
+              communityId,
+              creatorId: user.id,
+              title: title.slice(0, 100),
+              description,
+              eventType,
+              startsAt: parsedStart,
+              locationOrLink,
+              attendeeCount: 1,
+            })
+            .returning();
+          await tx.insert(obsCreatorAlerts).values({
+            creatorUserId: user.id,
+            eventType: 'community_event',
+            actorName: user.displayName,
+            title: 'Upcoming Community Event',
+            message: `${ev.title} (${ev.eventType}) scheduled for ${parsedStart.toLocaleDateString()}.`,
+            metadata: { eventId: ev.id, communityId },
+          });
+          return { event: ev, replay: false };
         })
-        .returning();
+        .catch((err) => {
+          if (err instanceof IdempotencyConflictError) {
+            return { conflict: true as const, error: err.message };
+          }
+          if (err instanceof QuotaExceededError) {
+            return { quota: true as const, status: err.status, payload: err.payload };
+          }
+          throw err;
+        });
 
-      await db.insert(obsCreatorAlerts).values({
-        creatorUserId: user.id,
-        eventType: 'community_event',
-        actorName: user.displayName,
-        title: 'Upcoming Community Event',
-        message: `${ev.title} (${ev.eventType}) scheduled for ${parsedStart.toLocaleDateString()}.`,
-        metadata: { eventId: ev.id, communityId },
-      });
-
-      return NextResponse.json({ event: ev }, { status: 201 });
+      if ('conflict' in eventTx) {
+        return NextResponse.json({ error: eventTx.error, idempotencyConflict: true }, { status: 409 });
+      }
+      if ('quota' in eventTx) {
+        return NextResponse.json(eventTx.payload, { status: eventTx.status });
+      }
+      return NextResponse.json(
+        { event: eventTx.event, idempotentReplay: eventTx.replay },
+        { status: eventTx.replay ? 200 : 201 }
+      );
     }
 
     if (action === 'rsvp_event') {
@@ -339,13 +459,13 @@ export async function POST(req: NextRequest) {
         const isGlobalMod = user.roles.some((r) =>
           ['SIDEQUEST Moderator', 'SIDEQUEST Administrator'].includes(r)
         );
-        if (comm && comm.visibility === 'private' && comm.ownerId !== user.id && !isGlobalMod) {
+        if ((!comm || !isPublicCommunity(comm)) && (!comm || comm.ownerId !== user.id) && !isGlobalMod) {
           const [mem] = await db
             .select({ id: communityMembers.id })
             .from(communityMembers)
             .where(
               and(
-                eq(communityMembers.communityId, comm.id),
+                eq(communityMembers.communityId, ev.communityId),
                 eq(communityMembers.userId, user.id),
                 eq(communityMembers.status, 'active')
               )
@@ -353,7 +473,7 @@ export async function POST(req: NextRequest) {
             .limit(1);
           if (!mem) {
             return NextResponse.json(
-              { error: 'Join this private community before RSVPing to its events.' },
+              { error: 'Join this restricted community before RSVPing to its events.' },
               { status: 403 }
             );
           }

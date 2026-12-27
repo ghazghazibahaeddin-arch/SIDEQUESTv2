@@ -3,7 +3,7 @@ import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/i
 import { youtubeQuotaLogs } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
 import { logRouteError } from '@/src/lib/safe-log.ts';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,17 +19,24 @@ export async function GET(req: NextRequest) {
   }
   const dayKey = new Date().toISOString().slice(0, 10);
   try {
-    const rows = await db
-      .select()
-      .from(youtubeQuotaLogs)
-      .where(eq(youtubeQuotaLogs.userId, user.id))
-      .orderBy(desc(youtubeQuotaLogs.createdAt))
-      .limit(50);
+    const [rows, totalsRows] = await Promise.all([
+      db
+        .select()
+        .from(youtubeQuotaLogs)
+        .where(eq(youtubeQuotaLogs.userId, user.id))
+        .orderBy(desc(youtubeQuotaLogs.createdAt))
+        .limit(50),
+      db
+        .select({
+          usedToday: sql<number>`COALESCE(SUM(CASE WHEN ${youtubeQuotaLogs.cachedHit} = false THEN ${youtubeQuotaLogs.unitsUsed} ELSE 0 END), 0)::int`,
+          cacheHitsToday: sql<number>`COALESCE(SUM(CASE WHEN ${youtubeQuotaLogs.cachedHit} = true THEN 1 ELSE 0 END), 0)::int`,
+        })
+        .from(youtubeQuotaLogs)
+        .where(and(eq(youtubeQuotaLogs.userId, user.id), eq(youtubeQuotaLogs.dayKey, dayKey))),
+    ]);
 
-    const usedToday = rows
-      .filter((r) => r.dayKey === dayKey && !r.cachedHit)
-      .reduce((acc, r) => acc + r.unitsUsed, 0);
-    const cacheHitsToday = rows.filter((r) => r.dayKey === dayKey && r.cachedHit).length;
+    const usedToday = Number(totalsRows[0]?.usedToday ?? 0);
+    const cacheHitsToday = Number(totalsRows[0]?.cacheHitsToday ?? 0);
     const pct = Math.min(100, Math.round((usedToday / DAILY_QUOTA_BUDGET) * 100));
 
     return NextResponse.json({

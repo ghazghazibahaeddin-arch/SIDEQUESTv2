@@ -34,6 +34,7 @@ import {
   type SubscriptionStatus,
 } from '@/src/lib/billing/integrity.ts';
 import { getPaymentProviderAdapter } from '@/src/lib/billing/provider.ts';
+import { resolveMetricCycleWindow } from '@/src/lib/billing/quota-store.ts';
 import { logRouteError } from '@/src/lib/safe-log.ts';
 
 export const dynamic = 'force-dynamic';
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: unwrapped.error }, { status: unwrapped.status });
   }
 
+  let claimedEvtId: number | null = null;
   try {
     const event = unwrapped.event;
     const eventType = String(event.type || event.action || 'unknown').toLowerCase();
@@ -70,8 +72,8 @@ export async function POST(req: NextRequest) {
     const webhookId = unwrapped.webhookId || `${eventType}:${entityId || 'none'}:${Date.now()}`;
     const eventKey = `whop:${webhookId}`;
 
-    // 1. Insert idempotency row FIRST (unique event_key stops replay/duplicate deliveries atomically)
-    const [evtRow] = await db
+    // 1. Insert idempotency row FIRST; allow atomic retry ONLY if previous attempt failed or went stale in 'received'
+    let [evtRow] = await db
       .insert(billingWebhookEvents)
       .values({
         provider: 'whop',
@@ -91,9 +93,46 @@ export async function POST(req: NextRequest) {
       .returning();
 
     if (!evtRow) {
-      return NextResponse.json({ ok: true, duplicate: true, eventKey });
+      const [existingEvt] = await db
+        .select()
+        .from(billingWebhookEvents)
+        .where(eq(billingWebhookEvents.eventKey, eventKey))
+        .limit(1);
+      if (
+        existingEvt &&
+        (existingEvt.processingStatus === 'processed' || existingEvt.processingStatus === 'ignored')
+      ) {
+        return NextResponse.json({ ok: true, duplicate: true, eventKey });
+      }
+      if (existingEvt) {
+        const staleCutoff = Date.now() - 5 * 60_000;
+        const createdMs = existingEvt.receivedAt ? new Date(existingEvt.receivedAt).getTime() : 0;
+        const canRetry =
+          existingEvt.processingStatus === 'failed' ||
+          (existingEvt.processingStatus === 'received' && createdMs < staleCutoff);
+        if (!canRetry) {
+          return NextResponse.json({ ok: true, duplicate: true, eventKey });
+        }
+        const [reclaimed] = await db
+          .update(billingWebhookEvents)
+          .set({ processingStatus: 'received', errorMessage: null, processedAt: null })
+          .where(
+            and(
+              eq(billingWebhookEvents.id, existingEvt.id),
+              eq(billingWebhookEvents.processingStatus, existingEvt.processingStatus)
+            )
+          )
+          .returning();
+        if (!reclaimed) {
+          return NextResponse.json({ ok: true, duplicate: true, eventKey });
+        }
+        evtRow = reclaimed;
+      } else {
+        return NextResponse.json({ ok: true, duplicate: true, eventKey });
+      }
     }
 
+    claimedEvtId = evtRow.id;
     const markEvent = async (status: 'processed' | 'ignored' | 'failed', errorMessage?: string) => {
       await db
         .update(billingWebhookEvents)
@@ -239,7 +278,7 @@ export async function POST(req: NextRequest) {
               type: 'billing_paid',
               title: `Developer Bundle Activated: ${devOrder.product_id}`,
               body: issuedRawKey
-                ? `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). Save your license key securely (hashed server-side): ${issuedRawKey}. Separate from SaaS plans.`
+                ? `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). License prefix: ${issuedRawKey.slice(0, 14)}…. For your security, plaintext license keys are never stored in notifications — retrieve or rotate your key from Developer Products.`
                 : `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). Separate from SaaS plans.`,
               linkPath: '/developer-products',
             });
@@ -295,11 +334,24 @@ export async function POST(req: NextRequest) {
         .limit(1);
 
       if (!order && metaOrderRef) {
-        [order] = await db
+        const [metaMatched] = await db
           .select()
           .from(billingOrders)
           .where(eq(billingOrders.orderRef, metaOrderRef))
           .limit(1);
+        // Whop recurring renewal payments inherit checkout metadata.order_ref from the initial order.
+        // If that initial order already succeeded with a DIFFERENT paymentId on a recurring membership,
+        // route this payment to the renewal branch below instead of rejecting with foreign_reference.
+        const isInheritedRenewalMeta = Boolean(
+          metaMatched &&
+            metaMatched.status === 'succeeded' &&
+            metaMatched.providerPaymentRef &&
+            metaMatched.providerPaymentRef !== verifiedPayment.paymentId &&
+            verifiedPayment.membershipId
+        );
+        if (!isInheritedRenewalMeta) {
+          order = metaMatched;
+        }
       }
 
       // Check if this payment is a recurring renewal for an existing membership
@@ -363,17 +415,31 @@ export async function POST(req: NextRequest) {
             }
             order = renewalOrder;
           } else if (verifiedPayment.status === 'failed') {
+            // Keep existing access during a 3-day payment-retry grace window before hard downgrade
+            const graceUntil = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+            const existingMeta =
+              memSub.metadata && typeof memSub.metadata === 'object'
+                ? (memSub.metadata as Record<string, unknown>)
+                : {};
             await db.transaction(async (tx) => {
               await tx
                 .update(billingSubscriptions)
-                .set({ status: 'past_due', updatedAt: new Date() })
+                .set({
+                  status: 'past_due',
+                  metadata: { ...existingMeta, gracePeriodUntil: graceUntil.toISOString(), lastRenewalFailurePaymentId: verifiedPayment.paymentId },
+                  updatedAt: new Date(),
+                })
                 .where(eq(billingSubscriptions.id, memSub.id));
-              if (memSub.workspaceType === 'organization') {
-                await syncOrganizationLegacyPlanInTx(tx, memSub.workspaceId, memSub.catalogPriceId, false);
-              }
+              await tx.insert(notifications).values({
+                userId: memSub.ownerUserId,
+                type: 'billing_warning',
+                title: 'Subscription renewal failed — grace period active',
+                body: `Renewal payment (${verifiedPayment.paymentId}) failed. Update your payment method before ${graceUntil.toISOString().slice(0, 10)} to avoid downgrade.`,
+                linkPath: '/billing',
+              });
             });
             await markEvent('processed');
-            return NextResponse.json({ ok: true, renewalFailed: true });
+            return NextResponse.json({ ok: true, renewalFailed: true, gracePeriodUntil: graceUntil.toISOString() });
           } else if (verifiedPayment.status === 'refunded' || verifiedPayment.status === 'disputed') {
             await db.transaction(async (tx) => {
               await tx
@@ -456,6 +522,9 @@ export async function POST(req: NextRequest) {
         }
 
         const isMidCyclePlanChange = order.orderType === 'upgrade';
+        let previousMembershipToCancel: string | null = null;
+        let savedSubId: number | null = null;
+        let savedSubMetadata: Record<string, unknown> = {};
 
         await db.transaction(async (tx) => {
           const [existingSub] = await tx
@@ -469,11 +538,26 @@ export async function POST(req: NextRequest) {
             )
             .limit(1);
 
-          // On mid-cycle upgrade, keep the existing active cycle window so usage is NOT silently reset!
-          const effectiveCycle =
-            isMidCyclePlanChange && existingSub
-              ? resolveActiveCycleWindow(existingSub, new Date())
-              : { cycleStart, cycleEnd };
+          const orderMeta =
+            order.metadata && typeof order.metadata === 'object'
+              ? (order.metadata as Record<string, unknown>)
+              : {};
+          const metaPrevMem =
+            typeof orderMeta.previousMembershipId === 'string' && orderMeta.previousMembershipId.startsWith('mem_')
+              ? orderMeta.previousMembershipId
+              : null;
+          if (isMidCyclePlanChange) {
+            const candidateOld =
+              existingSub?.providerSubscriptionRef && existingSub.providerSubscriptionRef.startsWith('mem_')
+                ? existingSub.providerSubscriptionRef
+                : metaPrevMem;
+            if (candidateOld && candidateOld !== verifiedPayment.membershipId) {
+              previousMembershipToCancel = candidateOld;
+            }
+          }
+
+          // Use the newly verified Whop billing period for the new membership so renewal dates match Whop!
+          const effectiveCycle = { cycleStart, cycleEnd };
 
           const [sub] = await tx
             .insert(billingSubscriptions)
@@ -517,11 +601,17 @@ export async function POST(req: NextRequest) {
             })
             .returning();
 
+          savedSubId = sub.id;
+          savedSubMetadata =
+            sub.metadata && typeof sub.metadata === 'object'
+              ? (sub.metadata as Record<string, unknown>)
+              : {};
+
           if (order.workspaceType === 'organization') {
             await syncOrganizationLegacyPlanInTx(tx, order.workspaceId, planId, true);
           }
 
-          // Sync cycle quota limits (NEVER resets usedValue if the cycle already exists)
+          // Sync cycle quota limits (stock metrics stay on permanent epoch window; monthly metrics stay on billing cycle; NEVER resets usedValue)
           const quotaKeys: QuotaMetric[] = [
             'servers', 'resources', 'releases', 'downloads', 'team_seats', 'storage_bytes',
             'asset_projects', 'campaigns', 'obs_sessions', 'communities', 'community_members',
@@ -529,21 +619,30 @@ export async function POST(req: NextRequest) {
           ];
           for (const metric of quotaKeys) {
             const limit = getQuotaLimitForPlan(planId, metric);
+            const metricWin = resolveMetricCycleWindow(
+              metric,
+              {
+                status: 'active',
+                currentPeriodStart: effectiveCycle.cycleStart,
+                currentPeriodEnd: effectiveCycle.cycleEnd,
+              },
+              effectiveCycle.cycleStart
+            );
             await tx
               .insert(quotaBalances)
               .values({
                 workspaceType: order.workspaceType,
                 workspaceId: order.workspaceId,
                 metric,
-                cycleStart: effectiveCycle.cycleStart,
-                cycleEnd: effectiveCycle.cycleEnd,
+                cycleStart: metricWin.cycleStart,
+                cycleEnd: metricWin.cycleEnd,
                 limitValue: limit,
                 topupValue: 0,
                 usedValue: 0,
               })
               .onConflictDoUpdate({
                 target: [quotaBalances.workspaceType, quotaBalances.workspaceId, quotaBalances.metric, quotaBalances.cycleStart],
-                set: { limitValue: limit, cycleEnd: effectiveCycle.cycleEnd, topupValue: 0, updatedAt: new Date() },
+                set: { limitValue: limit, cycleEnd: metricWin.cycleEnd, topupValue: 0, updatedAt: new Date() },
               });
           }
 
@@ -582,7 +681,49 @@ export async function POST(req: NextRequest) {
             linkPath: '/billing',
           });
         });
-      } else if (outcome.nextSubscriptionStatus && order.subscriptionId) {
+
+        // Cancel the superseded Whop membership AFTER the new upgrade subscription succeeds (prevents double-charging)
+        if (previousMembershipToCancel) {
+          const cancelOldRes = await adapter.cancelMembershipAtPeriodEnd(
+            previousMembershipToCancel,
+            `Superseded by upgrade order ${order.orderRef}.`
+          );
+          if (!cancelOldRes.ok) {
+            if (savedSubId !== null) {
+              await db
+                .update(billingSubscriptions)
+                .set({
+                  metadata: {
+                    ...savedSubMetadata,
+                    pendingCancelOldMembershipId: previousMembershipToCancel,
+                    pendingCancelError: String(cancelOldRes.error || 'Unknown error').slice(0, 240),
+                    pendingCancelRecordedAt: new Date().toISOString(),
+                  },
+                  updatedAt: new Date(),
+                })
+                .where(eq(billingSubscriptions.id, savedSubId))
+                .catch(() => {});
+            }
+            await db
+              .insert(notifications)
+              .values({
+                userId: order.ownerUserId,
+                type: 'billing_warning',
+                title: 'Action Needed: Cancel Previous Subscription',
+                body: `Your upgrade to ${planId} is active, but we could not automatically cancel your previous Whop membership (${previousMembershipToCancel}). Please verify in Billing or Whop to avoid double billing.`,
+                linkPath: '/billing',
+              })
+              .catch(() => {});
+            await recordAuditLog({
+              actorUserId: order.ownerUserId,
+              action: 'BILLING_OLD_MEMBERSHIP_CANCEL_FAILED',
+              targetType: 'billing_order',
+              targetId: String(order.id),
+              metadata: { previousMembershipToCancel, error: cancelOldRes.error },
+            });
+          }
+        }
+      } else if (outcome.nextSubscriptionStatus && order.subscriptionId && order.orderType !== 'upgrade') {
         await db.transaction(async (tx) => {
           await tx
             .update(billingSubscriptions)
@@ -718,21 +859,30 @@ export async function POST(req: NextRequest) {
             ];
             for (const metric of quotaKeys) {
               const limit = getQuotaLimitForPlan(mappedPlan, metric);
+              const metricWin = resolveMetricCycleWindow(
+                metric,
+                {
+                  status: nextStatus,
+                  currentPeriodStart: nextPeriodStart,
+                  currentPeriodEnd: nextPeriodEnd,
+                },
+                cycleStart
+              );
               await tx
                 .insert(quotaBalances)
                 .values({
                   workspaceType: existing.workspaceType,
                   workspaceId: existing.workspaceId,
                   metric,
-                  cycleStart,
-                  cycleEnd,
+                  cycleStart: metricWin.cycleStart,
+                  cycleEnd: metricWin.cycleEnd,
                   limitValue: limit,
                   topupValue: 0,
                   usedValue: 0,
                 })
                 .onConflictDoUpdate({
                   target: [quotaBalances.workspaceType, quotaBalances.workspaceId, quotaBalances.metric, quotaBalances.cycleStart],
-                  set: { limitValue: limit, cycleEnd, topupValue: 0, updatedAt: new Date() },
+                  set: { limitValue: limit, cycleEnd: metricWin.cycleEnd, topupValue: 0, updatedAt: new Date() },
                 });
             }
           }
@@ -750,6 +900,7 @@ export async function POST(req: NextRequest) {
             transitionAllowed: statusTransition.ok,
             planId: nextPlanId,
             cancelAtPeriodEnd: mem.cancelAtPeriodEnd,
+            ...(mem.variantId && !mappedPlan ? { unknownVariantId: mem.variantId } : {}),
           },
         });
       }
@@ -761,6 +912,17 @@ export async function POST(req: NextRequest) {
     await markEvent('ignored', `Unhandled event type: ${eventType}`);
     return NextResponse.json({ ok: true, ignored: true });
   } catch (err) {
+    if (claimedEvtId !== null) {
+      await db
+        .update(billingWebhookEvents)
+        .set({
+          processingStatus: 'failed',
+          errorMessage: err instanceof Error ? err.message.slice(0, 500) : 'Unhandled webhook error',
+          processedAt: new Date(),
+        })
+        .where(eq(billingWebhookEvents.id, claimedEvtId))
+        .catch(() => {});
+    }
     logRouteError('Whop webhook processing error', err);
     return NextResponse.json({ error: 'Webhook processing error' }, { status: 500 });
   }

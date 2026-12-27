@@ -27,13 +27,13 @@ function runFxServerTestRunnerSuite(input: string) {
   ].join('\n');
 
   return buildResult(
-    `Built runnable Lua test harness "${suite}" with ${tests.length} test case(s).`,
+    `Generated Lua test harness scaffold "${suite}" with ${tests.length} placeholder test case(s) (assertions must be implemented).`,
     tests.length > 0
-      ? [{ id: 'TST-OK', severity: 'pass', title: `${tests.length} test stub(s) generated`, message: 'Run inside a staging FXServer console (`ensure test_harness`).' }]
+      ? [{ id: 'TST-OK', severity: 'info', title: `${tests.length} scaffold stub(s) generated`, message: 'Replace placeholder `assert(true, ...)` lines with real assertions before running in staging FXServer.' }]
       : [{ id: 'TST-INFO', severity: 'info', title: 'Add `test: <name>` lines', message: 'Provide one test name per line.' }],
-    [{ label: 'Test Cases', value: tests.length, tone: tests.length > 0 ? 'good' : 'neutral' }],
-    ['Execute assertions against a disposable staging database only.'],
-    { label: 'FXServer Lua Test Harness', filename: `${suite}_harness.lua`, output: harness }
+    [{ label: 'Test Stubs', value: tests.length, tone: 'neutral' }],
+    ['Implement real assertions and run against a disposable staging database only.'],
+    { label: 'FXServer Lua Test Scaffold', filename: `${suite}_harness_scaffold.lua`, output: harness }
   );
 }
 
@@ -311,27 +311,27 @@ function runReleaseQaCertificateGen(input: string) {
   const gates = ['unit_tests_passed', 'security_scan_passed', 'lint_passed', 'build_passed', 'desktop_packaging_verified'];
   const passed = gates.filter((g) => kv.get(g) === 'true');
   const pending = gates.filter((g) => kv.get(g) !== 'true');
-  const certStatus = pending.length === 0 ? 'CERTIFIED' : passed.length >= 4 ? 'CONDITIONAL' : 'NOT READY';
+  const certStatus = pending.length === 0 ? 'SELF_DECLARED_OK' : passed.length >= 4 ? 'INCOMPLETE' : 'NOT_READY';
 
   const cert = [
-    `# QA Readiness Certificate — ${kv.get('product') || 'Resource'} v${kv.get('version') || '0.0.0'}`,
-    `**Status:** ${certStatus} (${passed.length}/${gates.length} gates verified)`,
+    `# Self-Declared Release QA Checklist — ${kv.get('product') || 'Resource'} v${kv.get('version') || '0.0.0'}`,
+    `**Status:** ${certStatus} (${passed.length}/${gates.length} gates self-reported true — NOT independently verified)`,
     `**Generated:** ${new Date().toISOString()}`,
     '',
-    ...gates.map((g) => `- [${kv.get(g) === 'true' ? 'x' : ' '}] \`${g}\`: ${kv.get(g) === 'true' ? 'PASS' : 'NOT TESTED / PENDING'}`),
+    ...gates.map((g) => `- [${kv.get(g) === 'true' ? 'x' : ' '}] \`${g}\`: ${kv.get(g) === 'true' ? 'SELF_REPORTED_TRUE' : 'NOT_TESTED / PENDING'}`),
   ].join('\n');
 
   return buildResult(
-    `QA certificate status: ${certStatus} (${passed.length}/${gates.length} gates passed).`,
+    `Self-declared QA checklist status: ${certStatus} (${passed.length}/${gates.length} gates reported true; not independently verified).`,
     pending.length > 0
-      ? pending.map((g) => ({ id: `CERT-${g}`, severity: g === 'desktop_packaging_verified' ? 'info' : 'high', title: `Gate pending: ${g}`, message: 'Marked honestly as NOT TESTED / PENDING in certificate.' }))
-      : [{ id: 'CERT-PASS', severity: 'pass', title: 'All QA gates verified', message: 'Full release certification granted.' }],
+      ? pending.map((g) => ({ id: `CERT-${g}`, severity: g === 'desktop_packaging_verified' ? 'info' : 'high', title: `Gate pending: ${g}`, message: 'Marked honestly as NOT_TESTED / PENDING in checklist.' }))
+      : [{ id: 'CERT-SELF', severity: 'info', title: 'All self-reported gates set to true', message: 'Attach reproducible CI logs and test evidence; self-declared inputs are not independent certification.' }],
     [
-      { label: 'Certificate', value: certStatus, tone: certStatus === 'CERTIFIED' ? 'good' : certStatus === 'CONDITIONAL' ? 'warn' : 'bad' },
-      { label: 'Gates Verified', value: `${passed.length}/${gates.length}`, tone: passed.length >= 4 ? 'good' : 'warn' },
+      { label: 'Checklist Status', value: certStatus, tone: certStatus === 'SELF_DECLARED_OK' ? 'warn' : certStatus === 'INCOMPLETE' ? 'warn' : 'bad' },
+      { label: 'Self-Reported', value: `${passed.length}/${gates.length}`, tone: passed.length >= 4 ? 'good' : 'warn' },
     ],
-    ['Never mark skipped or unverified manual tests as passed in release certificates.'],
-    { label: 'Release QA Certificate Markdown', filename: 'QA_CERTIFICATE.md', output: cert },
+    ['Never treat self-declared booleans as verified release certification without real CI/test logs.'],
+    { label: 'Self-Declared QA Checklist Markdown', filename: 'QA_CHECKLIST_SELF_DECLARED.md', output: cert },
     Math.round((passed.length / gates.length) * 100)
   );
 }

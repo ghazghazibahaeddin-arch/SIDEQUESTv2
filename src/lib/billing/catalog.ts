@@ -519,22 +519,60 @@ const MAPPING_BY_ROLE = new Map<string, UserTypePlanMapping>(
 );
 
 /**
+ * Validates a WHOP_PRICES_JSON price override for a plan.
+ * - Free plan is strictly immutable at 0.
+ * - Paid plans must be positive integers within [50%, 200%] of canonical price unless allowPromo is true.
+ */
+export function parseWhopPriceOverrideMinor(
+  rawJson: string | undefined,
+  planId: PlanId,
+  basePriceMinor: number,
+  options?: { isFree?: boolean; allowPromo?: boolean }
+): { ok: true; value: number | null } | { ok: false; reason: string } {
+  const raw = String(rawJson || '').trim();
+  if (!raw) return { ok: true, value: null };
+  let parsed: Record<string, unknown>;
+  try {
+    const candidate = JSON.parse(raw);
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      return { ok: false, reason: 'WHOP_PRICES_JSON must be a JSON object.' };
+    }
+    parsed = candidate as Record<string, unknown>;
+  } catch {
+    return { ok: false, reason: 'WHOP_PRICES_JSON contains malformed JSON.' };
+  }
+  if (!(planId in parsed)) return { ok: true, value: null };
+  const val = parsed[planId];
+  if (options?.isFree || planId === 'free') {
+    if (val === 0) return { ok: true, value: 0 };
+    return { ok: false, reason: 'Free plan price override must remain 0.' };
+  }
+  if (typeof val !== 'number' || !Number.isInteger(val) || val <= 0) {
+    return { ok: false, reason: `Paid plan "${planId}" price override must be a positive integer (minor units).` };
+  }
+  if (!options?.allowPromo && basePriceMinor > 0) {
+    const minAllowed = Math.ceil(basePriceMinor * 0.5);
+    const maxAllowed = Math.floor(basePriceMinor * 2.0);
+    if (val < minAllowed || val > maxAllowed) {
+      return {
+        ok: false,
+        reason: `Paid plan "${planId}" override (${val}) is outside allowed bounds [${minAllowed}, ${maxAllowed}]. Set WHOP_ALLOW_PRICE_PROMO=true to permit promo pricing.`,
+      };
+    }
+  }
+  return { ok: true, value: val };
+}
+
+/**
  * Optional trusted server-side override via WHOP_PRICES_JSON (e.g. {"creator":900,"server":2900}).
  * NEVER read from client input or NEXT_PUBLIC_*.
  */
-function getServerPriceOverrideMinor(planId: PlanId): number | null {
-  const raw = (process.env.WHOP_PRICES_JSON || '').trim();
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const val = parsed?.[planId];
-    if (typeof val === 'number' && Number.isInteger(val) && val >= 0) {
-      return val;
-    }
-  } catch {
-    // Ignore malformed override JSON and fall back to canonical catalog prices.
-  }
-  return null;
+function getServerPriceOverrideMinor(planId: PlanId, base: PlanDefinition): number | null {
+  const res = parseWhopPriceOverrideMinor(process.env.WHOP_PRICES_JSON, planId, base.monthlyPriceMinor, {
+    isFree: base.isFree,
+    allowPromo: process.env.WHOP_ALLOW_PRICE_PROMO === 'true',
+  });
+  return res.ok ? res.value : null;
 }
 
 export function isValidPlanId(value: unknown): value is PlanId {
@@ -545,7 +583,7 @@ export function resolvePlanById(planId: string): PlanDefinition | null {
   const clean = String(planId || '').trim().toLowerCase();
   if (!isValidPlanId(clean)) return null;
   const base = PLAN_BY_ID.get(clean)!;
-  const override = getServerPriceOverrideMinor(clean);
+  const override = getServerPriceOverrideMinor(clean, base);
   if (override !== null && !base.isFree) {
     return { ...base, monthlyPriceMinor: override };
   }

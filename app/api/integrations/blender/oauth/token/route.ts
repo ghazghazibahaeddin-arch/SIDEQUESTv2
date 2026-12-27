@@ -90,6 +90,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'PKCE code_verifier check failed.' }, { status: 400 });
     }
 
+    const [userRow] = await db
+      .select({
+        id: users.id,
+        displayName: users.displayName,
+        handle: users.handle,
+        accountStatus: users.accountStatus,
+      })
+      .from(users)
+      .where(eq(users.id, codeRow.userId))
+      .limit(1);
+    if (!userRow || userRow.accountStatus !== 'active') {
+      return NextResponse.json({ error: 'Account is not active.' }, { status: 403 });
+    }
+
     const [consumedCode] = await db
       .update(blenderOauthCodes)
       .set({ usedAt: new Date() })
@@ -118,11 +132,11 @@ export async function POST(req: NextRequest) {
       })
       .returning();
 
-    const [userRow] = await db
-      .select({ id: users.id, displayName: users.displayName, handle: users.handle })
-      .from(users)
-      .where(eq(users.id, codeRow.userId))
-      .limit(1);
+    const safeUserRow = {
+      id: userRow.id,
+      displayName: userRow.displayName,
+      handle: userRow.handle,
+    };
 
     await recordAuditLog({
       actorUserId: codeRow.userId,
@@ -139,7 +153,7 @@ export async function POST(req: NextRequest) {
       expires_in: expiresInSec,
       scope: scopes.join(' '),
       sessionId: session.id,
-      user: userRow || null,
+      user: safeUserRow,
     });
   } catch (err) {
     if (classifyDatabaseSetupError(err)) {

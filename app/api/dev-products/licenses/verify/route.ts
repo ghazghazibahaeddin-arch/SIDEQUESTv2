@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index';
 import { checkEndpointRateLimit } from '@/src/lib/rate-limit';
 import { parseJsonBody } from '@/src/lib/validation';
+import { DEVELOPER_PRODUCTS } from '@/src/lib/dev-products/catalog';
 import {
   evaluateLicenseActivationAllowed,
   hashDeviceFingerprint,
@@ -73,64 +74,125 @@ export async function POST(req: NextRequest) {
   const deviceLabel = (body.deviceLabel || 'Windows Device').trim().slice(0, 80);
   const osPlatform = (body.osPlatform || 'windows').trim().slice(0, 32);
 
+  const requestedProductId = body.productId.trim().toUpperCase();
+  const matchedTool = DEVELOPER_PRODUCTS.find((p) => p.productId.toUpperCase() === requestedProductId);
+  const bundleIdCandidate = matchedTool?.bundleId?.toUpperCase() || requestedProductId;
+
   try {
-    const res = await db.execute(sql`
-      SELECT id, owner_user_id, product_id, status, max_devices
-      FROM public.dev_product_licenses
-      WHERE license_key_hash = ${keyHash} AND product_id = ${body.productId.trim().toUpperCase()}
-      LIMIT 1
-    `);
-    const row = (res.rows?.[0] || null) as
-      | { id: number; owner_user_id: number; product_id: string; status: string; max_devices: number }
-      | null;
-
-    if (!row) {
-      return NextResponse.json({ valid: false, error: 'Invalid license key for this product.' }, { status: 403 });
-    }
-
-    const activation = evaluateLicenseActivationAllowed(row.status);
-    if (!activation.allowed) {
-      return NextResponse.json({ valid: false, error: activation.reason }, { status: 403 });
-    }
-
-    const existingDevRes = await db.execute(sql`
-      SELECT id, is_active FROM public.dev_product_devices
-      WHERE license_id = ${row.id} AND device_hash = ${deviceHash}
-      LIMIT 1
-    `);
-    const existingDev = (existingDevRes.rows?.[0] || null) as { id: number; is_active: boolean } | null;
-
-    if (!existingDev) {
-      const countRes = await db.execute(sql`
-        SELECT COUNT(*)::int AS cnt FROM public.dev_product_devices
-        WHERE license_id = ${row.id} AND is_active = TRUE
-      `);
-      const activeCount = Number((countRes.rows?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
-      if (activeCount >= row.max_devices) {
-        return NextResponse.json(
-          {
-            valid: false,
-            error: `Device limit (${row.max_devices}) reached. Reset a device from SIDEQUEST Licenses.`,
-          },
-          { status: 403 }
-        );
-      }
-      await db.execute(sql`
-        INSERT INTO public.dev_product_devices (license_id, device_hash, device_label, os_platform, is_active)
-        VALUES (${row.id}, ${deviceHash}, ${deviceLabel}, ${osPlatform}, TRUE)
-      `);
-    } else if (!existingDev.is_active) {
-      return NextResponse.json(
-        { valid: false, error: 'This device was previously reset/deactivated.' },
-        { status: 403 }
-      );
-    } else {
-      await db.execute(sql`
-        UPDATE public.dev_product_devices SET last_verified_at = NOW() WHERE id = ${existingDev.id}
-      `);
-    }
-
     const now = Date.now();
+    // Fail closed if signing secret is missing before touching device activation slots
+    const probeToken = signLicenseVerificationToken({
+      licenseId: 0,
+      productId: requestedProductId,
+      userId: 0,
+      deviceHash,
+      issuedAt: now,
+      expiresAt: now + 60_000,
+      productLine: 'standalone_developer_tool',
+      grantsCfxEntitlement: false,
+    });
+    if (!probeToken) {
+      return NextResponse.json(
+        {
+          valid: false,
+          signedToken: null,
+          signingConfigured: false,
+          error: 'License signing secret is not configured on the server.',
+        },
+        { status: 503 }
+      );
+    }
+
+    const txOutcome = await db.transaction(async (tx) => {
+      const res = await tx.execute(sql`
+        SELECT l.id, l.owner_user_id, l.product_id, l.status, l.max_devices, u.account_status
+        FROM public.dev_product_licenses l
+        JOIN public.users u ON u.id = l.owner_user_id
+        WHERE l.license_key_hash = ${keyHash}
+          AND l.product_id IN (${requestedProductId}, ${bundleIdCandidate})
+        FOR UPDATE OF l
+        LIMIT 1
+      `);
+      const row = (res.rows?.[0] || null) as
+        | {
+            id: number;
+            owner_user_id: number;
+            product_id: string;
+            status: string;
+            max_devices: number;
+            account_status: string;
+          }
+        | null;
+
+      if (!row) {
+        return { ok: false as const, status: 403, error: 'Invalid license key for this product.' };
+      }
+
+      if (row.account_status !== 'active') {
+        return { ok: false as const, status: 403, error: 'License owner account is not active.' };
+      }
+
+      const activation = evaluateLicenseActivationAllowed(row.status);
+      if (!activation.allowed) {
+        return { ok: false as const, status: 403, error: activation.reason };
+      }
+
+      const existingDevRes = await tx.execute(sql`
+        SELECT id, is_active FROM public.dev_product_devices
+        WHERE license_id = ${row.id} AND device_hash = ${deviceHash}
+        LIMIT 1
+      `);
+      const existingDev = (existingDevRes.rows?.[0] || null) as { id: number; is_active: boolean } | null;
+
+      if (!existingDev) {
+        const countRes = await tx.execute(sql`
+          SELECT COUNT(*)::int AS cnt FROM public.dev_product_devices
+          WHERE license_id = ${row.id} AND is_active = TRUE
+        `);
+        const activeCount = Number((countRes.rows?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+        if (activeCount >= row.max_devices) {
+          return {
+            ok: false as const,
+            status: 403,
+            error: `Device limit (${row.max_devices}) reached. Reset a device from SIDEQUEST Licenses.`,
+          };
+        }
+        await tx.execute(sql`
+          INSERT INTO public.dev_product_devices (license_id, device_hash, device_label, os_platform, is_active)
+          VALUES (${row.id}, ${deviceHash}, ${deviceLabel}, ${osPlatform}, TRUE)
+        `);
+      } else if (!existingDev.is_active) {
+        const countRes = await tx.execute(sql`
+          SELECT COUNT(*)::int AS cnt FROM public.dev_product_devices
+          WHERE license_id = ${row.id} AND is_active = TRUE
+        `);
+        const activeCount = Number((countRes.rows?.[0] as { cnt?: number } | undefined)?.cnt ?? 0);
+        if (activeCount >= row.max_devices) {
+          return {
+            ok: false as const,
+            status: 403,
+            error: `Device limit (${row.max_devices}) reached. Reset a device from SIDEQUEST Licenses.`,
+          };
+        }
+        await tx.execute(sql`
+          UPDATE public.dev_product_devices
+          SET is_active = TRUE, device_label = ${deviceLabel}, os_platform = ${osPlatform}, last_verified_at = NOW()
+          WHERE id = ${existingDev.id}
+        `);
+      } else {
+        await tx.execute(sql`
+          UPDATE public.dev_product_devices SET last_verified_at = NOW() WHERE id = ${existingDev.id}
+        `);
+      }
+
+      return { ok: true as const, row };
+    });
+
+    if (!txOutcome.ok) {
+      return NextResponse.json({ valid: false, error: txOutcome.error }, { status: txOutcome.status });
+    }
+
+    const row = txOutcome.row;
     const token = signLicenseVerificationToken({
       licenseId: row.id,
       productId: row.product_id,
@@ -141,6 +203,17 @@ export async function POST(req: NextRequest) {
       productLine: 'standalone_developer_tool',
       grantsCfxEntitlement: false,
     });
+    if (!token) {
+      return NextResponse.json(
+        {
+          valid: false,
+          signedToken: null,
+          signingConfigured: false,
+          error: 'License signing secret is not configured on the server.',
+        },
+        { status: 503 }
+      );
+    }
 
     return NextResponse.json({
       valid: true,
@@ -148,7 +221,7 @@ export async function POST(req: NextRequest) {
       productLine: 'standalone_developer_tool',
       grantsCfxEntitlement: false,
       signedToken: token,
-      signingConfigured: Boolean(token),
+      signingConfigured: true,
     });
   } catch (err) {
     if (classifyDatabaseSetupError(err)) {

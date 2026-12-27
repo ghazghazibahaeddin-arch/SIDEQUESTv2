@@ -148,24 +148,7 @@ export function canUserTriageIssue(
   if (issue.serverId !== null && scope.ownedServerIds.has(issue.serverId)) return true;
   if (issue.resourceId !== null && scope.ownedResourceIds.has(issue.resourceId)) return true;
   if (issue.assetProjectId != null && scope.managedAssetIds?.has(issue.assetProjectId)) return true;
-  // Unlinked public community issues can be triaged by verified server staff/developers/3D artists
-  if (
-    issue.isPublic &&
-    issue.serverId === null &&
-    issue.resourceId === null &&
-    (issue.assetProjectId === null || issue.assetProjectId === undefined)
-  ) {
-    return user.roles.some((r) =>
-      [
-        'Server Owner',
-        'Server Administrator',
-        'Server Staff',
-        'Developer',
-        'Developer Team Member',
-        '3D Artist',
-        'Asset Team Member',
-      ].includes(r)
-    );
-  }
+  // Unlinked public community issues can ONLY be triaged by the reporter, assignees, or platform moderators/admins
+  // (never by self-selected signup roles like "Developer" or "Server Staff").
   return false;
 }

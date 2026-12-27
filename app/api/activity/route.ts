@@ -19,6 +19,11 @@ import {
   type ActivityCategory,
   type ActivityFeedItem,
 } from '@/src/lib/activity.ts';
+import {
+  isOpenPublicResource,
+  isPublicActiveCampaign,
+  isPublicCommunity,
+} from '@/src/lib/resource-access-scope.ts';
 import { desc } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
@@ -85,8 +90,11 @@ export async function GET(req: NextRequest) {
     const userMap = new Map(allUsers.map((u) => [u.id, u]));
     const serverMap = new Map(allServers.map((s) => [s.id, s]));
     const resourceMap = new Map(allResources.map((r) => [r.id, r]));
-    const privateCommunityIds = new Set(
-      allCommunities.filter((c) => c.visibility === 'private').map((c) => c.id)
+    const publicResourceIds = new Set(
+      allResources.filter((r) => isOpenPublicResource(r)).map((r) => r.id)
+    );
+    const publicCommunityIds = new Set(
+      allCommunities.filter((c) => isPublicCommunity(c)).map((c) => c.id)
     );
     const publicIssueMap = new Map(allIssues.filter((i) => i.isPublic).map((i) => [i.id, i]));
 
@@ -151,8 +159,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 4. Developer Resource Releases
+    // 4. Developer Resource Releases (strictly public, free, non-gated resources only)
     for (const rel of allReleases) {
+      if (!publicResourceIds.has(rel.resourceId)) continue;
       const res = resourceMap.get(rel.resourceId);
       const author = userMap.get(rel.publishedByUserId);
       rawItems.push({
@@ -171,8 +180,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 5. Compatibility Lab Test Runs
+    // 5. Compatibility Lab Test Runs (strictly public, free, non-gated resources only)
     for (const testRun of allTests) {
+      if (!publicResourceIds.has(testRun.resourceId)) continue;
       const res = resourceMap.get(testRun.resourceId);
       const tester = userMap.get(testRun.testedByUserId);
       rawItems.push({
@@ -209,16 +219,16 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 7. Community Events (exclude private-community events)
+    // 7. Community Events (strictly global or explicitly public communities)
     for (const ev of allEvents) {
-      if (ev.communityId && privateCommunityIds.has(ev.communityId)) continue;
+      if (ev.communityId && !publicCommunityIds.has(ev.communityId)) continue;
       const creator = userMap.get(ev.creatorId);
       rawItems.push({
         id: `event-${ev.id}`,
         category: 'social',
         eventType: 'community_event',
         title: `Event: ${ev.title}`,
-        summary: `${ev.eventType} · ${ev.attendeeCount} registered · ${ev.locationOrLink || 'Online'}`,
+        summary: `${ev.eventType} · ${ev.attendeeCount} registered`,
         actorLabel: creator ? creator.displayName : 'Community Host',
         entityType: 'Event',
         entityId: String(ev.id),
@@ -228,11 +238,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 8. Server Status / Registration Events (public servers only; telemetry gated on publicDiagnosticsOptIn)
+    // 8. Server Status / Registration Events (strictly publicStatusEnabled === true; telemetry gated on publicDiagnosticsOptIn)
     for (const srv of allServers) {
-      if (srv.publicStatusEnabled === false) continue;
+      if (srv.publicStatusEnabled !== true) continue;
       const owner = userMap.get(srv.ownerId);
-      const telemetryText = srv.publicDiagnosticsOptIn
+      const telemetryText = srv.publicDiagnosticsOptIn === true
         ? ` · CPU ${srv.cpuUsage}% / ${srv.networkLatencyMs}ms`
         : '';
       rawItems.push({
@@ -251,8 +261,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // 9. Creator Campaigns
+    // 9. Creator Campaigns (strictly active and within start/end window)
     for (const camp of allCampaigns) {
+      if (!isPublicActiveCampaign(camp)) continue;
       const creator = userMap.get(camp.creatorId);
       rawItems.push({
         id: `campaign-${camp.id}`,

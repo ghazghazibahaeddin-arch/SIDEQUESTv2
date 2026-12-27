@@ -394,12 +394,21 @@ export function BillingView() {
         setErrorMsg(json.error || 'Unable to start Whop checkout.');
         return;
       }
-      if (json.freePlanActivated) {
+      if (res.status === 202 || json.scheduledDowngrade) {
+        const effectiveLabel = json.effectiveAt
+          ? new Date(json.effectiveAt).toLocaleDateString()
+          : 'the end of your current paid period';
+        setFeedback(`Downgrade to Free scheduled for ${effectiveLabel}. Your paid access remains active until then.`);
+        setUpgradeModal(null);
+        void loadBilling();
+      } else if (json.freePlanActivated) {
         setFeedback(`Activated ${plan.name} ($0/mo).`);
         setUpgradeModal(null);
         void loadBilling();
-      } else if (json.checkoutUrl) {
-        window.location.href = json.checkoutUrl;
+      } else if (typeof json.checkoutUrl === 'string' && /^https?:\/\//i.test(json.checkoutUrl.trim())) {
+        window.location.href = json.checkoutUrl.trim();
+      } else {
+        setErrorMsg('Received an invalid checkout redirect URL from the server.');
       }
     } finally {
       setBusyPlanId(null);

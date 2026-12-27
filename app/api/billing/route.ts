@@ -39,6 +39,7 @@ import {
   transitionSubscriptionStatus,
   type SubscriptionStatus,
 } from '@/src/lib/billing/integrity.ts';
+import { PERSISTENT_STOCK_METRICS } from '@/src/lib/billing/quota-store.ts';
 import { isPlatformAdmin } from '@/src/lib/rbac.ts';
 import { resolveRequestOrigin } from '@/src/lib/oauth.ts';
 import { parseJsonBody, parsePositiveInt } from '@/src/lib/validation.ts';
@@ -287,17 +288,17 @@ export async function GET(req: NextRequest) {
     const currentPlan = resolvePlanById(currentPlanId)!;
     const { cycleStart, cycleEnd } = resolveActiveCycleWindow(activeWsSub, new Date());
 
-    // STRICTLY select quota balances matching the active subscription cycle only!
-    // Historical or out-of-order rows from earlier cycles can NEVER override current balance.
+    // Match monthly metrics strictly to the active cycle, and stock metrics to the permanent epoch window.
     const activeCycleStartMs = cycleStart.getTime();
-    const currentCycleRows = quotas
-      .filter((q) => {
-        const qStart = q.cycleStart instanceof Date ? q.cycleStart.getTime() : new Date(q.cycleStart).getTime();
-        return Number.isFinite(qStart) && qStart === activeCycleStartMs;
-      });
+    const stockCycleStartMs = Date.parse('2020-01-01T00:00:00.000Z');
     const usedByMetric = new Map<string, number>();
-    for (const q of currentCycleRows) {
-      usedByMetric.set(q.metric, Math.max(0, Number(q.usedValue) || 0));
+    for (const q of quotas) {
+      const qStart = q.cycleStart instanceof Date ? q.cycleStart.getTime() : new Date(q.cycleStart).getTime();
+      if (!Number.isFinite(qStart)) continue;
+      const isStock = PERSISTENT_STOCK_METRICS.has(q.metric as QuotaMetric);
+      if ((isStock && qStart === stockCycleStartMs) || (!isStock && qStart === activeCycleStartMs)) {
+        usedByMetric.set(q.metric, Math.max(0, Number(q.usedValue) || 0));
+      }
     }
 
     const quotaSummary = (Object.keys(currentPlan.quotas) as QuotaMetric[]).map((metric) => {
@@ -377,8 +378,8 @@ export async function GET(req: NextRequest) {
         configured: adapter.isConfigured(),
         productConfigured: adapter.isProductConfigured(),
         mode: adapter.getMode(),
-        missingConfigVars: adapter.getMissingConfigVars(),
-        missingPlanMappings: adapter.getMissingPlanMappings({ includeFree: false }),
+        missingConfigVars: isPlatformAdmin(user.roles) ? adapter.getMissingConfigVars() : [],
+        missingPlanMappings: isPlatformAdmin(user.roles) ? adapter.getMissingPlanMappings({ includeFree: false }) : [],
         freePlanVariantOptional: true,
         freePlanVariantConfigured: Boolean((process.env.WHOP_PLAN_ID_FREE || '').trim()),
         supportsAutomatedRecurring: adapter.supportsAutomatedRecurring,
@@ -478,10 +479,20 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Verify ownership strictly (invited seat members are NOT billed separately)
+      // Verify ownership strictly (non-owners & invited seat members CANNOT manage or downgrade workspace billing)
       const access = await resolveWorkspaceAccess({ userId: user.id, workspaceType, workspaceId });
       if (!access.exists) {
         return NextResponse.json({ error: 'Workspace not found.' }, { status: 404 });
+      }
+      if (!access.isOwner && !isPlatformAdmin(user.roles)) {
+        return NextResponse.json(
+          {
+            error: access.isMember
+              ? 'Your team seat is covered by the workspace Billing Owner. Only the owner can change plans.'
+              : 'Forbidden: you do not own this workspace.',
+          },
+          { status: 403 }
+        );
       }
 
       const [existingSub] = await db
@@ -560,8 +571,67 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Free plan activates directly without calling Whop (preserves legacy org sync in same tx)
+      // Free plan activates directly when no active paid period exists; otherwise schedule downgrade at period end (HTTP 202)
       if (plan.isFree || plan.monthlyPriceMinor === 0) {
+        const hasActivePaidPeriod = Boolean(
+          existingSub &&
+            existingSub.catalogPriceId !== 'free' &&
+            hasActiveEntitlementPeriod(existingSub)
+        );
+        if (hasActivePaidPeriod && existingSub) {
+          if (existingSub.providerSubscriptionRef && existingSub.providerSubscriptionRef.startsWith('mem_')) {
+            const cancelAdapter = getPaymentProviderAdapter();
+            const cancelRes = await cancelAdapter.cancelMembershipAtPeriodEnd(
+              existingSub.providerSubscriptionRef,
+              'Workspace downgraded to Free plan from SIDEQUEST Billing.'
+            );
+            if (!cancelRes.ok || !cancelRes.cancelAtPeriodEnd) {
+              return NextResponse.json(
+                {
+                  error:
+                    cancelRes.error ||
+                    'Could not confirm cancellation of the active Whop subscription before scheduling downgrade to Free.',
+                },
+                { status: 502 }
+              );
+            }
+          }
+          const [scheduled] = await db
+            .update(billingSubscriptions)
+            .set({
+              cancelAtPeriodEnd: true,
+              canceledAt: existingSub.canceledAt ?? new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(billingSubscriptions.id, existingSub.id))
+            .returning();
+          const effectiveAt = (scheduled.currentPeriodEnd ?? new Date()).toISOString();
+          await recordAuditLog({
+            actorUserId: user.id,
+            action: 'BILLING_DOWNGRADE_SCHEDULED',
+            targetType: 'billing_subscription',
+            targetId: String(scheduled.id),
+            metadata: {
+              workspaceType,
+              workspaceId,
+              currentPlanId: scheduled.catalogPriceId,
+              targetPlanId: 'free',
+              effectiveAt,
+            },
+          });
+          return NextResponse.json(
+            {
+              ok: true,
+              scheduledDowngrade: true,
+              effectiveAt,
+              currentPlanId: scheduled.catalogPriceId,
+              targetPlanId: 'free',
+              subscription: scheduled,
+            },
+            { status: 202 }
+          );
+        }
+
         const { cycleStart, cycleEnd } = resolveActiveCycleWindow(null, new Date());
         const sub = await db.transaction(async (tx) => {
           const [savedSub] = existingSub
@@ -574,6 +644,7 @@ export async function POST(req: NextRequest) {
                   tier: 'free',
                   status: 'active',
                   provider: 'whop',
+                  providerSubscriptionRef: null,
                   currency: 'USD',
                   amountMinor: 0,
                   cancelAtPeriodEnd: false,
@@ -623,13 +694,16 @@ export async function POST(req: NextRequest) {
       const adapter = getPaymentProviderAdapter();
       const missing = adapter.getMissingConfigVars(plan.planId);
 
-      // Fail closed honestly if Whop Sandbox/Production secrets or plan mapping are missing
+      // Fail closed honestly if Whop Sandbox/Production secrets or plan mapping are missing (hide env names from non-admins)
       if (missing.length > 0) {
+        const adminCaller = isPlatformAdmin(user.roles);
         return NextResponse.json(
           {
-            error: `Whop payment gateway is BLOCKED (missing server config): ${missing.join(', ')}.`,
+            error: adminCaller
+              ? `Whop payment gateway is BLOCKED (missing server config): ${missing.join(', ')}.`
+              : 'Billing checkout is temporarily unavailable. Please contact support.',
             blocked: true,
-            missingConfigVars: missing,
+            ...(adminCaller ? { missingConfigVars: missing } : {}),
             serverQuotedOrder: {
               orderRef,
               planId: plan.planId,
@@ -643,16 +717,34 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      // Prevent charging a mismatched price if WHOP_PRICES_JSON diverges from Whop's actual variant price (#23)
+      if ((process.env.WHOP_PRICES_JSON || '').trim()) {
+        const priceCheck = await adapter.verifyPlanVariantPrice(plan.planId, plan.monthlyPriceMinor);
+        if (!priceCheck.ok) {
+          return NextResponse.json(
+            {
+              error: isPlatformAdmin(user.roles)
+                ? priceCheck.error
+                : 'Plan pricing is currently being synchronized. Please try again shortly.',
+              blocked: true,
+            },
+            { status: 503 }
+          );
+        }
+      }
+
       const whopPlanId = getWhopPlanIdForPlan(plan.planId)!;
+      const isUpgradeOrder = dedup.orderType === 'upgrade';
       const [order] = await db
         .insert(billingOrders)
         .values({
           orderRef,
           ownerUserId: user.id,
-          subscriptionId: existingSub?.id ?? null,
+          // Never bind a pending upgrade order directly to an active subscription, so a failed/abandoned upgrade cannot revoke existing access.
+          subscriptionId: isUpgradeOrder ? null : (existingSub?.id ?? null),
           workspaceType,
           workspaceId,
-          orderType: dedup.orderType === 'upgrade' ? 'upgrade' : 'subscription',
+          orderType: isUpgradeOrder ? 'upgrade' : 'subscription',
           catalogPriceId: plan.planId,
           priceVersion: plan.priceVersion,
           quantity: 1,
@@ -666,6 +758,8 @@ export async function POST(req: NextRequest) {
             workspaceType,
             workspaceId,
             expectedPriceMinor: plan.monthlyPriceMinor,
+            previousSubscriptionId: existingSub?.id ?? null,
+            previousMembershipId: existingSub?.providerSubscriptionRef ?? null,
           },
         })
         .returning();
@@ -696,11 +790,15 @@ export async function POST(req: NextRequest) {
         .update(billingOrders)
         .set({
           metadata: {
+            ...(order.metadata && typeof order.metadata === 'object' ? (order.metadata as Record<string, unknown>) : {}),
             planId: plan.planId,
             whopPlanId: checkout.whopPlanId,
             checkoutConfigId: checkout.checkoutConfigId,
             workspaceType,
             workspaceId,
+            expectedPriceMinor: plan.monthlyPriceMinor,
+            previousSubscriptionId: existingSub?.id ?? null,
+            previousMembershipId: existingSub?.providerSubscriptionRef ?? null,
           },
           updatedAt: new Date(),
         })
@@ -756,13 +854,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: transition.error }, { status: 400 });
       }
 
-      // If backed by a Whop membership, cancel auto-renewal at period end via SDK
+      // If backed by a Whop membership, cancel auto-renewal at period end via SDK and confirm flag
       if (sub.providerSubscriptionRef && sub.providerSubscriptionRef.startsWith('mem_')) {
         const adapter = getPaymentProviderAdapter();
         const canceled = await adapter.cancelMembershipAtPeriodEnd(sub.providerSubscriptionRef);
-        if (!canceled.ok) {
+        if (!canceled.ok || !canceled.cancelAtPeriodEnd) {
           return NextResponse.json(
-            { error: canceled.error || 'Failed to cancel renewal at Whop.' },
+            { error: canceled.error || 'Could not confirm cancellation of renewal at Whop.' },
             { status: 502 }
           );
         }

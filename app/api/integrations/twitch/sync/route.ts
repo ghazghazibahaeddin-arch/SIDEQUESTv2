@@ -6,6 +6,7 @@ import { getProviderCredentials } from '@/src/lib/oauth.ts';
 import { ensureValidOAuthAccessToken, dispatchDiscordAutomationWebhook } from '@/src/lib/integrations.ts';
 import { mapTwitchClipToStudioDraft, sanitizeFeaturedMediaLink } from '@/src/lib/integration-utils.ts';
 import { canManageServerRow, isModeratorRole } from '@/src/lib/rbac.ts';
+import { hasCreatorStudioAccess } from '@/src/lib/billing/entitlements.ts';
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 import { parseJsonBody, parsePositiveInt } from '@/src/lib/validation.ts';
 import { and, eq } from 'drizzle-orm';
@@ -100,12 +101,19 @@ export async function GET(req: NextRequest) {
       fetchTwitchHelix(`clips?broadcaster_id=${encodeURIComponent(broadcasterId)}&first=8`, tokenResult.accessToken!, creds.clientId),
     ]);
 
-    const streamJson = streamRes.ok ? await streamRes.json().catch(() => ({})) : {};
-    const clipsJson = clipsRes.ok ? await clipsRes.json().catch(() => ({})) : {};
-    const liveStream = streamJson?.data?.[0] || null;
-    const rawClips = Array.isArray(clipsJson?.data) ? clipsJson.data : [];
+    const partialErrors: string[] = [];
+    const streamJson = streamRes.ok ? await streamRes.json().catch(() => null) : null;
+    const clipsJson = clipsRes.ok ? await clipsRes.json().catch(() => null) : null;
+    if (!streamRes.ok || !streamJson) {
+      partialErrors.push(`streams:${streamRes.status}`);
+    }
+    if (!clipsRes.ok || !clipsJson) {
+      partialErrors.push(`clips:${clipsRes.status}`);
+    }
+    const liveStream = streamJson ? (streamJson?.data?.[0] || null) : null;
+    const rawClips = clipsJson && Array.isArray(clipsJson?.data) ? clipsJson.data : null;
 
-    const clips = rawClips.map((c: Record<string, unknown>) => ({
+    const clips = (rawClips || []).map((c: Record<string, unknown>) => ({
       id: String(c.id || ''),
       title: String(c.title || 'Twitch Clip'),
       url: String(c.url || ''),
@@ -121,12 +129,19 @@ export async function GET(req: NextRequest) {
       ...twitchInt.config,
       target: String(me.login),
       broadcasterType: String(me.broadcaster_type || 'creator'),
-      streamLive: liveStream ? 'true' : 'false',
-      streamTitle: liveStream ? String(liveStream.title || '').slice(0, 140) : '',
-      gameName: liveStream ? String(liveStream.game_name || 'Grand Theft Auto V') : '',
-      viewerCount: liveStream ? String(liveStream.viewer_count ?? 0) : '0',
-      clipCount: String(clips.length),
+      ...(streamJson
+        ? {
+            streamLive: liveStream ? 'true' : 'false',
+            streamTitle: liveStream ? String(liveStream.title || '').slice(0, 140) : '',
+            gameName: liveStream ? String(liveStream.game_name || 'Grand Theft Auto V') : '',
+            viewerCount: liveStream ? String(liveStream.viewer_count ?? 0) : '0',
+          }
+        : {}),
+      ...(rawClips !== null ? { clipCount: String(clips.length) } : {}),
     };
+
+    const lastError =
+      partialErrors.length > 0 ? `Partial Twitch Helix sync failure (${partialErrors.join(', ')})` : null;
 
     await db
       .update(integrations)
@@ -135,12 +150,14 @@ export async function GET(req: NextRequest) {
         providerUsername: String(me.login),
         config: nextConfig,
         lastSyncAt: new Date(),
-        lastError: null,
+        lastError,
       })
       .where(eq(integrations.id, twitchInt.id));
 
     return NextResponse.json({
-      ok: true,
+      ok: partialErrors.length === 0,
+      degraded: partialErrors.length > 0,
+      partialErrors,
       tokenRefreshed: tokenResult.refreshed,
       profile: {
         id: broadcasterId,
@@ -150,15 +167,24 @@ export async function GET(req: NextRequest) {
         profileImageUrl: String(me.profile_image_url || ''),
         channelUrl: `https://twitch.tv/${me.login}`,
       },
-      stream: liveStream
-        ? {
-            live: true,
-            title: String(liveStream.title || ''),
-            gameName: String(liveStream.game_name || ''),
-            viewerCount: Number(liveStream.viewer_count || 0),
-            startedAt: String(liveStream.started_at || ''),
-          }
-        : { live: false, title: '', gameName: '', viewerCount: 0, startedAt: null },
+      stream: streamJson
+        ? liveStream
+          ? {
+              live: true,
+              title: String(liveStream.title || ''),
+              gameName: String(liveStream.game_name || ''),
+              viewerCount: Number(liveStream.viewer_count || 0),
+              startedAt: String(liveStream.started_at || ''),
+            }
+          : { live: false, title: '', gameName: '', viewerCount: 0, startedAt: null }
+        : {
+            live: nextConfig.streamLive === 'true',
+            stale: true,
+            title: nextConfig.streamTitle || '',
+            gameName: nextConfig.gameName || '',
+            viewerCount: Number(nextConfig.viewerCount || 0),
+            startedAt: null,
+          },
       clips,
     });
   } catch (err) {
@@ -193,6 +219,13 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || '');
 
     if (action === 'import_clip') {
+      const studioAccess = await hasCreatorStudioAccess(user);
+      if (!studioAccess.allowed) {
+        return NextResponse.json(
+          { error: studioAccess.reason, upgradeRequired: true, requiredPlan: 'creator' },
+          { status: 403 }
+        );
+      }
       const clip = body.clip || {};
       const verifiedClip = sanitizeFeaturedMediaLink({
         provider: 'twitch',

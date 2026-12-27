@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
+import { compareSemver } from '@/src/lib/semver.ts';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import {
   assetProjects,
@@ -24,8 +26,19 @@ import { parseJsonBody, parsePositiveInt, sanitizeHttpUrl, SEMVER_VALID_RE } fro
 import { logRouteError } from '@/src/lib/safe-log.ts';
 import { isGlobalModeratorOrAdmin } from '@/src/lib/issue-access.ts';
 import { isValidPlanId } from '@/src/lib/billing/catalog.ts';
-import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
-import { canManageResourceRow, canUserActInOrg, canViewAssetProject, resolveUserAccessScope } from '@/src/lib/rbac.ts';
+import {
+  consumeWorkspaceQuotaAtomicWithTx,
+  IdempotencyConflictError,
+  QuotaExceededError,
+} from '@/src/lib/billing/quota-store.ts';
+import { canManageResourceRow, canManageServerRow, canUserActInOrg, canViewAssetProject, resolveUserAccessScope } from '@/src/lib/rbac.ts';
+import { evaluateResourceDownloadAccess } from '@/src/lib/resource-access.ts';
+import {
+  buildCallerResourceScopeContext,
+  isOpenPublicResource,
+  resolveResourceVisibilityAndAccess,
+  sanitizeResourceForStorefront,
+} from '@/src/lib/resource-access-scope.ts';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +82,19 @@ function normalizeDependencySpecs(
   return { specs, names: specs.map((s) => s.name) };
 }
 
+const MAX_GUIDE_CHARS = 20_000;
+
+function sanitizeGithubRepoField(raw: unknown): string | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s)) return s.slice(0, 120);
+  const ghUrl = sanitizeHttpUrl(s, 300);
+  if (ghUrl && /^https:\/\/(?:www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/.*)?$/i.test(ghUrl)) {
+    return ghUrl;
+  }
+  return null;
+}
+
 function normalizeImageUrls(rawUrls: unknown): string[] {
   if (!Array.isArray(rawUrls)) return [];
   const clean: string[] = [];
@@ -108,25 +134,39 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: 'Resource manifest not found' }, { status: 404 });
       }
       const callerForManifest = await verifyBearerUser(req);
-      const isPublicOpen =
-        resRow.visibility === 'public' &&
-        !resRow.requiresEntitlement &&
-        Number(resRow.priceMinor || 0) === 0 &&
-        !resRow.planTierRequired;
-      const isOwnerOrMod = Boolean(
-        callerForManifest &&
-          (resRow.developerId === callerForManifest.id ||
-            isGlobalModeratorOrAdmin(callerForManifest.roles) ||
-            (resRow.organizationId && (await canUserActInOrg(callerForManifest.id, resRow.organizationId))))
+      const manifestScope = await resolveUserAccessScope(callerForManifest?.id);
+      const manifestCtx = await buildCallerResourceScopeContext(
+        callerForManifest
+          ? { id: callerForManifest.id, roles: callerForManifest.roles, accountStatus: callerForManifest.accountStatus }
+          : null,
+        manifestScope.orgIds,
+        new Set()
       );
-      if (!isPublicOpen && !isOwnerOrMod) {
+      const manifestDecision = evaluateResourceDownloadAccess({
+        resource: resRow,
+        caller: callerForManifest
+          ? {
+              id: callerForManifest.id,
+              roles: callerForManifest.roles,
+              accountStatus: callerForManifest.accountStatus,
+              isOrgMember: Boolean(resRow.organizationId && manifestScope.orgIds.has(resRow.organizationId)),
+            }
+          : null,
+        entitlements: manifestCtx.entitlementsByResourceId.get(resRow.id) || [],
+        activePlanTier: manifestCtx.activePlanTier,
+      });
+      if (!manifestDecision.allowed) {
+        if (resRow.visibility === 'private') {
+          return NextResponse.json({ error: 'Resource manifest not found' }, { status: 404 });
+        }
         return NextResponse.json(
           {
-            error: 'This resource manifest is restricted to authorized users.',
+            error: manifestDecision.message,
+            reason: manifestDecision.reason,
             visibility: resRow.visibility,
-            requiresAuth: !callerForManifest,
+            requiresAuth: manifestDecision.httpStatus === 401,
           },
-          { status: callerForManifest ? 403 : 401 }
+          { status: manifestDecision.httpStatus }
         );
       }
       const releases = await db
@@ -181,6 +221,15 @@ export async function GET(req: NextRequest) {
       db.select().from(resourceAssetLinks).orderBy(desc(resourceAssetLinks.createdAt)),
       db.select({ id: assetProjects.id, visibility: assetProjects.visibility, reviewStatus: assetProjects.reviewStatus, status: assetProjects.status }).from(assetProjects),
     ]);
+    const resourceScopeCtx = await buildCallerResourceScopeContext(
+      caller ? { id: caller.id, roles: caller.roles, accountStatus: caller.accountStatus } : null,
+      scope.orgIds,
+      new Set()
+    );
+    const { visibleResourceIds, accessibleResourceIds } = resolveResourceVisibilityAndAccess(
+      allResources,
+      resourceScopeCtx
+    );
     const visibleAssetIds = new Set(
       allAssets
         .filter(
@@ -191,11 +240,17 @@ export async function GET(req: NextRequest) {
         .map((a) => a.id)
     );
     return NextResponse.json({
-      resources: allResources,
-      releases: allReleases.map(sanitizeReleaseForClient),
-      compatibilityTests: allTests,
-      benchmarks: allBenchmarks,
-      resourceAssetLinks: allAssetLinks.filter((l) => visibleAssetIds.has(l.assetProjectId)),
+      resources: allResources
+        .filter((r) => visibleResourceIds.has(r.id))
+        .map((r) => sanitizeResourceForStorefront(r, accessibleResourceIds.has(r.id))),
+      releases: allReleases
+        .filter((r) => accessibleResourceIds.has(r.resourceId))
+        .map(sanitizeReleaseForClient),
+      compatibilityTests: allTests.filter((t) => accessibleResourceIds.has(t.resourceId)),
+      benchmarks: allBenchmarks.filter((b) => accessibleResourceIds.has(b.resourceId)),
+      resourceAssetLinks: allAssetLinks.filter(
+        (l) => visibleAssetIds.has(l.assetProjectId) && accessibleResourceIds.has(l.resourceId)
+      ),
     });
   } catch (err) {
     if (classifyDatabaseSetupError(err)) {
@@ -264,6 +319,31 @@ export async function POST(req: NextRequest) {
 
       const [resRow] = await db.select().from(resources).where(eq(resources.id, resourceId)).limit(1);
       if (!resRow) return NextResponse.json({ error: 'Resource not found' }, { status: 404 });
+      if (!isOpenPublicResource(resRow)) {
+        const scope = await resolveUserAccessScope(user.id);
+        const ctx = await buildCallerResourceScopeContext(
+          { id: user.id, roles: user.roles, accountStatus: user.accountStatus },
+          scope.orgIds,
+          new Set()
+        );
+        const access = evaluateResourceDownloadAccess({
+          resource: resRow,
+          caller: {
+            id: user.id,
+            roles: user.roles,
+            accountStatus: user.accountStatus,
+            isOrgMember: Boolean(resRow.organizationId && scope.orgIds.has(resRow.organizationId)),
+          },
+          entitlements: ctx.entitlementsByResourceId.get(resRow.id) || [],
+          activePlanTier: ctx.activePlanTier,
+        });
+        if (!access.allowed && !isGlobalModeratorOrAdmin(user.roles)) {
+          return NextResponse.json(
+            { error: 'You do not have permission to log benchmarks for this restricted resource.' },
+            { status: 403 }
+          );
+        }
+      }
 
       const [benchmark] = await db
         .insert(resourceBenchmarks)
@@ -457,38 +537,73 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const relQuota = await enforceQuotaGate({
-        workspaceType: targetRes.organizationId ? 'organization' : 'personal',
-        workspaceId: targetRes.organizationId ?? user.id,
-        actorUserId: user.id,
-        metric: 'releases',
-        delta: 1,
-        operationId: `release_publish:${resourceId}:${version}`,
-        reason: `Publish ${targetRes.name} v${version}`,
-        notifyUserId: targetRes.developerId,
-        metadata: { resourceId, version, channel },
-      });
-      if (!relQuota.allowed) {
-        return NextResponse.json(relQuota.body, { status: relQuota.status });
+      const insertReleaseRow = async (txOrDb: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]) => {
+        const [relRow] = await txOrDb
+          .insert(resourceReleases)
+          .values({
+            resourceId,
+            version,
+            channel,
+            releaseNotes,
+            linkedIssueIds,
+            githubTag: body.githubTag ? String(body.githubTag).slice(0, 64) : null,
+            publishedByUserId: user.id,
+          })
+          .returning();
+
+        const shouldPromoteCurrent =
+          channel === 'stable' &&
+          (!targetRes.currentVersion || compareSemver(version, targetRes.currentVersion) > 0);
+        if (shouldPromoteCurrent) {
+          await txOrDb
+            .update(resources)
+            .set({ currentVersion: version, releaseChannel: channel, updatedAt: new Date() })
+            .where(eq(resources.id, resourceId));
+        }
+        return relRow;
+      };
+
+      let release: typeof resourceReleases.$inferSelect;
+      try {
+        release = await db.transaction(async (tx) => {
+          const out = await consumeWorkspaceQuotaAtomicWithTx(tx, {
+            workspaceType: targetRes.organizationId ? 'organization' : 'personal',
+            workspaceId: targetRes.organizationId ?? user.id,
+            actorUserId: user.id,
+            metric: 'releases',
+            delta: 1,
+            operationId: `release_publish:${resourceId}:${version}`,
+            reason: `Publish ${targetRes.name} v${version}`,
+            notifyUserId: targetRes.developerId,
+            metadata: { resourceId, version, channel },
+          });
+          if (!out.decision.allowed) {
+            throw new QuotaExceededError(out, 'releases');
+          }
+          return insertReleaseRow(tx);
+        });
+      } catch (qErr) {
+        if (qErr instanceof QuotaExceededError) {
+          return NextResponse.json(qErr.payload, { status: qErr.status });
+        }
+        if (qErr instanceof IdempotencyConflictError) {
+          return NextResponse.json({ error: qErr.message, idempotencyConflict: true }, { status: 409 });
+        }
+        if (classifyDatabaseSetupError(qErr) === 'schema_missing') {
+          if (process.env.NODE_ENV === 'production') {
+            return NextResponse.json(
+              {
+                error: 'Billing quota schema is not ready in production. Apply pending migrations before proceeding.',
+                setupRequired: true,
+              },
+              { status: 503 }
+            );
+          }
+          release = await insertReleaseRow(db);
+        } else {
+          throw qErr;
+        }
       }
-
-      const [release] = await db
-        .insert(resourceReleases)
-        .values({
-          resourceId,
-          version,
-          channel,
-          releaseNotes,
-          linkedIssueIds,
-          githubTag: body.githubTag ? String(body.githubTag) : null,
-          publishedByUserId: user.id,
-        })
-        .returning();
-
-      await db
-        .update(resources)
-        .set({ currentVersion: version, releaseChannel: channel, updatedAt: new Date() })
-        .where(eq(resources.id, resourceId));
 
       const notifiedUserIds = new Set<number>([user.id]);
 
@@ -648,9 +763,9 @@ export async function POST(req: NextRequest) {
               : existing.artifactCompatibility,
           dependencies: depUpdate ? depUpdate.names : existing.dependencies,
           dependencySpecs: depUpdate ? depUpdate.specs : existing.dependencySpecs,
-          installGuide: body.installGuide !== undefined ? String(body.installGuide) : existing.installGuide,
-          configGuide: body.configGuide !== undefined ? String(body.configGuide) : existing.configGuide,
-          requirements: body.requirements !== undefined ? String(body.requirements) : existing.requirements,
+          installGuide: body.installGuide !== undefined ? String(body.installGuide).slice(0, MAX_GUIDE_CHARS) : existing.installGuide,
+          configGuide: body.configGuide !== undefined ? String(body.configGuide).slice(0, MAX_GUIDE_CHARS) : existing.configGuide,
+          requirements: body.requirements !== undefined ? String(body.requirements).slice(0, MAX_GUIDE_CHARS) : existing.requirements,
           documentationUrl:
             body.documentationUrl !== undefined
               ? sanitizeHttpUrl(body.documentationUrl, 300)
@@ -663,7 +778,8 @@ export async function POST(req: NextRequest) {
             body.officialAcquisitionUrl !== undefined
               ? sanitizeHttpUrl(body.officialAcquisitionUrl, 300)
               : existing.officialAcquisitionUrl,
-          githubRepo: body.githubRepo !== undefined ? (body.githubRepo || null) : existing.githubRepo,
+          githubRepo:
+            body.githubRepo !== undefined ? sanitizeGithubRepoField(body.githubRepo) : existing.githubRepo,
           githubLinked: typeof body.githubLinked === 'boolean' ? body.githubLinked : existing.githubLinked,
           visibility:
             body.visibility === 'public' || body.visibility === 'private' || body.visibility === 'paid'
@@ -735,14 +851,16 @@ export async function POST(req: NextRequest) {
           { status: 403 }
         );
       }
-      await db.update(issues).set({ resourceId: null }).where(eq(issues.resourceId, resourceId));
-      await db.update(tickets).set({ resourceId: null }).where(eq(tickets.resourceId, resourceId));
-      await db.delete(resourceAssetLinks).where(eq(resourceAssetLinks.resourceId, resourceId));
-      await db.delete(resourceBenchmarks).where(eq(resourceBenchmarks.resourceId, resourceId));
-      await db.delete(compatibilityTests).where(eq(compatibilityTests.resourceId, resourceId));
-      await db.delete(serverResources).where(eq(serverResources.resourceId, resourceId));
-      await db.delete(resourceReleases).where(eq(resourceReleases.resourceId, resourceId));
-      await db.delete(resources).where(eq(resources.id, resourceId));
+      await db.transaction(async (tx) => {
+        await tx.update(issues).set({ resourceId: null }).where(eq(issues.resourceId, resourceId));
+        await tx.update(tickets).set({ resourceId: null }).where(eq(tickets.resourceId, resourceId));
+        await tx.delete(resourceAssetLinks).where(eq(resourceAssetLinks.resourceId, resourceId));
+        await tx.delete(resourceBenchmarks).where(eq(resourceBenchmarks.resourceId, resourceId));
+        await tx.delete(compatibilityTests).where(eq(compatibilityTests.resourceId, resourceId));
+        await tx.delete(serverResources).where(eq(serverResources.resourceId, resourceId));
+        await tx.delete(resourceReleases).where(eq(resourceReleases.resourceId, resourceId));
+        await tx.delete(resources).where(eq(resources.id, resourceId));
+      });
       return NextResponse.json({ deleted: true, resourceId });
     }
 
@@ -751,18 +869,53 @@ export async function POST(req: NextRequest) {
       if (!resourceId || !body.framework || !body.fivemArtifact || !body.testScenario) {
         return NextResponse.json({ error: 'Valid test environment fields are required' }, { status: 400 });
       }
-      const [resCheck] = await db.select({ id: resources.id }).from(resources).where(eq(resources.id, resourceId)).limit(1);
+      const [resCheck] = await db.select().from(resources).where(eq(resources.id, resourceId)).limit(1);
       if (!resCheck) {
         return NextResponse.json({ error: 'Resource not found' }, { status: 404 });
+      }
+      if (!isOpenPublicResource(resCheck)) {
+        const scope = await resolveUserAccessScope(user.id);
+        const ctx = await buildCallerResourceScopeContext(
+          { id: user.id, roles: user.roles, accountStatus: user.accountStatus },
+          scope.orgIds,
+          new Set()
+        );
+        const access = evaluateResourceDownloadAccess({
+          resource: resCheck,
+          caller: {
+            id: user.id,
+            roles: user.roles,
+            accountStatus: user.accountStatus,
+            isOrgMember: Boolean(resCheck.organizationId && scope.orgIds.has(resCheck.organizationId)),
+          },
+          entitlements: ctx.entitlementsByResourceId.get(resCheck.id) || [],
+          activePlanTier: ctx.activePlanTier,
+        });
+        if (!access.allowed && !isGlobalModeratorOrAdmin(user.roles)) {
+          return NextResponse.json(
+            { error: 'You do not have permission to submit compatibility tests for this restricted resource.' },
+            { status: 403 }
+          );
+        }
       }
       const compatServerId = body.serverId ? parsePositiveInt(body.serverId) : null;
       if (body.serverId && !compatServerId) {
         return NextResponse.json({ error: 'Invalid serverId' }, { status: 400 });
       }
       if (compatServerId) {
-        const [srvCheck] = await db.select({ id: servers.id }).from(servers).where(eq(servers.id, compatServerId)).limit(1);
+        const [srvCheck] = await db.select().from(servers).where(eq(servers.id, compatServerId)).limit(1);
         if (!srvCheck) {
           return NextResponse.json({ error: 'Referenced FiveM server not found' }, { status: 404 });
+        }
+        const canRefServer =
+          srvCheck.publicStatusEnabled === true ||
+          isGlobalModeratorOrAdmin(user.roles) ||
+          (await canManageServerRow(user.id, srvCheck));
+        if (!canRefServer) {
+          return NextResponse.json(
+            { error: 'You do not have permission to attach compatibility tests to this private server.' },
+            { status: 403 }
+          );
         }
       }
 
@@ -823,7 +976,19 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const slug = `${name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-${Date.now().toString().slice(-4)}`;
+    const slug = `${name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
+
+    let resolvedVisibility: 'public' | 'private' | 'paid' = 'private';
+    if (body.visibility !== undefined && body.visibility !== null && String(body.visibility).trim() !== '') {
+      const rawVis = String(body.visibility).trim().toLowerCase();
+      if (rawVis !== 'public' && rawVis !== 'private' && rawVis !== 'paid') {
+        return NextResponse.json(
+          { error: 'Invalid visibility value. Use public, private, or paid.' },
+          { status: 400 }
+        );
+      }
+      resolvedVisibility = rawVis;
+    }
 
     const organizationId = body.organizationId ? parsePositiveInt(body.organizationId) : null;
     if (body.organizationId && !organizationId) {
@@ -841,67 +1006,94 @@ export async function POST(req: NextRequest) {
       : ['QBCore'];
     const frameworkCompatibility = allowedFrameworks.length > 0 ? allowedFrameworks : ['QBCore'];
 
-    const resQuota = await enforceQuotaGate({
-      workspaceType: organizationId ? 'organization' : 'personal',
-      workspaceId: organizationId ?? user.id,
-      actorUserId: user.id,
-      metric: 'resources',
-      delta: 1,
-      operationId: `resource_create:${user.id}:${slug}`,
-      reason: `Create resource "${name.slice(0, 60)}"`,
-      notifyUserId: user.id,
-      metadata: { slug, organizationId },
-    });
-    if (!resQuota.allowed) {
-      return NextResponse.json(resQuota.body, { status: resQuota.status });
-    }
+    const insertResourceRow = async (txOrDb: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]) => {
+      const [row] = await txOrDb
+        .insert(resources)
+        .values({
+          developerId: user.id,
+          organizationId,
+          name: name.slice(0, 80),
+          slug,
+          description: String(body.description || '').slice(0, 1500),
+          category: String(body.category || 'Scripts').trim().slice(0, 40) || 'Scripts',
+          license: String(body.license || 'MIT').trim().slice(0, 40) || 'MIT',
+          imageUrls: normalizeImageUrls(body.imageUrls),
+          currentVersion: currentVersion.slice(0, 32),
+          releaseChannel: ['stable', 'beta'].includes(String(body.releaseChannel)) ? String(body.releaseChannel) : 'stable',
+          frameworkCompatibility,
+          artifactCompatibility: String(body.artifactCompatibility || '>= 9000').slice(0, 64),
+          dependencies: depInfo.names,
+          dependencySpecs: depInfo.specs,
+          requirements: String(body.requirements || '').slice(0, MAX_GUIDE_CHARS),
+          installGuide: String(body.installGuide || '').slice(0, MAX_GUIDE_CHARS),
+          configGuide: String(body.configGuide || '').slice(0, MAX_GUIDE_CHARS),
+          officialAcquisitionUrl: sanitizeHttpUrl(body.officialAcquisitionUrl, 300),
+          documentationUrl: sanitizeHttpUrl(body.documentationUrl, 300),
+          supportUrl: sanitizeHttpUrl(body.supportUrl, 300),
+          githubRepo: sanitizeGithubRepoField(body.githubRepo),
+          visibility: resolvedVisibility,
+          requiresEntitlement: resolvedVisibility === 'paid' ? true : Boolean(body.requiresEntitlement),
+          priceMinor:
+            Number.isInteger(Number(body.priceMinor)) && Number(body.priceMinor) >= 0
+              ? Number(body.priceMinor)
+              : 0,
+          priceCurrency:
+            typeof body.priceCurrency === 'string' && /^[A-Z]{3}$/.test(body.priceCurrency.trim().toUpperCase())
+              ? body.priceCurrency.trim().toUpperCase()
+              : 'USD',
+          planTierRequired:
+            typeof body.planTierRequired === 'string' &&
+            (isValidPlanId(body.planTierRequired.trim().toLowerCase()) ||
+              body.planTierRequired.trim().toLowerCase() === 'starter' ||
+              body.planTierRequired.trim().toLowerCase() === 'pro')
+              ? body.planTierRequired.trim().toLowerCase()
+              : null,
+        })
+        .returning();
+      return row;
+    };
 
-    const [created] = await db
-      .insert(resources)
-      .values({
-        developerId: user.id,
-        organizationId,
-        name: name.slice(0, 80),
-        slug,
-        description: String(body.description || '').slice(0, 1500),
-        category: String(body.category || 'Scripts').trim().slice(0, 40) || 'Scripts',
-        license: String(body.license || 'MIT').trim().slice(0, 40) || 'MIT',
-        imageUrls: normalizeImageUrls(body.imageUrls),
-        currentVersion: currentVersion.slice(0, 32),
-        releaseChannel: ['stable', 'beta'].includes(String(body.releaseChannel)) ? String(body.releaseChannel) : 'stable',
-        frameworkCompatibility,
-        artifactCompatibility: String(body.artifactCompatibility || '>= 9000').slice(0, 64),
-        dependencies: depInfo.names,
-        dependencySpecs: depInfo.specs,
-        requirements: String(body.requirements || ''),
-        installGuide: String(body.installGuide || ''),
-        configGuide: String(body.configGuide || ''),
-        officialAcquisitionUrl: sanitizeHttpUrl(body.officialAcquisitionUrl, 300),
-        documentationUrl: sanitizeHttpUrl(body.documentationUrl, 300),
-        supportUrl: sanitizeHttpUrl(body.supportUrl, 300),
-        githubRepo: body.githubRepo ? String(body.githubRepo) : null,
-        visibility:
-          body.visibility === 'public' || body.visibility === 'private' || body.visibility === 'paid'
-            ? body.visibility
-            : 'public',
-        requiresEntitlement: body.visibility === 'paid' ? true : Boolean(body.requiresEntitlement),
-        priceMinor:
-          Number.isInteger(Number(body.priceMinor)) && Number(body.priceMinor) >= 0
-            ? Number(body.priceMinor)
-            : 0,
-        priceCurrency:
-          typeof body.priceCurrency === 'string' && /^[A-Z]{3}$/.test(body.priceCurrency.trim().toUpperCase())
-            ? body.priceCurrency.trim().toUpperCase()
-            : 'USD',
-        planTierRequired:
-          typeof body.planTierRequired === 'string' &&
-          (isValidPlanId(body.planTierRequired.trim().toLowerCase()) ||
-            body.planTierRequired.trim().toLowerCase() === 'starter' ||
-            body.planTierRequired.trim().toLowerCase() === 'pro')
-            ? body.planTierRequired.trim().toLowerCase()
-            : null,
-      })
-      .returning();
+    let created: typeof resources.$inferSelect;
+    try {
+      created = await db.transaction(async (tx) => {
+        const out = await consumeWorkspaceQuotaAtomicWithTx(tx, {
+          workspaceType: organizationId ? 'organization' : 'personal',
+          workspaceId: organizationId ?? user.id,
+          actorUserId: user.id,
+          metric: 'resources',
+          delta: 1,
+          operationId: `resource_create:${user.id}:${slug}`,
+          reason: `Create resource "${name.slice(0, 60)}"`,
+          notifyUserId: user.id,
+          metadata: { slug, organizationId },
+        });
+        if (!out.decision.allowed) {
+          throw new QuotaExceededError(out, 'resources');
+        }
+        return insertResourceRow(tx);
+      });
+    } catch (qErr) {
+      if (qErr instanceof QuotaExceededError) {
+        return NextResponse.json(qErr.payload, { status: qErr.status });
+      }
+      if (qErr instanceof IdempotencyConflictError) {
+        return NextResponse.json({ error: qErr.message, idempotencyConflict: true }, { status: 409 });
+      }
+      if (classifyDatabaseSetupError(qErr) === 'schema_missing') {
+        if (process.env.NODE_ENV === 'production') {
+          return NextResponse.json(
+            {
+              error: 'Billing quota schema is not ready in production. Apply pending migrations before proceeding.',
+              setupRequired: true,
+            },
+            { status: 503 }
+          );
+        }
+        created = await insertResourceRow(db);
+      } else {
+        throw qErr;
+      }
+    }
 
     return NextResponse.json({ resource: created }, { status: 201 });
   } catch (err: any) {

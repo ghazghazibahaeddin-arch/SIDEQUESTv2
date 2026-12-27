@@ -30,6 +30,7 @@ import {
 } from '@/src/lib/billing/quota-store.ts';
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 import { parsePositiveInt, SEMVER_VALID_RE } from '@/src/lib/validation.ts';
+import { compareSemver } from '@/src/lib/semver.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -199,14 +200,19 @@ export async function POST(req: NextRequest) {
         }
 
         const [created] = await tx.insert(resourceReleases).values(releaseValues).returning();
-        await tx
-          .update(resources)
-          .set({
-            currentVersion: version,
-            releaseChannel: channel,
-            updatedAt: new Date(),
-          })
-          .where(eq(resources.id, resourceId));
+        const shouldPromoteCurrent =
+          channel === 'stable' &&
+          (!targetRes.currentVersion || compareSemver(version, targetRes.currentVersion) > 0);
+        if (shouldPromoteCurrent) {
+          await tx
+            .update(resources)
+            .set({
+              currentVersion: version,
+              releaseChannel: channel,
+              updatedAt: new Date(),
+            })
+            .where(eq(resources.id, resourceId));
+        }
         return created;
       });
     } catch (txErr) {
@@ -218,14 +224,19 @@ export async function POST(req: NextRequest) {
       if (classifyDatabaseSetupError(txErr) === 'schema_missing') {
         // Fallback ONLY while billing migrations 0011/0012 are not yet applied on staging
         const [created] = await db.insert(resourceReleases).values(releaseValues).returning();
-        await db
-          .update(resources)
-          .set({
-            currentVersion: version,
-            releaseChannel: channel,
-            updatedAt: new Date(),
-          })
-          .where(eq(resources.id, resourceId));
+        const shouldPromoteCurrent =
+          channel === 'stable' &&
+          (!targetRes.currentVersion || compareSemver(version, targetRes.currentVersion) > 0);
+        if (shouldPromoteCurrent) {
+          await db
+            .update(resources)
+            .set({
+              currentVersion: version,
+              releaseChannel: channel,
+              updatedAt: new Date(),
+            })
+            .where(eq(resources.id, resourceId));
+        }
         release = created;
       } else {
         throw txErr;

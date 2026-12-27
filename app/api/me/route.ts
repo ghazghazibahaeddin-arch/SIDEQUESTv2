@@ -530,150 +530,165 @@ export async function DELETE(req: NextRequest) {
   }
 
   try {
-    await revokeSessionFromRequest(req);
     if (user.supabaseUserId) {
       const { createSupabaseAdminClient } = await import('@/src/lib/supabase/server.ts');
       const sbAdmin = createSupabaseAdminClient();
-      if (sbAdmin) {
-        await sbAdmin.auth.admin.deleteUser(user.supabaseUserId).catch(() => {});
+      if (!sbAdmin) {
+        return NextResponse.json(
+          { error: 'Identity provider admin client is unavailable; account deletion aborted to prevent partial removal.' },
+          { status: 503 }
+        );
+      }
+      const { error: authDelError } = await sbAdmin.auth.admin.deleteUser(user.supabaseUserId);
+      if (authDelError) {
+        logRouteError('Supabase Auth user deletion failed', authDelError);
+        return NextResponse.json(
+          { error: 'Failed to delete identity provider account. Please try again later.' },
+          { status: 502 }
+        );
       }
     }
-    await db.delete(authCredentials).where(eq(authCredentials.userId, user.id));
-    await db.delete(integrations).where(eq(integrations.userId, user.id));
-    await db.delete(credentials).where(eq(credentials.userId, user.id));
-    await db.delete(fivemServerKeys).where(eq(fivemServerKeys.createdByUserId, user.id));
-    await db.delete(obsConnections).where(eq(obsConnections.userId, user.id));
-    await db.delete(obsPairingSessions).where(eq(obsPairingSessions.userId, user.id));
-    await db.delete(blenderOauthCodes).where(eq(blenderOauthCodes.userId, user.id));
-    await db.delete(blenderSessions).where(eq(blenderSessions.userId, user.id));
-    await db.delete(youtubeConnections).where(eq(youtubeConnections.userId, user.id));
-    await db.delete(youtubeTranscripts).where(eq(youtubeTranscripts.userId, user.id));
-    await db.delete(foundingMembers).where(eq(foundingMembers.userId, user.id));
-    await db.delete(issueVotes).where(eq(issueVotes.userId, user.id));
-    await db.delete(resourceBenchmarks).where(eq(resourceBenchmarks.testedByUserId, user.id));
-    await db.delete(compatibilityTests).where(eq(compatibilityTests.testedByUserId, user.id));
-    await db.delete(moderationReports).where(eq(moderationReports.reporterId, user.id));
-    await db
-      .update(moderationReports)
-      .set({ reviewerId: null })
-      .where(eq(moderationReports.reviewerId, user.id));
+    await revokeSessionFromRequest(req);
+    await db.transaction(async (tx) => {
+      await tx.delete(authCredentials).where(eq(authCredentials.userId, user.id));
+      await tx.delete(integrations).where(eq(integrations.userId, user.id));
+      await tx.delete(credentials).where(eq(credentials.userId, user.id));
+      await tx.delete(fivemServerKeys).where(eq(fivemServerKeys.createdByUserId, user.id));
+      await tx.delete(obsConnections).where(eq(obsConnections.userId, user.id));
+      await tx.delete(obsPairingSessions).where(eq(obsPairingSessions.userId, user.id));
+      await tx.delete(blenderOauthCodes).where(eq(blenderOauthCodes.userId, user.id));
+      await tx.delete(blenderSessions).where(eq(blenderSessions.userId, user.id));
+      await tx.delete(youtubeConnections).where(eq(youtubeConnections.userId, user.id));
+      await tx.delete(youtubeTranscripts).where(eq(youtubeTranscripts.userId, user.id));
+      await tx.delete(foundingMembers).where(eq(foundingMembers.userId, user.id));
+      await tx.delete(issueVotes).where(eq(issueVotes.userId, user.id));
+      await tx.delete(resourceBenchmarks).where(eq(resourceBenchmarks.testedByUserId, user.id));
+      await tx.delete(compatibilityTests).where(eq(compatibilityTests.testedByUserId, user.id));
+      await tx.delete(moderationReports).where(eq(moderationReports.reporterId, user.id));
+      await tx
+        .update(moderationReports)
+        .set({ reviewerId: null })
+        .where(eq(moderationReports.reviewerId, user.id));
 
-    const userRsvps = await db
-      .select({ eventId: eventRsvps.eventId })
-      .from(eventRsvps)
-      .where(eq(eventRsvps.userId, user.id));
-    if (userRsvps.length > 0) {
-      const eventIds = Array.from(new Set(userRsvps.map((r) => r.eventId)));
-      await db.delete(eventRsvps).where(eq(eventRsvps.userId, user.id));
-      await db
-        .update(communityEvents)
-        .set({ attendeeCount: sql`GREATEST(0, ${communityEvents.attendeeCount} - 1)` })
-        .where(inArray(communityEvents.id, eventIds));
-    }
+      const userRsvps = await tx
+        .select({ eventId: eventRsvps.eventId })
+        .from(eventRsvps)
+        .where(eq(eventRsvps.userId, user.id));
+      if (userRsvps.length > 0) {
+        const eventIds = Array.from(new Set(userRsvps.map((r) => r.eventId)));
+        await tx.delete(eventRsvps).where(eq(eventRsvps.userId, user.id));
+        await tx
+          .update(communityEvents)
+          .set({ attendeeCount: sql`GREATEST(0, ${communityEvents.attendeeCount} - 1)` })
+          .where(inArray(communityEvents.id, eventIds));
+      }
 
-    await db.delete(follows).where(eq(follows.followerId, user.id));
-    await db
-      .delete(friendships)
-      .where(or(eq(friendships.requesterId, user.id), eq(friendships.addresseeId, user.id)));
-    await db.delete(notifications).where(eq(notifications.userId, user.id));
-    await db.delete(clipProjects).where(eq(clipProjects.ownerId, user.id));
-    await db.delete(postReactions).where(eq(postReactions.userId, user.id));
-    await db.delete(postComments).where(eq(postComments.authorId, user.id));
-    await db.delete(posts).where(eq(posts.authorId, user.id));
-    await db.delete(messages).where(eq(messages.senderId, user.id));
-    await db.delete(conversationMembers).where(eq(conversationMembers.userId, user.id));
-    await db.delete(conversations).where(eq(conversations.creatorId, user.id));
-    await db.delete(ticketReplies).where(eq(ticketReplies.authorId, user.id));
-    await db
-      .update(tickets)
-      .set({ assignedToId: null })
-      .where(eq(tickets.assignedToId, user.id));
-    await db.delete(tickets).where(eq(tickets.requesterId, user.id));
-    await db
-      .update(managedClients)
-      .set({ clientUserId: null })
-      .where(eq(managedClients.clientUserId, user.id));
-    await db
-      .update(managedOperations)
-      .set({ requestedByUserId: null })
-      .where(eq(managedOperations.requestedByUserId, user.id));
-    const ownedClients = await db
-      .select({ id: managedClients.id })
-      .from(managedClients)
-      .where(eq(managedClients.ownerId, user.id));
-    if (ownedClients.length > 0) {
-      await db
-        .delete(managedOperations)
-        .where(inArray(managedOperations.clientId, ownedClients.map((c) => c.id)));
-    }
-    await db.delete(managedClients).where(eq(managedClients.ownerId, user.id));
-    await db.delete(managedHostingPlans).where(eq(managedHostingPlans.ownerId, user.id));
+      await tx.delete(follows).where(eq(follows.followerId, user.id));
+      await tx
+        .delete(friendships)
+        .where(or(eq(friendships.requesterId, user.id), eq(friendships.addresseeId, user.id)));
+      await tx.delete(notifications).where(eq(notifications.userId, user.id));
+      await tx.delete(clipProjects).where(eq(clipProjects.ownerId, user.id));
+      await tx.delete(postReactions).where(eq(postReactions.userId, user.id));
+      await tx.delete(postComments).where(eq(postComments.authorId, user.id));
+      await tx.delete(posts).where(eq(posts.authorId, user.id));
+      await tx.delete(messages).where(eq(messages.senderId, user.id));
+      await tx.delete(conversationMembers).where(eq(conversationMembers.userId, user.id));
+      await tx.delete(conversations).where(eq(conversations.creatorId, user.id));
+      await tx.delete(ticketReplies).where(eq(ticketReplies.authorId, user.id));
+      await tx
+        .update(tickets)
+        .set({ assignedToId: null })
+        .where(eq(tickets.assignedToId, user.id));
+      await tx.delete(tickets).where(eq(tickets.requesterId, user.id));
+      await tx
+        .update(managedClients)
+        .set({ clientUserId: null })
+        .where(eq(managedClients.clientUserId, user.id));
+      await tx
+        .update(managedOperations)
+        .set({ requestedByUserId: null })
+        .where(eq(managedOperations.requestedByUserId, user.id));
+      const ownedClients = await tx
+        .select({ id: managedClients.id })
+        .from(managedClients)
+        .where(eq(managedClients.ownerId, user.id));
+      if (ownedClients.length > 0) {
+        await tx
+          .delete(managedOperations)
+          .where(inArray(managedOperations.clientId, ownedClients.map((c) => c.id)));
+      }
+      await tx.delete(managedClients).where(eq(managedClients.ownerId, user.id));
+      await tx.delete(managedHostingPlans).where(eq(managedHostingPlans.ownerId, user.id));
 
-    const ownedAssets = await db
-      .select({ id: assetProjects.id })
-      .from(assetProjects)
-      .where(eq(assetProjects.ownerId, user.id));
-    const ownedAssetIds = ownedAssets.map((a) => a.id);
-    if (ownedAssetIds.length > 0) {
-      await db
-        .delete(blenderAssetVersions)
-        .where(
-          or(
-            eq(blenderAssetVersions.uploadedByUserId, user.id),
-            inArray(blenderAssetVersions.assetProjectId, ownedAssetIds)
-          )
-        );
-    } else {
-      await db
-        .delete(blenderAssetVersions)
-        .where(eq(blenderAssetVersions.uploadedByUserId, user.id));
-    }
-    await db.delete(assetProjects).where(eq(assetProjects.ownerId, user.id));
-    await db.delete(communityMembers).where(eq(communityMembers.userId, user.id));
-    await db.delete(organizationMembers).where(eq(organizationMembers.userId, user.id));
+      const ownedAssets = await tx
+        .select({ id: assetProjects.id })
+        .from(assetProjects)
+        .where(eq(assetProjects.ownerId, user.id));
+      const ownedAssetIds = ownedAssets.map((a) => a.id);
+      if (ownedAssetIds.length > 0) {
+        await tx
+          .delete(blenderAssetVersions)
+          .where(
+            or(
+              eq(blenderAssetVersions.uploadedByUserId, user.id),
+              inArray(blenderAssetVersions.assetProjectId, ownedAssetIds)
+            )
+          );
+      } else {
+        await tx
+          .delete(blenderAssetVersions)
+          .where(eq(blenderAssetVersions.uploadedByUserId, user.id));
+      }
+      await tx.delete(assetProjects).where(eq(assetProjects.ownerId, user.id));
+      await tx.delete(communityMembers).where(eq(communityMembers.userId, user.id));
+      await tx.delete(organizationMembers).where(eq(organizationMembers.userId, user.id));
 
-    await db
-      .update(campaignSubmissions)
-      .set({ participantUserId: null })
-      .where(eq(campaignSubmissions.participantUserId, user.id));
-    await db
-      .update(campaignSubmissions)
-      .set({ reviewedBy: null })
-      .where(eq(campaignSubmissions.reviewedBy, user.id));
-    await db
-      .update(fixVerifications)
-      .set({ verifierUserId: null })
-      .where(eq(fixVerifications.verifierUserId, user.id));
-    await db
-      .update(issueComments)
-      .set({ authorUserId: null })
-      .where(eq(issueComments.authorUserId, user.id));
-    await db
-      .update(issueHistory)
-      .set({ actorUserId: null })
-      .where(eq(issueHistory.actorUserId, user.id));
-    await db
-      .update(issues)
-      .set({ reporterUserId: null })
-      .where(eq(issues.reporterUserId, user.id));
-    await db
-      .update(issues)
-      .set({ assignedStaffId: null })
-      .where(eq(issues.assignedStaffId, user.id));
-    await db
-      .update(issues)
-      .set({ assignedDeveloperId: null })
-      .where(eq(issues.assignedDeveloperId, user.id));
-    await db
-      .update(auditLogs)
-      .set({ actorUserId: null })
-      .where(eq(auditLogs.actorUserId, user.id));
-    await db
-      .update(eventsLog)
-      .set({ actorId: null })
-      .where(eq(eventsLog.actorId, user.id));
+      await tx
+        .update(campaignSubmissions)
+        .set({ participantUserId: null })
+        .where(eq(campaignSubmissions.participantUserId, user.id));
+      await tx
+        .update(campaignSubmissions)
+        .set({ reviewedBy: null })
+        .where(eq(campaignSubmissions.reviewedBy, user.id));
+      await tx
+        .update(fixVerifications)
+        .set({ verifierUserId: null })
+        .where(eq(fixVerifications.verifierUserId, user.id));
+      await tx
+        .update(issueComments)
+        .set({ authorUserId: null })
+        .where(eq(issueComments.authorUserId, user.id));
+      await tx
+        .update(issueHistory)
+        .set({ actorUserId: null })
+        .where(eq(issueHistory.actorUserId, user.id));
+      await tx
+        .update(issues)
+        .set({ reporterUserId: null })
+        .where(eq(issues.reporterUserId, user.id));
+      await tx
+        .update(issues)
+        .set({ assignedStaffId: null })
+        .where(eq(issues.assignedStaffId, user.id));
+      await tx
+        .update(issues)
+        .set({ assignedDeveloperId: null })
+        .where(eq(issues.assignedDeveloperId, user.id));
+      await tx
+        .update(auditLogs)
+        .set({ actorUserId: null })
+        .where(eq(auditLogs.actorUserId, user.id));
+      await tx
+        .update(eventsLog)
+        .set({ actorId: null })
+        .where(eq(eventsLog.actorId, user.id));
+    });
 
-    // Preserve user row anonymity if they own public servers/orgs/communities, or delete cleanly when unreferenced
+    // Preserve user row anonymity if ON DELETE RESTRICT tables (e.g., billing/orders) reference them,
+    // or delete cleanly when unreferenced. Kept outside the cleanup transaction so a 23503 FK error
+    // does not abort the transaction before the anonymization fallback runs.
     try {
       await db.delete(users).where(eq(users.id, user.id));
     } catch {
@@ -682,7 +697,11 @@ export async function DELETE(req: NextRequest) {
         .update(users)
         .set({
           uid: `deleted_${anonSuffix}`,
+          supabaseUserId: null,
           email: `deleted_${anonSuffix}@deleted.local`,
+          emailVerified: false,
+          accountStatus: 'deleted',
+          roles: ['Player'],
           displayName: 'Deleted Account',
           handle: `deleted_${anonSuffix}`,
           bio: '',

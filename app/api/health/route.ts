@@ -94,6 +94,12 @@ export async function GET() {
         storageBackend: 'unavailable',
         rateLimitBackend: rateLimit.backend,
         rateLimitDistributed: rateLimit.distributed,
+        coreReady: false,
+        databaseReady: false,
+        billingReady: false,
+        commerceReady: false,
+        storageReady: false,
+        integrationsReady: false,
         stagingReady: false,
         timestamp,
       },
@@ -127,6 +133,12 @@ export async function GET() {
         storageBackend,
         rateLimitBackend: rateLimit.backend,
         rateLimitDistributed: rateLimit.distributed,
+        coreReady: false,
+        databaseReady: false,
+        billingReady: false,
+        commerceReady: false,
+        storageReady: storageBackend === 'supabase',
+        integrationsReady: false,
         stagingReady: false,
         timestamp,
       },
@@ -149,7 +161,16 @@ export async function GET() {
       'usage_ledger',
     ] as const;
 
-    const [regRes, colRes, m11Res, rlFnRes] = await Promise.all([
+    const COMMERCE_INTEGRATION_TABLES = [
+      'dev_product_orders',
+      'dev_product_licenses',
+      'dev_product_devices',
+      'dev_product_downloads',
+      'blender_upload_grants',
+      'twitch_eventsub_events',
+    ] as const;
+
+    const [regRes, colRes, m11Res, extraRes, rlFnRes] = await Promise.all([
       pool.query<{ table_name: string }>(
         `SELECT table_name FROM information_schema.tables
          WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
@@ -164,6 +185,11 @@ export async function GET() {
         `SELECT table_name FROM information_schema.tables
          WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
         [Array.from(BILLING_ADMIN_0011_TABLES)]
+      ),
+      pool.query<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+        [Array.from(COMMERCE_INTEGRATION_TABLES)]
       ),
       pool.query<{
         args: string;
@@ -204,6 +230,15 @@ export async function GET() {
     const m11Present = new Set(m11Res.rows.map((r) => r.table_name));
     const missingBillingTables = BILLING_ADMIN_0011_TABLES.filter((tbl) => !m11Present.has(tbl));
     const billingSchemaReady = missingBillingTables.length === 0;
+
+    const extraPresent = new Set(extraRes.rows.map((r) => r.table_name));
+    const missingCommerceTables = (['dev_product_orders', 'dev_product_licenses', 'dev_product_devices', 'dev_product_downloads'] as const).filter(
+      (tbl) => !extraPresent.has(tbl)
+    );
+    const missingIntegrationTables = (['blender_upload_grants', 'twitch_eventsub_events'] as const).filter(
+      (tbl) => !extraPresent.has(tbl)
+    );
+
     const missingWhopVars: string[] = [];
     if (!(process.env.WHOP_API_KEY || '').trim()) missingWhopVars.push('WHOP_API_KEY');
     if (!(process.env.WHOP_ACCOUNT_ID || '').trim()) missingWhopVars.push('WHOP_ACCOUNT_ID');
@@ -220,6 +255,24 @@ export async function GET() {
     ];
     const missingWhopPlanMappings = whopPaidPlanEnvVars.filter((k) => !(process.env[k] || '').trim());
     const freePlanVariantConfigured = Boolean((process.env.WHOP_PLAN_ID_FREE || '').trim());
+
+    const databaseReady = schemaReady;
+    const storageReady = storageBackend === 'supabase';
+    const coreReady =
+      secrets.sidequestEnvValid &&
+      schemaReady &&
+      supabaseAuthConfigured &&
+      secrets.sessionSecretConfigured &&
+      secrets.integrationEncryptionKeyConfigured &&
+      rateLimit.distributed &&
+      rateLimitFunctionReady;
+    const billingReady = billingSchemaReady && whopConfigured && missingWhopPlanMappings.length === 0;
+    const devLicenseSecretConfigured = Boolean((process.env.DEV_LICENSE_SIGNING_SECRET || '').trim());
+    const commerceReady = billingSchemaReady && missingCommerceTables.length === 0 && devLicenseSecretConfigured;
+    const integrationsReady =
+      secrets.integrationEncryptionKeyConfigured &&
+      schemaReady &&
+      missingIntegrationTables.length === 0;
 
     const stagingReady =
       secrets.sidequestEnvValid &&
@@ -247,6 +300,15 @@ export async function GET() {
         missingColumns,
         billingSchemaReady,
         missingBillingTables,
+        missingCommerceTables,
+        missingIntegrationTables,
+        devLicenseSecretConfigured,
+        coreReady,
+        databaseReady,
+        billingReady,
+        commerceReady,
+        storageReady,
+        integrationsReady,
         paymentProvider: {
           name: 'whop',
           productName: 'SIDEQUEST NETWORK Membership',
@@ -320,6 +382,12 @@ export async function GET() {
         storageBackend,
         rateLimitBackend: rateLimit.backend,
         rateLimitDistributed: rateLimit.distributed,
+        coreReady: false,
+        databaseReady: false,
+        billingReady: false,
+        commerceReady: false,
+        storageReady: storageBackend === 'supabase',
+        integrationsReady: false,
         stagingReady: false,
         timestamp,
       },

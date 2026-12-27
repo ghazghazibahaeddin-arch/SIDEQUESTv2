@@ -23,8 +23,8 @@ describe('100 Standalone Developer Tool Engines (SQD-001..SQD-100)', () => {
 
     for (const product of DEVELOPER_PRODUCTS) {
       assert.equal(product.stage, 'wave_1_built');
-      assert.equal(product.testResults.unitTests, 'PASS');
-      assert.equal(product.testResults.securityScan, 'PASS');
+      assert.equal(product.testResults.unitTests, 'NOT TESTED');
+      assert.equal(product.testResults.securityScan, 'NOT TESTED');
       assert.equal(product.testResults.windowsPackaging, 'NOT TESTED');
       assert.equal(product.testResults.sandboxPurchase, 'NOT TESTED');
 

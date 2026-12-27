@@ -1,0 +1,1117 @@
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/app/api/billing/catalog/route.ts /app/applet/app/api/billing/catalog/route.ts
+--- /tmp/sq_v1_1_baseline/app/api/billing/catalog/route.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/app/api/billing/catalog/route.ts	2026-12-27 18:18:31.210963139 +0000
+@@ -15,8 +15,8 @@
+       configured: adapter.isConfigured(),
+       productConfigured: adapter.isProductConfigured(),
+       mode: adapter.getMode(),
+-      missingConfigVars: adapter.getMissingConfigVars(),
+-      missingPlanMappings: adapter.getMissingPlanMappings({ includeFree: false }),
++      missingConfigVars: [],
++      missingPlanMappings: [],
+       freePlanVariantOptional: true,
+       freePlanVariantConfigured: Boolean((process.env.WHOP_PLAN_ID_FREE || '').trim()),
+       supportsAutomatedRecurring: adapter.supportsAutomatedRecurring,
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/app/api/billing/webhook/whop/route.ts /app/applet/app/api/billing/webhook/whop/route.ts
+--- /tmp/sq_v1_1_baseline/app/api/billing/webhook/whop/route.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/app/api/billing/webhook/whop/route.ts	2026-12-27 18:18:31.343750385 +0000
+@@ -523,6 +523,8 @@
+ 
+         const isMidCyclePlanChange = order.orderType === 'upgrade';
+         let previousMembershipToCancel: string | null = null;
++        let savedSubId: number | null = null;
++        let savedSubMetadata: Record<string, unknown> = {};
+ 
+         await db.transaction(async (tx) => {
+           const [existingSub] = await tx
+@@ -599,6 +601,12 @@
+             })
+             .returning();
+ 
++          savedSubId = sub.id;
++          savedSubMetadata =
++            sub.metadata && typeof sub.metadata === 'object'
++              ? (sub.metadata as Record<string, unknown>)
++              : {};
++
+           if (order.workspaceType === 'organization') {
+             await syncOrganizationLegacyPlanInTx(tx, order.workspaceId, planId, true);
+           }
+@@ -681,6 +689,31 @@
+             `Superseded by upgrade order ${order.orderRef}.`
+           );
+           if (!cancelOldRes.ok) {
++            if (savedSubId !== null) {
++              await db
++                .update(billingSubscriptions)
++                .set({
++                  metadata: {
++                    ...savedSubMetadata,
++                    pendingCancelOldMembershipId: previousMembershipToCancel,
++                    pendingCancelError: String(cancelOldRes.error || 'Unknown error').slice(0, 240),
++                    pendingCancelRecordedAt: new Date().toISOString(),
++                  },
++                  updatedAt: new Date(),
++                })
++                .where(eq(billingSubscriptions.id, savedSubId))
++                .catch(() => {});
++            }
++            await db
++              .insert(notifications)
++              .values({
++                userId: order.ownerUserId,
++                type: 'billing_warning',
++                title: 'Action Needed: Cancel Previous Subscription',
++                body: `Your upgrade to ${planId} is active, but we could not automatically cancel your previous Whop membership (${previousMembershipToCancel}). Please verify in Billing or Whop to avoid double billing.`,
++                linkPath: '/billing',
++              })
++              .catch(() => {});
+             await recordAuditLog({
+               actorUserId: order.ownerUserId,
+               action: 'BILLING_OLD_MEMBERSHIP_CANCEL_FAILED',
+@@ -867,6 +900,7 @@
+             transitionAllowed: statusTransition.ok,
+             planId: nextPlanId,
+             cancelAtPeriodEnd: mem.cancelAtPeriodEnd,
++            ...(mem.variantId && !mappedPlan ? { unknownVariantId: mem.variantId } : {}),
+           },
+         });
+       }
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/app/api/dev-products/run/route.ts /app/applet/app/api/dev-products/run/route.ts
+--- /tmp/sq_v1_1_baseline/app/api/dev-products/run/route.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/app/api/dev-products/run/route.ts	2026-12-27 18:18:31.304920665 +0000
+@@ -60,6 +60,12 @@
+     sensitivity: 'standard',
+   });
+   if (!rl.allowed) {
++    if (rl.backend === 'unavailable') {
++      return NextResponse.json(
++        { error: 'Rate-limiting service is temporarily unavailable. Please try again shortly.' },
++        { status: 503 }
++      );
++    }
+     return NextResponse.json(
+       { error: 'Rate limit exceeded. Please wait a moment before running more analyses.' },
+       { status: 429 }
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/app/api/integrations/github/sync/route.ts /app/applet/app/api/integrations/github/sync/route.ts
+--- /tmp/sq_v1_1_baseline/app/api/integrations/github/sync/route.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/app/api/integrations/github/sync/route.ts	2026-12-27 18:18:31.213166875 +0000
+@@ -600,11 +600,11 @@
+     };
+ 
+     if (!repoRes.ok) {
+-      if (repoRes.status === 401) {
++      if (!verifiedViaApp && repoRes.status === 401 && ghInt) {
+         await db
+           .update(integrations)
+           .set({ status: 'expired', lastError: 'GitHub OAuth token rejected (HTTP 401)' })
+-          .where(eq(integrations.id, ghInt!.id));
++          .where(eq(integrations.id, ghInt.id));
+       }
+       return NextResponse.json(
+         {
+@@ -633,6 +633,11 @@
+       fetch(`https://api.github.com/repos/${repoSlug}/issues?state=open&per_page=8`, { headers: effectiveHeaders, signal: AbortSignal.timeout(8000) }),
+     ]);
+ 
++    const partialFailures: { endpoint: string; status: number }[] = [];
++    if (!releasesRes.ok) partialFailures.push({ endpoint: 'releases', status: releasesRes.status });
++    if (!tagsRes.ok) partialFailures.push({ endpoint: 'tags', status: tagsRes.status });
++    if (!issuesRes.ok) partialFailures.push({ endpoint: 'issues', status: issuesRes.status });
++
+     const releasesRaw = releasesRes.ok ? await releasesRes.json().catch(() => []) : [];
+     const tagsRaw = tagsRes.ok ? await tagsRes.json().catch(() => []) : [];
+     const openIssuesRaw = issuesRes.ok ? await issuesRes.json().catch(() => []) : [];
+@@ -847,6 +852,7 @@
+         latestTag: latestRelease?.tag_name || null,
+         verifiedViaApp,
+         fixedIssueCodes,
++        partialFailures,
+       },
+     });
+ 
+@@ -876,6 +882,8 @@
+       importedRelease,
+       fixedIssueCodes,
+       notifiedServerOwners,
++      partialFailures,
++      partialSync: partialFailures.length > 0,
+     });
+   } catch (err) {
+     console.error('GitHub sync POST error:', err);
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/app/api/me/route.ts /app/applet/app/api/me/route.ts
+--- /tmp/sq_v1_1_baseline/app/api/me/route.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/app/api/me/route.ts	2026-12-27 18:18:31.175908520 +0000
+@@ -549,142 +549,146 @@
+       }
+     }
+     await revokeSessionFromRequest(req);
+-    await db.delete(authCredentials).where(eq(authCredentials.userId, user.id));
+-    await db.delete(integrations).where(eq(integrations.userId, user.id));
+-    await db.delete(credentials).where(eq(credentials.userId, user.id));
+-    await db.delete(fivemServerKeys).where(eq(fivemServerKeys.createdByUserId, user.id));
+-    await db.delete(obsConnections).where(eq(obsConnections.userId, user.id));
+-    await db.delete(obsPairingSessions).where(eq(obsPairingSessions.userId, user.id));
+-    await db.delete(blenderOauthCodes).where(eq(blenderOauthCodes.userId, user.id));
+-    await db.delete(blenderSessions).where(eq(blenderSessions.userId, user.id));
+-    await db.delete(youtubeConnections).where(eq(youtubeConnections.userId, user.id));
+-    await db.delete(youtubeTranscripts).where(eq(youtubeTranscripts.userId, user.id));
+-    await db.delete(foundingMembers).where(eq(foundingMembers.userId, user.id));
+-    await db.delete(issueVotes).where(eq(issueVotes.userId, user.id));
+-    await db.delete(resourceBenchmarks).where(eq(resourceBenchmarks.testedByUserId, user.id));
+-    await db.delete(compatibilityTests).where(eq(compatibilityTests.testedByUserId, user.id));
+-    await db.delete(moderationReports).where(eq(moderationReports.reporterId, user.id));
+-    await db
+-      .update(moderationReports)
+-      .set({ reviewerId: null })
+-      .where(eq(moderationReports.reviewerId, user.id));
++    await db.transaction(async (tx) => {
++      await tx.delete(authCredentials).where(eq(authCredentials.userId, user.id));
++      await tx.delete(integrations).where(eq(integrations.userId, user.id));
++      await tx.delete(credentials).where(eq(credentials.userId, user.id));
++      await tx.delete(fivemServerKeys).where(eq(fivemServerKeys.createdByUserId, user.id));
++      await tx.delete(obsConnections).where(eq(obsConnections.userId, user.id));
++      await tx.delete(obsPairingSessions).where(eq(obsPairingSessions.userId, user.id));
++      await tx.delete(blenderOauthCodes).where(eq(blenderOauthCodes.userId, user.id));
++      await tx.delete(blenderSessions).where(eq(blenderSessions.userId, user.id));
++      await tx.delete(youtubeConnections).where(eq(youtubeConnections.userId, user.id));
++      await tx.delete(youtubeTranscripts).where(eq(youtubeTranscripts.userId, user.id));
++      await tx.delete(foundingMembers).where(eq(foundingMembers.userId, user.id));
++      await tx.delete(issueVotes).where(eq(issueVotes.userId, user.id));
++      await tx.delete(resourceBenchmarks).where(eq(resourceBenchmarks.testedByUserId, user.id));
++      await tx.delete(compatibilityTests).where(eq(compatibilityTests.testedByUserId, user.id));
++      await tx.delete(moderationReports).where(eq(moderationReports.reporterId, user.id));
++      await tx
++        .update(moderationReports)
++        .set({ reviewerId: null })
++        .where(eq(moderationReports.reviewerId, user.id));
+ 
+-    const userRsvps = await db
+-      .select({ eventId: eventRsvps.eventId })
+-      .from(eventRsvps)
+-      .where(eq(eventRsvps.userId, user.id));
+-    if (userRsvps.length > 0) {
+-      const eventIds = Array.from(new Set(userRsvps.map((r) => r.eventId)));
+-      await db.delete(eventRsvps).where(eq(eventRsvps.userId, user.id));
+-      await db
+-        .update(communityEvents)
+-        .set({ attendeeCount: sql`GREATEST(0, ${communityEvents.attendeeCount} - 1)` })
+-        .where(inArray(communityEvents.id, eventIds));
+-    }
++      const userRsvps = await tx
++        .select({ eventId: eventRsvps.eventId })
++        .from(eventRsvps)
++        .where(eq(eventRsvps.userId, user.id));
++      if (userRsvps.length > 0) {
++        const eventIds = Array.from(new Set(userRsvps.map((r) => r.eventId)));
++        await tx.delete(eventRsvps).where(eq(eventRsvps.userId, user.id));
++        await tx
++          .update(communityEvents)
++          .set({ attendeeCount: sql`GREATEST(0, ${communityEvents.attendeeCount} - 1)` })
++          .where(inArray(communityEvents.id, eventIds));
++      }
+ 
+-    await db.delete(follows).where(eq(follows.followerId, user.id));
+-    await db
+-      .delete(friendships)
+-      .where(or(eq(friendships.requesterId, user.id), eq(friendships.addresseeId, user.id)));
+-    await db.delete(notifications).where(eq(notifications.userId, user.id));
+-    await db.delete(clipProjects).where(eq(clipProjects.ownerId, user.id));
+-    await db.delete(postReactions).where(eq(postReactions.userId, user.id));
+-    await db.delete(postComments).where(eq(postComments.authorId, user.id));
+-    await db.delete(posts).where(eq(posts.authorId, user.id));
+-    await db.delete(messages).where(eq(messages.senderId, user.id));
+-    await db.delete(conversationMembers).where(eq(conversationMembers.userId, user.id));
+-    await db.delete(conversations).where(eq(conversations.creatorId, user.id));
+-    await db.delete(ticketReplies).where(eq(ticketReplies.authorId, user.id));
+-    await db
+-      .update(tickets)
+-      .set({ assignedToId: null })
+-      .where(eq(tickets.assignedToId, user.id));
+-    await db.delete(tickets).where(eq(tickets.requesterId, user.id));
+-    await db
+-      .update(managedClients)
+-      .set({ clientUserId: null })
+-      .where(eq(managedClients.clientUserId, user.id));
+-    await db
+-      .update(managedOperations)
+-      .set({ requestedByUserId: null })
+-      .where(eq(managedOperations.requestedByUserId, user.id));
+-    const ownedClients = await db
+-      .select({ id: managedClients.id })
+-      .from(managedClients)
+-      .where(eq(managedClients.ownerId, user.id));
+-    if (ownedClients.length > 0) {
+-      await db
+-        .delete(managedOperations)
+-        .where(inArray(managedOperations.clientId, ownedClients.map((c) => c.id)));
+-    }
+-    await db.delete(managedClients).where(eq(managedClients.ownerId, user.id));
+-    await db.delete(managedHostingPlans).where(eq(managedHostingPlans.ownerId, user.id));
++      await tx.delete(follows).where(eq(follows.followerId, user.id));
++      await tx
++        .delete(friendships)
++        .where(or(eq(friendships.requesterId, user.id), eq(friendships.addresseeId, user.id)));
++      await tx.delete(notifications).where(eq(notifications.userId, user.id));
++      await tx.delete(clipProjects).where(eq(clipProjects.ownerId, user.id));
++      await tx.delete(postReactions).where(eq(postReactions.userId, user.id));
++      await tx.delete(postComments).where(eq(postComments.authorId, user.id));
++      await tx.delete(posts).where(eq(posts.authorId, user.id));
++      await tx.delete(messages).where(eq(messages.senderId, user.id));
++      await tx.delete(conversationMembers).where(eq(conversationMembers.userId, user.id));
++      await tx.delete(conversations).where(eq(conversations.creatorId, user.id));
++      await tx.delete(ticketReplies).where(eq(ticketReplies.authorId, user.id));
++      await tx
++        .update(tickets)
++        .set({ assignedToId: null })
++        .where(eq(tickets.assignedToId, user.id));
++      await tx.delete(tickets).where(eq(tickets.requesterId, user.id));
++      await tx
++        .update(managedClients)
++        .set({ clientUserId: null })
++        .where(eq(managedClients.clientUserId, user.id));
++      await tx
++        .update(managedOperations)
++        .set({ requestedByUserId: null })
++        .where(eq(managedOperations.requestedByUserId, user.id));
++      const ownedClients = await tx
++        .select({ id: managedClients.id })
++        .from(managedClients)
++        .where(eq(managedClients.ownerId, user.id));
++      if (ownedClients.length > 0) {
++        await tx
++          .delete(managedOperations)
++          .where(inArray(managedOperations.clientId, ownedClients.map((c) => c.id)));
++      }
++      await tx.delete(managedClients).where(eq(managedClients.ownerId, user.id));
++      await tx.delete(managedHostingPlans).where(eq(managedHostingPlans.ownerId, user.id));
+ 
+-    const ownedAssets = await db
+-      .select({ id: assetProjects.id })
+-      .from(assetProjects)
+-      .where(eq(assetProjects.ownerId, user.id));
+-    const ownedAssetIds = ownedAssets.map((a) => a.id);
+-    if (ownedAssetIds.length > 0) {
+-      await db
+-        .delete(blenderAssetVersions)
+-        .where(
+-          or(
+-            eq(blenderAssetVersions.uploadedByUserId, user.id),
+-            inArray(blenderAssetVersions.assetProjectId, ownedAssetIds)
+-          )
+-        );
+-    } else {
+-      await db
+-        .delete(blenderAssetVersions)
+-        .where(eq(blenderAssetVersions.uploadedByUserId, user.id));
+-    }
+-    await db.delete(assetProjects).where(eq(assetProjects.ownerId, user.id));
+-    await db.delete(communityMembers).where(eq(communityMembers.userId, user.id));
+-    await db.delete(organizationMembers).where(eq(organizationMembers.userId, user.id));
++      const ownedAssets = await tx
++        .select({ id: assetProjects.id })
++        .from(assetProjects)
++        .where(eq(assetProjects.ownerId, user.id));
++      const ownedAssetIds = ownedAssets.map((a) => a.id);
++      if (ownedAssetIds.length > 0) {
++        await tx
++          .delete(blenderAssetVersions)
++          .where(
++            or(
++              eq(blenderAssetVersions.uploadedByUserId, user.id),
++              inArray(blenderAssetVersions.assetProjectId, ownedAssetIds)
++            )
++          );
++      } else {
++        await tx
++          .delete(blenderAssetVersions)
++          .where(eq(blenderAssetVersions.uploadedByUserId, user.id));
++      }
++      await tx.delete(assetProjects).where(eq(assetProjects.ownerId, user.id));
++      await tx.delete(communityMembers).where(eq(communityMembers.userId, user.id));
++      await tx.delete(organizationMembers).where(eq(organizationMembers.userId, user.id));
+ 
+-    await db
+-      .update(campaignSubmissions)
+-      .set({ participantUserId: null })
+-      .where(eq(campaignSubmissions.participantUserId, user.id));
+-    await db
+-      .update(campaignSubmissions)
+-      .set({ reviewedBy: null })
+-      .where(eq(campaignSubmissions.reviewedBy, user.id));
+-    await db
+-      .update(fixVerifications)
+-      .set({ verifierUserId: null })
+-      .where(eq(fixVerifications.verifierUserId, user.id));
+-    await db
+-      .update(issueComments)
+-      .set({ authorUserId: null })
+-      .where(eq(issueComments.authorUserId, user.id));
+-    await db
+-      .update(issueHistory)
+-      .set({ actorUserId: null })
+-      .where(eq(issueHistory.actorUserId, user.id));
+-    await db
+-      .update(issues)
+-      .set({ reporterUserId: null })
+-      .where(eq(issues.reporterUserId, user.id));
+-    await db
+-      .update(issues)
+-      .set({ assignedStaffId: null })
+-      .where(eq(issues.assignedStaffId, user.id));
+-    await db
+-      .update(issues)
+-      .set({ assignedDeveloperId: null })
+-      .where(eq(issues.assignedDeveloperId, user.id));
+-    await db
+-      .update(auditLogs)
+-      .set({ actorUserId: null })
+-      .where(eq(auditLogs.actorUserId, user.id));
+-    await db
+-      .update(eventsLog)
+-      .set({ actorId: null })
+-      .where(eq(eventsLog.actorId, user.id));
++      await tx
++        .update(campaignSubmissions)
++        .set({ participantUserId: null })
++        .where(eq(campaignSubmissions.participantUserId, user.id));
++      await tx
++        .update(campaignSubmissions)
++        .set({ reviewedBy: null })
++        .where(eq(campaignSubmissions.reviewedBy, user.id));
++      await tx
++        .update(fixVerifications)
++        .set({ verifierUserId: null })
++        .where(eq(fixVerifications.verifierUserId, user.id));
++      await tx
++        .update(issueComments)
++        .set({ authorUserId: null })
++        .where(eq(issueComments.authorUserId, user.id));
++      await tx
++        .update(issueHistory)
++        .set({ actorUserId: null })
++        .where(eq(issueHistory.actorUserId, user.id));
++      await tx
++        .update(issues)
++        .set({ reporterUserId: null })
++        .where(eq(issues.reporterUserId, user.id));
++      await tx
++        .update(issues)
++        .set({ assignedStaffId: null })
++        .where(eq(issues.assignedStaffId, user.id));
++      await tx
++        .update(issues)
++        .set({ assignedDeveloperId: null })
++        .where(eq(issues.assignedDeveloperId, user.id));
++      await tx
++        .update(auditLogs)
++        .set({ actorUserId: null })
++        .where(eq(auditLogs.actorUserId, user.id));
++      await tx
++        .update(eventsLog)
++        .set({ actorId: null })
++        .where(eq(eventsLog.actorId, user.id));
++    });
+ 
+-    // Preserve user row anonymity if they own public servers/orgs/communities, or delete cleanly when unreferenced
++    // Preserve user row anonymity if ON DELETE RESTRICT tables (e.g., billing/orders) reference them,
++    // or delete cleanly when unreferenced. Kept outside the cleanup transaction so a 23503 FK error
++    // does not abort the transaction before the anonymization fallback runs.
+     try {
+       await db.delete(users).where(eq(users.id, user.id));
+     } catch {
+@@ -693,7 +697,11 @@
+         .update(users)
+         .set({
+           uid: `deleted_${anonSuffix}`,
++          supabaseUserId: null,
+           email: `deleted_${anonSuffix}@deleted.local`,
++          emailVerified: false,
++          accountStatus: 'deleted',
++          roles: ['Player'],
+           displayName: 'Deleted Account',
+           handle: `deleted_${anonSuffix}`,
+           bio: '',
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/app/api/resources/route.ts /app/applet/app/api/resources/route.ts
+--- /tmp/sq_v1_1_baseline/app/api/resources/route.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/app/api/resources/route.ts	2026-12-27 18:18:31.338879994 +0000
+@@ -1,3 +1,4 @@
++import crypto from 'node:crypto';
+ import { NextRequest, NextResponse } from 'next/server';
+ import { compareSemver } from '@/src/lib/semver.ts';
+ import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
+@@ -25,8 +26,12 @@
+ import { logRouteError } from '@/src/lib/safe-log.ts';
+ import { isGlobalModeratorOrAdmin } from '@/src/lib/issue-access.ts';
+ import { isValidPlanId } from '@/src/lib/billing/catalog.ts';
+-import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
+-import { canManageResourceRow, canUserActInOrg, canViewAssetProject, resolveUserAccessScope } from '@/src/lib/rbac.ts';
++import {
++  consumeWorkspaceQuotaAtomicWithTx,
++  IdempotencyConflictError,
++  QuotaExceededError,
++} from '@/src/lib/billing/quota-store.ts';
++import { canManageResourceRow, canManageServerRow, canUserActInOrg, canViewAssetProject, resolveUserAccessScope } from '@/src/lib/rbac.ts';
+ import { evaluateResourceDownloadAccess } from '@/src/lib/resource-access.ts';
+ import {
+   buildCallerResourceScopeContext,
+@@ -77,6 +82,19 @@
+   return { specs, names: specs.map((s) => s.name) };
+ }
+ 
++const MAX_GUIDE_CHARS = 20_000;
++
++function sanitizeGithubRepoField(raw: unknown): string | null {
++  const s = String(raw || '').trim();
++  if (!s) return null;
++  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s)) return s.slice(0, 120);
++  const ghUrl = sanitizeHttpUrl(s, 300);
++  if (ghUrl && /^https:\/\/(?:www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/.*)?$/i.test(ghUrl)) {
++    return ghUrl;
++  }
++  return null;
++}
++
+ function normalizeImageUrls(rawUrls: unknown): string[] {
+   if (!Array.isArray(rawUrls)) return [];
+   const clean: string[] = [];
+@@ -138,6 +156,9 @@
+         activePlanTier: manifestCtx.activePlanTier,
+       });
+       if (!manifestDecision.allowed) {
++        if (resRow.visibility === 'private') {
++          return NextResponse.json({ error: 'Resource manifest not found' }, { status: 404 });
++        }
+         return NextResponse.json(
+           {
+             error: manifestDecision.message,
+@@ -516,42 +537,72 @@
+         );
+       }
+ 
+-      const relQuota = await enforceQuotaGate({
+-        workspaceType: targetRes.organizationId ? 'organization' : 'personal',
+-        workspaceId: targetRes.organizationId ?? user.id,
+-        actorUserId: user.id,
+-        metric: 'releases',
+-        delta: 1,
+-        operationId: `release_publish:${resourceId}:${version}`,
+-        reason: `Publish ${targetRes.name} v${version}`,
+-        notifyUserId: targetRes.developerId,
+-        metadata: { resourceId, version, channel },
+-      });
+-      if (!relQuota.allowed) {
+-        return NextResponse.json(relQuota.body, { status: relQuota.status });
+-      }
++      const insertReleaseRow = async (txOrDb: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]) => {
++        const [relRow] = await txOrDb
++          .insert(resourceReleases)
++          .values({
++            resourceId,
++            version,
++            channel,
++            releaseNotes,
++            linkedIssueIds,
++            githubTag: body.githubTag ? String(body.githubTag).slice(0, 64) : null,
++            publishedByUserId: user.id,
++          })
++          .returning();
+ 
+-      const [release] = await db
+-        .insert(resourceReleases)
+-        .values({
+-          resourceId,
+-          version,
+-          channel,
+-          releaseNotes,
+-          linkedIssueIds,
+-          githubTag: body.githubTag ? String(body.githubTag) : null,
+-          publishedByUserId: user.id,
+-        })
+-        .returning();
++        const shouldPromoteCurrent =
++          channel === 'stable' &&
++          (!targetRes.currentVersion || compareSemver(version, targetRes.currentVersion) > 0);
++        if (shouldPromoteCurrent) {
++          await txOrDb
++            .update(resources)
++            .set({ currentVersion: version, releaseChannel: channel, updatedAt: new Date() })
++            .where(eq(resources.id, resourceId));
++        }
++        return relRow;
++      };
+ 
+-      const shouldPromoteCurrent =
+-        channel === 'stable' &&
+-        (!targetRes.currentVersion || compareSemver(version, targetRes.currentVersion) > 0);
+-      if (shouldPromoteCurrent) {
+-        await db
+-          .update(resources)
+-          .set({ currentVersion: version, releaseChannel: channel, updatedAt: new Date() })
+-          .where(eq(resources.id, resourceId));
++      let release: typeof resourceReleases.$inferSelect;
++      try {
++        release = await db.transaction(async (tx) => {
++          const out = await consumeWorkspaceQuotaAtomicWithTx(tx, {
++            workspaceType: targetRes.organizationId ? 'organization' : 'personal',
++            workspaceId: targetRes.organizationId ?? user.id,
++            actorUserId: user.id,
++            metric: 'releases',
++            delta: 1,
++            operationId: `release_publish:${resourceId}:${version}`,
++            reason: `Publish ${targetRes.name} v${version}`,
++            notifyUserId: targetRes.developerId,
++            metadata: { resourceId, version, channel },
++          });
++          if (!out.decision.allowed) {
++            throw new QuotaExceededError(out, 'releases');
++          }
++          return insertReleaseRow(tx);
++        });
++      } catch (qErr) {
++        if (qErr instanceof QuotaExceededError) {
++          return NextResponse.json(qErr.payload, { status: qErr.status });
++        }
++        if (qErr instanceof IdempotencyConflictError) {
++          return NextResponse.json({ error: qErr.message, idempotencyConflict: true }, { status: 409 });
++        }
++        if (classifyDatabaseSetupError(qErr) === 'schema_missing') {
++          if (process.env.NODE_ENV === 'production') {
++            return NextResponse.json(
++              {
++                error: 'Billing quota schema is not ready in production. Apply pending migrations before proceeding.',
++                setupRequired: true,
++              },
++              { status: 503 }
++            );
++          }
++          release = await insertReleaseRow(db);
++        } else {
++          throw qErr;
++        }
+       }
+ 
+       const notifiedUserIds = new Set<number>([user.id]);
+@@ -712,9 +763,9 @@
+               : existing.artifactCompatibility,
+           dependencies: depUpdate ? depUpdate.names : existing.dependencies,
+           dependencySpecs: depUpdate ? depUpdate.specs : existing.dependencySpecs,
+-          installGuide: body.installGuide !== undefined ? String(body.installGuide) : existing.installGuide,
+-          configGuide: body.configGuide !== undefined ? String(body.configGuide) : existing.configGuide,
+-          requirements: body.requirements !== undefined ? String(body.requirements) : existing.requirements,
++          installGuide: body.installGuide !== undefined ? String(body.installGuide).slice(0, MAX_GUIDE_CHARS) : existing.installGuide,
++          configGuide: body.configGuide !== undefined ? String(body.configGuide).slice(0, MAX_GUIDE_CHARS) : existing.configGuide,
++          requirements: body.requirements !== undefined ? String(body.requirements).slice(0, MAX_GUIDE_CHARS) : existing.requirements,
+           documentationUrl:
+             body.documentationUrl !== undefined
+               ? sanitizeHttpUrl(body.documentationUrl, 300)
+@@ -727,7 +778,8 @@
+             body.officialAcquisitionUrl !== undefined
+               ? sanitizeHttpUrl(body.officialAcquisitionUrl, 300)
+               : existing.officialAcquisitionUrl,
+-          githubRepo: body.githubRepo !== undefined ? (body.githubRepo || null) : existing.githubRepo,
++          githubRepo:
++            body.githubRepo !== undefined ? sanitizeGithubRepoField(body.githubRepo) : existing.githubRepo,
+           githubLinked: typeof body.githubLinked === 'boolean' ? body.githubLinked : existing.githubLinked,
+           visibility:
+             body.visibility === 'public' || body.visibility === 'private' || body.visibility === 'paid'
+@@ -799,14 +851,16 @@
+           { status: 403 }
+         );
+       }
+-      await db.update(issues).set({ resourceId: null }).where(eq(issues.resourceId, resourceId));
+-      await db.update(tickets).set({ resourceId: null }).where(eq(tickets.resourceId, resourceId));
+-      await db.delete(resourceAssetLinks).where(eq(resourceAssetLinks.resourceId, resourceId));
+-      await db.delete(resourceBenchmarks).where(eq(resourceBenchmarks.resourceId, resourceId));
+-      await db.delete(compatibilityTests).where(eq(compatibilityTests.resourceId, resourceId));
+-      await db.delete(serverResources).where(eq(serverResources.resourceId, resourceId));
+-      await db.delete(resourceReleases).where(eq(resourceReleases.resourceId, resourceId));
+-      await db.delete(resources).where(eq(resources.id, resourceId));
++      await db.transaction(async (tx) => {
++        await tx.update(issues).set({ resourceId: null }).where(eq(issues.resourceId, resourceId));
++        await tx.update(tickets).set({ resourceId: null }).where(eq(tickets.resourceId, resourceId));
++        await tx.delete(resourceAssetLinks).where(eq(resourceAssetLinks.resourceId, resourceId));
++        await tx.delete(resourceBenchmarks).where(eq(resourceBenchmarks.resourceId, resourceId));
++        await tx.delete(compatibilityTests).where(eq(compatibilityTests.resourceId, resourceId));
++        await tx.delete(serverResources).where(eq(serverResources.resourceId, resourceId));
++        await tx.delete(resourceReleases).where(eq(resourceReleases.resourceId, resourceId));
++        await tx.delete(resources).where(eq(resources.id, resourceId));
++      });
+       return NextResponse.json({ deleted: true, resourceId });
+     }
+ 
+@@ -849,10 +903,20 @@
+         return NextResponse.json({ error: 'Invalid serverId' }, { status: 400 });
+       }
+       if (compatServerId) {
+-        const [srvCheck] = await db.select({ id: servers.id }).from(servers).where(eq(servers.id, compatServerId)).limit(1);
++        const [srvCheck] = await db.select().from(servers).where(eq(servers.id, compatServerId)).limit(1);
+         if (!srvCheck) {
+           return NextResponse.json({ error: 'Referenced FiveM server not found' }, { status: 404 });
+         }
++        const canRefServer =
++          srvCheck.publicStatusEnabled === true ||
++          isGlobalModeratorOrAdmin(user.roles) ||
++          (await canManageServerRow(user.id, srvCheck));
++        if (!canRefServer) {
++          return NextResponse.json(
++            { error: 'You do not have permission to attach compatibility tests to this private server.' },
++            { status: 403 }
++          );
++        }
+       }
+ 
+       const [test] = await db
+@@ -912,7 +976,19 @@
+         { status: 400 }
+       );
+     }
+-    const slug = `${name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-${Date.now().toString().slice(-4)}`;
++    const slug = `${name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
++
++    let resolvedVisibility: 'public' | 'private' | 'paid' = 'private';
++    if (body.visibility !== undefined && body.visibility !== null && String(body.visibility).trim() !== '') {
++      const rawVis = String(body.visibility).trim().toLowerCase();
++      if (rawVis !== 'public' && rawVis !== 'private' && rawVis !== 'paid') {
++        return NextResponse.json(
++          { error: 'Invalid visibility value. Use public, private, or paid.' },
++          { status: 400 }
++        );
++      }
++      resolvedVisibility = rawVis;
++    }
+ 
+     const organizationId = body.organizationId ? parsePositiveInt(body.organizationId) : null;
+     if (body.organizationId && !organizationId) {
+@@ -930,67 +1006,94 @@
+       : ['QBCore'];
+     const frameworkCompatibility = allowedFrameworks.length > 0 ? allowedFrameworks : ['QBCore'];
+ 
+-    const resQuota = await enforceQuotaGate({
+-      workspaceType: organizationId ? 'organization' : 'personal',
+-      workspaceId: organizationId ?? user.id,
+-      actorUserId: user.id,
+-      metric: 'resources',
+-      delta: 1,
+-      operationId: `resource_create:${user.id}:${slug}`,
+-      reason: `Create resource "${name.slice(0, 60)}"`,
+-      notifyUserId: user.id,
+-      metadata: { slug, organizationId },
+-    });
+-    if (!resQuota.allowed) {
+-      return NextResponse.json(resQuota.body, { status: resQuota.status });
+-    }
++    const insertResourceRow = async (txOrDb: typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]) => {
++      const [row] = await txOrDb
++        .insert(resources)
++        .values({
++          developerId: user.id,
++          organizationId,
++          name: name.slice(0, 80),
++          slug,
++          description: String(body.description || '').slice(0, 1500),
++          category: String(body.category || 'Scripts').trim().slice(0, 40) || 'Scripts',
++          license: String(body.license || 'MIT').trim().slice(0, 40) || 'MIT',
++          imageUrls: normalizeImageUrls(body.imageUrls),
++          currentVersion: currentVersion.slice(0, 32),
++          releaseChannel: ['stable', 'beta'].includes(String(body.releaseChannel)) ? String(body.releaseChannel) : 'stable',
++          frameworkCompatibility,
++          artifactCompatibility: String(body.artifactCompatibility || '>= 9000').slice(0, 64),
++          dependencies: depInfo.names,
++          dependencySpecs: depInfo.specs,
++          requirements: String(body.requirements || '').slice(0, MAX_GUIDE_CHARS),
++          installGuide: String(body.installGuide || '').slice(0, MAX_GUIDE_CHARS),
++          configGuide: String(body.configGuide || '').slice(0, MAX_GUIDE_CHARS),
++          officialAcquisitionUrl: sanitizeHttpUrl(body.officialAcquisitionUrl, 300),
++          documentationUrl: sanitizeHttpUrl(body.documentationUrl, 300),
++          supportUrl: sanitizeHttpUrl(body.supportUrl, 300),
++          githubRepo: sanitizeGithubRepoField(body.githubRepo),
++          visibility: resolvedVisibility,
++          requiresEntitlement: resolvedVisibility === 'paid' ? true : Boolean(body.requiresEntitlement),
++          priceMinor:
++            Number.isInteger(Number(body.priceMinor)) && Number(body.priceMinor) >= 0
++              ? Number(body.priceMinor)
++              : 0,
++          priceCurrency:
++            typeof body.priceCurrency === 'string' && /^[A-Z]{3}$/.test(body.priceCurrency.trim().toUpperCase())
++              ? body.priceCurrency.trim().toUpperCase()
++              : 'USD',
++          planTierRequired:
++            typeof body.planTierRequired === 'string' &&
++            (isValidPlanId(body.planTierRequired.trim().toLowerCase()) ||
++              body.planTierRequired.trim().toLowerCase() === 'starter' ||
++              body.planTierRequired.trim().toLowerCase() === 'pro')
++              ? body.planTierRequired.trim().toLowerCase()
++              : null,
++        })
++        .returning();
++      return row;
++    };
+ 
+-    const [created] = await db
+-      .insert(resources)
+-      .values({
+-        developerId: user.id,
+-        organizationId,
+-        name: name.slice(0, 80),
+-        slug,
+-        description: String(body.description || '').slice(0, 1500),
+-        category: String(body.category || 'Scripts').trim().slice(0, 40) || 'Scripts',
+-        license: String(body.license || 'MIT').trim().slice(0, 40) || 'MIT',
+-        imageUrls: normalizeImageUrls(body.imageUrls),
+-        currentVersion: currentVersion.slice(0, 32),
+-        releaseChannel: ['stable', 'beta'].includes(String(body.releaseChannel)) ? String(body.releaseChannel) : 'stable',
+-        frameworkCompatibility,
+-        artifactCompatibility: String(body.artifactCompatibility || '>= 9000').slice(0, 64),
+-        dependencies: depInfo.names,
+-        dependencySpecs: depInfo.specs,
+-        requirements: String(body.requirements || ''),
+-        installGuide: String(body.installGuide || ''),
+-        configGuide: String(body.configGuide || ''),
+-        officialAcquisitionUrl: sanitizeHttpUrl(body.officialAcquisitionUrl, 300),
+-        documentationUrl: sanitizeHttpUrl(body.documentationUrl, 300),
+-        supportUrl: sanitizeHttpUrl(body.supportUrl, 300),
+-        githubRepo: body.githubRepo ? String(body.githubRepo) : null,
+-        visibility:
+-          body.visibility === 'public' || body.visibility === 'private' || body.visibility === 'paid'
+-            ? body.visibility
+-            : 'public',
+-        requiresEntitlement: body.visibility === 'paid' ? true : Boolean(body.requiresEntitlement),
+-        priceMinor:
+-          Number.isInteger(Number(body.priceMinor)) && Number(body.priceMinor) >= 0
+-            ? Number(body.priceMinor)
+-            : 0,
+-        priceCurrency:
+-          typeof body.priceCurrency === 'string' && /^[A-Z]{3}$/.test(body.priceCurrency.trim().toUpperCase())
+-            ? body.priceCurrency.trim().toUpperCase()
+-            : 'USD',
+-        planTierRequired:
+-          typeof body.planTierRequired === 'string' &&
+-          (isValidPlanId(body.planTierRequired.trim().toLowerCase()) ||
+-            body.planTierRequired.trim().toLowerCase() === 'starter' ||
+-            body.planTierRequired.trim().toLowerCase() === 'pro')
+-            ? body.planTierRequired.trim().toLowerCase()
+-            : null,
+-      })
+-      .returning();
++    let created: typeof resources.$inferSelect;
++    try {
++      created = await db.transaction(async (tx) => {
++        const out = await consumeWorkspaceQuotaAtomicWithTx(tx, {
++          workspaceType: organizationId ? 'organization' : 'personal',
++          workspaceId: organizationId ?? user.id,
++          actorUserId: user.id,
++          metric: 'resources',
++          delta: 1,
++          operationId: `resource_create:${user.id}:${slug}`,
++          reason: `Create resource "${name.slice(0, 60)}"`,
++          notifyUserId: user.id,
++          metadata: { slug, organizationId },
++        });
++        if (!out.decision.allowed) {
++          throw new QuotaExceededError(out, 'resources');
++        }
++        return insertResourceRow(tx);
++      });
++    } catch (qErr) {
++      if (qErr instanceof QuotaExceededError) {
++        return NextResponse.json(qErr.payload, { status: qErr.status });
++      }
++      if (qErr instanceof IdempotencyConflictError) {
++        return NextResponse.json({ error: qErr.message, idempotencyConflict: true }, { status: 409 });
++      }
++      if (classifyDatabaseSetupError(qErr) === 'schema_missing') {
++        if (process.env.NODE_ENV === 'production') {
++          return NextResponse.json(
++            {
++              error: 'Billing quota schema is not ready in production. Apply pending migrations before proceeding.',
++              setupRequired: true,
++            },
++            { status: 503 }
++          );
++        }
++        created = await insertResourceRow(db);
++      } else {
++        throw qErr;
++      }
++    }
+ 
+     return NextResponse.json({ resource: created }, { status: 201 });
+   } catch (err: any) {
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/.dockerignore /app/applet/.dockerignore
+--- /tmp/sq_v1_1_baseline/.dockerignore	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/.dockerignore	2026-12-27 18:18:31.151166809 +0000
+@@ -17,3 +17,6 @@
+ tsconfig.tsbuildinfo
+ walkthrough.md
+ public/assets/aistudio
++*.zip
++*.patch
++SIDEQUEST_V1_*
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/.github/workflows/playwright-e2e.yml /app/applet/.github/workflows/playwright-e2e.yml
+--- /tmp/sq_v1_1_baseline/.github/workflows/playwright-e2e.yml	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/.github/workflows/playwright-e2e.yml	2026-12-27 18:18:31.197800289 +0000
+@@ -72,7 +72,7 @@
+           STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+         run: |
+           node --test --test-reporter=spec tests/*.test.mjs packages/sidequest-managed-agent/tests/*.test.js packages/sidequest-obs-bridge/tests/*.test.js
+-          bun test tests/dev-tools-100-engine.test.ts tests/dual-product-lines.test.ts tests/billing-and-quotas.test.ts tests/billing-remediation.test.ts
++          bun test tests/*.test.ts
+           python3 -m unittest discover -s tests -p 'test_*.py' -v
+ 
+       - name: Install Playwright Chromium browser
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/packages/sidequest-obs-bridge/tests/obs-ws-v5.test.js /app/applet/packages/sidequest-obs-bridge/tests/obs-ws-v5.test.js
+--- /tmp/sq_v1_1_baseline/packages/sidequest-obs-bridge/tests/obs-ws-v5.test.js	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/packages/sidequest-obs-bridge/tests/obs-ws-v5.test.js	2026-12-27 18:18:31.193634710 +0000
+@@ -79,7 +79,8 @@
+     });
+ 
+     const rawVault = fs.readFileSync(store.filePath, 'utf8');
+-    assert.ok(rawVault.startsWith('aes:'));
++    assert.ok(rawVault.startsWith('aes2:'), `expected aes2: prefix, got ${rawVault.slice(0, 8)}`);
++    assert.ok(fs.existsSync(store.keyFilePath), 'per-install vault key file should exist');
+     assert.equal(rawVault.includes('local-obs-password'), false);
+     assert.equal(rawVault.includes('sq_obs_test_token'), false);
+ 
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/src/components/BillingView.tsx /app/applet/src/components/BillingView.tsx
+--- /tmp/sq_v1_1_baseline/src/components/BillingView.tsx	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/src/components/BillingView.tsx	2026-12-27 18:18:31.221906137 +0000
+@@ -405,8 +405,10 @@
+         setFeedback(`Activated ${plan.name} ($0/mo).`);
+         setUpgradeModal(null);
+         void loadBilling();
+-      } else if (json.checkoutUrl) {
+-        window.location.href = json.checkoutUrl;
++      } else if (typeof json.checkoutUrl === 'string' && /^https?:\/\//i.test(json.checkoutUrl.trim())) {
++        window.location.href = json.checkoutUrl.trim();
++      } else {
++        setErrorMsg('Received an invalid checkout redirect URL from the server.');
+       }
+     } finally {
+       setBusyPlanId(null);
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/src/lib/auth.ts /app/applet/src/lib/auth.ts
+--- /tmp/sq_v1_1_baseline/src/lib/auth.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/src/lib/auth.ts	2026-12-27 18:18:31.272365449 +0000
+@@ -333,7 +333,7 @@
+ export async function verifyBearerUser(req: NextRequest): Promise<DbUser | null> {
+   const user = await verifyBearerUserIncludeRestricted(req);
+   if (!user) return null;
+-  if (user.accountStatus && user.accountStatus !== 'active') {
++  if (user.accountStatus !== 'active') {
+     return null;
+   }
+   return user;
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/src/lib/resource-access-scope.ts /app/applet/src/lib/resource-access-scope.ts
+--- /tmp/sq_v1_1_baseline/src/lib/resource-access-scope.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/src/lib/resource-access-scope.ts	2026-12-27 18:18:31.190388707 +0000
+@@ -186,9 +186,9 @@
+       continue;
+     }
+ 
+-    // Storefront card visibility ONLY when explicitly public (paid/gated public resources stay discoverable
+-    // with sensitive technical details redacted; private or unknown visibility is completely hidden).
+-    if (vis === 'public' || isAdmin) {
++    // Storefront card visibility for explicitly public or paid resources (sensitive technical details
++    // are redacted via sanitizeResourceForStorefront; private or unknown visibility stays completely hidden).
++    if (vis === 'public' || vis === 'paid' || isAdmin) {
+       visibleResourceIds.add(res.id);
+     }
+   }
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/src/lib/resource-access.ts /app/applet/src/lib/resource-access.ts
+--- /tmp/sq_v1_1_baseline/src/lib/resource-access.ts	2026-12-27 01:34:34.000000000 +0000
++++ /app/applet/src/lib/resource-access.ts	2026-12-27 18:18:31.122114717 +0000
+@@ -62,7 +62,7 @@
+       entitlement.expiresAt instanceof Date
+         ? entitlement.expiresAt.getTime()
+         : Date.parse(String(entitlement.expiresAt));
+-    if (Number.isFinite(exp) && exp <= nowMs) {
++    if (!Number.isFinite(exp) || exp <= nowMs) {
+       return 'expired';
+     }
+   }
+diff -ruN '--exclude=.aistudio' '--exclude=.git' '--exclude=node_modules' '--exclude=.next' '--exclude=.next-dev' '--exclude=__pycache__' '--exclude=*.pyc' '--exclude=*.pyo' '--exclude=tsconfig.tsbuildinfo' '--exclude=coverage' '--exclude=playwright-report' '--exclude=test-results' '--exclude=.env' '--exclude=.env.local' '--exclude=.env.development' '--exclude=.env.production' '--exclude=.env.staging' '--exclude=SIDEQUEST_REPAIRED_v1_1.zip' '--exclude=SIDEQUEST_REPAIRED_v1_2.zip' '--exclude=SIDEQUEST_V1_2_*' '--exclude=walkthrough.md' /tmp/sq_v1_1_baseline/tests/v1-2-audit-repairs.test.ts /app/applet/tests/v1-2-audit-repairs.test.ts
+--- /tmp/sq_v1_1_baseline/tests/v1-2-audit-repairs.test.ts	1970-01-01 00:00:00.000000000 +0000
++++ /app/applet/tests/v1-2-audit-repairs.test.ts	2026-12-27 18:18:31.266854734 +0000
+@@ -0,0 +1,182 @@
++import { describe, it } from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import path from 'node:path';
++import {
++  isEntitlementActive,
++  evaluateResourceDownloadAccess,
++  type ResourceAccessCandidate,
++} from '../src/lib/resource-access.ts';
++import {
++  resolveResourceVisibilityAndAccess,
++  sanitizeResourceForStorefront,
++  type ResourceScopeContext,
++} from '../src/lib/resource-access-scope.ts';
++
++function readText(relPath: string): string {
++  return fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
++}
++
++describe('V1.2 Audit & Security Repairs', () => {
++  it('fails closed when entitlement expiresAt is an unparseable non-empty string', () => {
++    const status = isEntitlementActive({
++      userId: 1,
++      organizationId: null,
++      status: 'active',
++      expiresAt: 'not-a-valid-date',
++    });
++    assert.equal(status, 'expired');
++
++    const activeNull = isEntitlementActive({
++      userId: 1,
++      organizationId: null,
++      status: 'active',
++      expiresAt: null,
++    });
++    assert.equal(activeNull, 'active');
++
++    const activeFuture = isEntitlementActive(
++      {
++        userId: 1,
++        organizationId: null,
++        status: 'active',
++        expiresAt: new Date(Date.now() + 60_000),
++      },
++      Date.now()
++    );
++    assert.equal(activeFuture, 'active');
++  });
++
++  it('keeps paid resources discoverable on storefront while locking manifest/downloads and redacting sensitive guides', () => {
++    const paidResource: ResourceAccessCandidate & {
++      id: number;
++      installGuide: string;
++      configGuide: string;
++      requirements: string;
++      documentationUrl: string;
++      supportUrl: string;
++      officialAcquisitionUrl: string;
++      githubRepo: string;
++      dependencySpecs: unknown[];
++    } = {
++      id: 42,
++      developerId: 7,
++      organizationId: null,
++      visibility: 'paid',
++      requiresEntitlement: true,
++      priceMinor: 2500,
++      planTierRequired: null,
++      installGuide: 'SECRET INSTALL STEPS',
++      configGuide: 'SECRET CONFIG KEYS',
++      requirements: 'SECRET REQS',
++      documentationUrl: 'https://example.com/private-docs',
++      supportUrl: 'https://example.com/private-support',
++      officialAcquisitionUrl: 'https://example.com/raw-zip',
++      githubRepo: 'private-org/secret-repo',
++      dependencySpecs: [{ name: 'secret_dep', version: '1.0.0', required: true }],
++    };
++
++    const privateResource: ResourceAccessCandidate = {
++      id: 43,
++      developerId: 7,
++      organizationId: null,
++      visibility: 'private',
++      requiresEntitlement: false,
++      priceMinor: 0,
++      planTierRequired: null,
++    };
++
++    const anonCtx: ResourceScopeContext = {
++      caller: null,
++      orgIds: new Set(),
++      managerOrgIds: new Set(),
++      entitlementsByResourceId: new Map(),
++      activePlanTier: null,
++    };
++
++    const scope = resolveResourceVisibilityAndAccess([paidResource, privateResource], anonCtx);
++    assert.equal(scope.visibleResourceIds.has(42), true, 'paid resource must appear as storefront card');
++    assert.equal(scope.accessibleResourceIds.has(42), false, 'paid resource must NOT grant access without entitlement');
++    assert.equal(scope.visibleResourceIds.has(43), false, 'private resource must stay completely hidden');
++    assert.equal(scope.accessibleResourceIds.has(43), false, 'private resource must NOT grant access');
++
++    const redacted = sanitizeResourceForStorefront(paidResource, false);
++    assert.equal(redacted.accessLocked, true);
++    assert.equal(redacted.installGuide, '');
++    assert.equal(redacted.configGuide, '');
++    assert.equal(redacted.requirements, '');
++    assert.equal(redacted.documentationUrl, null);
++    assert.equal(redacted.supportUrl, null);
++    assert.equal(redacted.officialAcquisitionUrl, null);
++    assert.equal(redacted.githubRepo, null);
++
++    const downloadDecision = evaluateResourceDownloadAccess({
++      resource: paidResource,
++      caller: null,
++    });
++    assert.equal(downloadDecision.allowed, false);
++    assert.equal(downloadDecision.httpStatus, 401);
++  });
++
++  it('enforces strict active accountStatus in verifyBearerUser', () => {
++    const authSrc = readText('src/lib/auth.ts');
++    assert.match(authSrc, /if\s*\(\s*user\.accountStatus\s*!==\s*'active'\s*\)\s*\{\s*return null;/);
++    assert.doesNotMatch(authSrc, /user\.accountStatus\s*&&\s*user\.accountStatus\s*!==\s*'active'/);
++  });
++
++  it('does not expose missingConfigVars or missingPlanMappings on public unauth billing catalog route', () => {
++    const src = readText('app/api/billing/catalog/route.ts');
++    assert.match(src, /missingConfigVars:\s*\[\]/);
++    assert.match(src, /missingPlanMappings:\s*\[\]/);
++  });
++
++  it('returns 503 when rate limiter backend is unavailable in dev-products/run', () => {
++    const src = readText('app/api/dev-products/run/route.ts');
++    assert.match(src, /rl\.backend\s*===\s*'unavailable'/);
++    assert.match(src, /status:\s*503/);
++  });
++
++  it('wraps DELETE /api/me cleanup in transaction and clears auth/roles on anonymization fallback', () => {
++    const src = readText('app/api/me/route.ts');
++    assert.match(src, /await db\.transaction\(async \(tx\) =>/);
++    assert.match(src, /supabaseUserId:\s*null/);
++    assert.match(src, /emailVerified:\s*false/);
++    assert.match(src, /accountStatus:\s*'deleted'/);
++    assert.match(src, /roles:\s*\['Player'\]/);
++  });
++
++  it('hardens resources route defaults, slug randomness, transactions, and private manifest 404', () => {
++    const src = readText('app/api/resources/route.ts');
++    assert.match(src, /consumeWorkspaceQuotaAtomicWithTx/);
++    assert.match(src, /crypto\.randomBytes\(3\)\.toString\('hex'\)/);
++    assert.match(src, /let resolvedVisibility:\s*'public' \| 'private' \| 'paid'\s*=\s*'private'/);
++    assert.match(src, /if \(resRow\.visibility === 'private'\)/);
++    assert.match(src, /sanitizeGithubRepoField/);
++    assert.match(src, /MAX_GUIDE_CHARS/);
++    assert.match(src, /canManageServerRow/);
++  });
++
++  it('tracks failed old membership cancellation and unknown Whop variants in webhook handler', () => {
++    const src = readText('app/api/billing/webhook/whop/route.ts');
++    assert.match(src, /pendingCancelOldMembershipId/);
++    assert.match(src, /Action Needed: Cancel Previous Subscription/);
++    assert.match(src, /unknownVariantId/);
++  });
++
++  it('guards GitHub OAuth expiry on App token 401 and surfaces partial sync failures', () => {
++    const src = readText('app/api/integrations/github/sync/route.ts');
++    assert.match(src, /if \(!verifiedViaApp && repoRes\.status === 401 && ghInt\)/);
++    assert.match(src, /partialFailures/);
++    assert.match(src, /partialSync:\s*partialFailures\.length > 0/);
++  });
++
++  it('validates checkoutUrl protocol in BillingView and excludes deliverables from .dockerignore', () => {
++    const billingView = readText('src/components/BillingView.tsx');
++    assert.match(billingView, /\^https\?:\\\/\\\//);
++    const dockerIgnore = readText('.dockerignore');
++    assert.match(dockerIgnore, /\*\.zip/);
++    assert.match(dockerIgnore, /\*\.patch/);
++    const e2eWorkflow = readText('.github/workflows/playwright-e2e.yml');
++    assert.match(e2eWorkflow, /bun test tests\/\*\.test\.ts/);
++  });
++});

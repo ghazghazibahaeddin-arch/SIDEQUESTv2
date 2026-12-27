@@ -585,7 +585,7 @@ export async function POST(req: NextRequest) {
     const effectiveHeaders = buildGitHubApiHeaders(effectiveToken);
 
     const repoRes = await fetch(`https://api.github.com/repos/${repoSlug}`, {
-      headers,
+      headers: effectiveHeaders,
       signal: AbortSignal.timeout(8000),
     });
     const repoJson = (await repoRes.json().catch(() => ({}))) as {
@@ -600,11 +600,11 @@ export async function POST(req: NextRequest) {
     };
 
     if (!repoRes.ok) {
-      if (repoRes.status === 401) {
+      if (!verifiedViaApp && repoRes.status === 401 && ghInt) {
         await db
           .update(integrations)
           .set({ status: 'expired', lastError: 'GitHub OAuth token rejected (HTTP 401)' })
-          .where(eq(integrations.id, ghInt!.id));
+          .where(eq(integrations.id, ghInt.id));
       }
       return NextResponse.json(
         {
@@ -632,6 +632,11 @@ export async function POST(req: NextRequest) {
       fetch(`https://api.github.com/repos/${repoSlug}/tags?per_page=10`, { headers: effectiveHeaders, signal: AbortSignal.timeout(8000) }),
       fetch(`https://api.github.com/repos/${repoSlug}/issues?state=open&per_page=8`, { headers: effectiveHeaders, signal: AbortSignal.timeout(8000) }),
     ]);
+
+    const partialFailures: { endpoint: string; status: number }[] = [];
+    if (!releasesRes.ok) partialFailures.push({ endpoint: 'releases', status: releasesRes.status });
+    if (!tagsRes.ok) partialFailures.push({ endpoint: 'tags', status: tagsRes.status });
+    if (!issuesRes.ok) partialFailures.push({ endpoint: 'issues', status: issuesRes.status });
 
     const releasesRaw = releasesRes.ok ? await releasesRes.json().catch(() => []) : [];
     const tagsRaw = tagsRes.ok ? await tagsRes.json().catch(() => []) : [];
@@ -847,6 +852,7 @@ export async function POST(req: NextRequest) {
         latestTag: latestRelease?.tag_name || null,
         verifiedViaApp,
         fixedIssueCodes,
+        partialFailures,
       },
     });
 
@@ -876,6 +882,8 @@ export async function POST(req: NextRequest) {
       importedRelease,
       fixedIssueCodes,
       notifiedServerOwners,
+      partialFailures,
+      partialSync: partialFailures.length > 0,
     });
   } catch (err) {
     console.error('GitHub sync POST error:', err);

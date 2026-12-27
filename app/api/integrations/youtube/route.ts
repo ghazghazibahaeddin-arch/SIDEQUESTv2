@@ -10,6 +10,7 @@ import {
   youtubeTranscripts,
 } from '@/src/db/schema.ts';
 import { emitPlatformEvent, recordAuditLog, verifyBearerUser } from '@/src/lib/auth.ts';
+import { hasCreatorStudioAccess } from '@/src/lib/billing/entitlements.ts';
 import { decryptSecret, encryptSecret } from '@/src/lib/crypto-vault.ts';
 import { mapYoutubeVideoToClipStudioDraft, sanitizeFeaturedMediaLink } from '@/src/lib/integration-utils.ts';
 import { canModerateCommunity, isModeratorRole } from '@/src/lib/rbac.ts';
@@ -367,6 +368,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'send_to_clip_studio') {
+      const studioAccess = await hasCreatorStudioAccess(user);
+      if (!studioAccess.allowed) {
+        return NextResponse.json(
+          { error: studioAccess.reason, upgradeRequired: true, requiredPlan: 'creator' },
+          { status: 403 }
+        );
+      }
       if (!parsedVideoId) {
         return NextResponse.json(
           { error: 'Provide a valid YouTube Video ID or URL to open in Clip Studio.' },

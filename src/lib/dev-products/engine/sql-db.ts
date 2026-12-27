@@ -98,18 +98,22 @@ function runOxmysqlEngineeringLab(input: string) {
   );
 }
 
-function parseTableColumns(sql: string): Map<string, Set<string>> {
-  const map = new Map<string, Set<string>>();
+function parseTableColumns(sql: string): Map<string, Map<string, string>> {
+  const map = new Map<string, Map<string, string>>();
   const regex = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?([A-Za-z0-9_]+)`?\s*\(([\s\S]*?)\);/gi;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(sql)) !== null) {
     const table = match[1].toLowerCase();
-    const cols = new Set<string>();
+    const cols = new Map<string, string>();
     match[2].split('\n').forEach((line) => {
       const cleaned = line.trim().replace(/,$/, '');
       if (!cleaned || /^(PRIMARY|UNIQUE|KEY|INDEX|CONSTRAINT|FOREIGN)/i.test(cleaned)) return;
-      const col = cleaned.match(/^`?([A-Za-z0-9_]+)`?\s+/);
-      if (col) cols.add(col[1].toLowerCase());
+      const col = cleaned.match(/^`?([A-Za-z0-9_]+)`?\s+(.+)$/);
+      if (col) {
+        const colName = col[1].toLowerCase();
+        const colDef = col[2].trim();
+        cols.set(colName, colDef);
+      }
     });
     map.set(table, cols);
   }
@@ -141,7 +145,7 @@ function runSchemaMigrationDiff(input: string, secondary?: string) {
   const oldTables = parseTableColumns(input);
   const newTables = parseTableColumns(secondary || '');
   const findings: ToolFinding[] = [];
-  const migSql: string[] = ['-- Auto-generated migration diff'];
+  const migSql: string[] = ['-- Draft migration diff (review column types, nullability, and defaults before applying)'];
 
   if (newTables.size === 0) {
     findings.push({
@@ -161,22 +165,39 @@ function runSchemaMigrationDiff(input: string, secondary?: string) {
           title: `New table: ${tbl}`,
           message: `Adds table "${tbl}" with ${cols.size} column(s).`,
         });
-        migSql.push(`CREATE TABLE IF NOT EXISTS \`${tbl}\` (${Array.from(cols).map((c) => `\`${c}\` TEXT`).join(', ')});`);
+        migSql.push(
+          `CREATE TABLE IF NOT EXISTS \`${tbl}\` (${Array.from(cols.entries())
+            .map(([c, def]) => `\`${c}\` ${def || 'TEXT /* TODO: verify type */'}`)
+            .join(', ')});`
+        );
       } else {
         const oldCols = oldTables.get(tbl)!;
-        for (const c of cols) {
+        for (const [c, def] of cols.entries()) {
           if (!oldCols.has(c)) {
             findings.push({
               id: `DIFF-ADD-COL-${tbl}-${c}`,
               severity: 'low',
               rule: 'column-added',
               title: `Add column ${tbl}.${c}`,
-              message: 'Additive column migration is generally safe if nullable or defaulted.',
+              message: `Additive column migration (${def || 'type unspecified'}). Review nullability/default before running.`,
             });
-            migSql.push(`ALTER TABLE \`${tbl}\` ADD COLUMN IF NOT EXISTS \`${c}\` TEXT;`);
+            migSql.push(`ALTER TABLE \`${tbl}\` ADD COLUMN IF NOT EXISTS \`${c}\` ${def || 'TEXT /* TODO: verify type */'};`);
+          } else {
+            const oldDef = oldCols.get(c)!;
+            if (oldDef.toLowerCase() !== def.toLowerCase()) {
+              findings.push({
+                id: `DIFF-TYPE-COL-${tbl}-${c}`,
+                severity: 'medium',
+                rule: 'column-type-changed',
+                title: `Column definition changed: ${tbl}.${c}`,
+                message: `Changed from "${oldDef}" to "${def}". Verify data conversion safety.`,
+                fix: 'Test backfill/cast logic against a staging clone before altering in production.',
+              });
+              migSql.push(`-- REVIEW BEFORE RUNNING: ALTER TABLE \`${tbl}\` MODIFY COLUMN \`${c}\` ${def};`);
+            }
           }
         }
-        for (const c of oldCols) {
+        for (const c of oldCols.keys()) {
           if (!cols.has(c)) {
             findings.push({
               id: `DIFF-DROP-COL-${tbl}-${c}`,

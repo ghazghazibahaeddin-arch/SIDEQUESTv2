@@ -2,7 +2,57 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { getSupabasePublicConfig } from './src/lib/supabase/config';
 
+const CSRF_EXEMPT_PREFIXES = [
+  '/api/billing/webhook/',
+  '/api/integrations/github/webhook',
+  '/api/integrations/twitch/eventsub',
+  '/api/integrations/discord/webhook',
+  '/api/integrations/fivem',
+  '/api/integrations/obs/sync',
+  '/api/integrations/blender/upload',
+];
+
+function isCrossOriginMutation(request: NextRequest): boolean {
+  const method = request.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
+  const pathname = request.nextUrl.pathname;
+  if (!pathname.startsWith('/api/')) return false;
+  if (CSRF_EXEMPT_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return false;
+  // Exempt explicit non-cookie Bearer/API-key callers only when no cookie-based ambient auth is relied upon
+  const authHeader = request.headers.get('authorization') || '';
+  if (
+    authHeader.startsWith('Bearer sq_') ||
+    request.headers.get('x-sidequest-key') ||
+    request.headers.get('x-sidequest-license-token')
+  ) {
+    return false;
+  }
+  const hasCookie = Boolean(request.headers.get('cookie'));
+  if (!hasCookie) return false;
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  const expectedHost = (
+    request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+    request.headers.get('host') ||
+    ''
+  ).toLowerCase();
+  if (!expectedHost) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    return originHost !== expectedHost;
+  } catch {
+    return true;
+  }
+}
+
 export async function middleware(request: NextRequest) {
+  if (isCrossOriginMutation(request)) {
+    return NextResponse.json(
+      { error: 'Cross-origin state-changing request rejected (CSRF guard).' },
+      { status: 403 }
+    );
+  }
+
   const { url, publishableKey, configured } = getSupabasePublicConfig();
   let response = NextResponse.next({ request });
 

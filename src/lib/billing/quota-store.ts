@@ -19,6 +19,34 @@ import {
 import { evaluateQuotaConsumption, type QuotaConsumptionDecision } from './quotas.ts';
 import { hasActiveEntitlementPeriod, resolveActiveCycleWindow } from './integrity.ts';
 
+/**
+ * Capacity / stock metrics do NOT reset on monthly cycle rollovers or plan transitions.
+ * They are tracked on a single permanent epoch window and decremented on deletion.
+ */
+export const PERSISTENT_STOCK_METRICS = new Set<QuotaMetric>([
+  'servers',
+  'resources',
+  'team_seats',
+  'storage_bytes',
+  'asset_projects',
+  'communities',
+  'community_members',
+]);
+
+const STOCK_CYCLE_START = new Date('2020-01-01T00:00:00.000Z');
+const STOCK_CYCLE_END = new Date('2099-12-31T23:59:59.999Z');
+
+export function resolveMetricCycleWindow(
+  metric: QuotaMetric,
+  sub: { status: string; currentPeriodStart: Date | string | null; currentPeriodEnd: Date | string | null; metadata?: unknown } | null,
+  now: Date
+): { cycleStart: Date; cycleEnd: Date } {
+  if (PERSISTENT_STOCK_METRICS.has(metric)) {
+    return { cycleStart: STOCK_CYCLE_START, cycleEnd: STOCK_CYCLE_END };
+  }
+  return resolveActiveCycleWindow(sub, now);
+}
+
 export interface AtomicConsumeParams {
   workspaceType: BillingWorkspaceScope;
   workspaceId: number;
@@ -29,8 +57,71 @@ export interface AtomicConsumeParams {
   reason: string;
   notifyUserId?: number | null;
   metadata?: Record<string, unknown>;
+  /** Optional canonical hash binding the operationId to the exact logical request payload. */
+  payloadHash?: string;
   /** Optional clock override for deterministic tests. */
   now?: Date;
+}
+
+export class IdempotencyConflictError extends Error {
+  readonly status = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'IdempotencyConflictError';
+  }
+}
+
+export function evaluateIdempotencyReplay(
+  existingOp: {
+    workspaceType: string;
+    workspaceId: number;
+    metric: string;
+    delta: number;
+    actorUserId: number | null;
+    metadata?: unknown;
+  },
+  incoming: {
+    workspaceType: string;
+    workspaceId: number;
+    metric: string;
+    delta: number;
+    actorUserId: number | null;
+    payloadHash?: string;
+  }
+): { ok: true } | { ok: false; reason: string } {
+  if (
+    existingOp.workspaceType !== incoming.workspaceType ||
+    Number(existingOp.workspaceId) !== Number(incoming.workspaceId) ||
+    existingOp.metric !== incoming.metric ||
+    Number(existingOp.delta) !== Number(incoming.delta)
+  ) {
+    return {
+      ok: false,
+      reason: 'Idempotency conflict: operationId was already used with a different workspace, metric, or delta.',
+    };
+  }
+  if (
+    incoming.actorUserId !== null &&
+    existingOp.actorUserId !== null &&
+    Number(existingOp.actorUserId) !== Number(incoming.actorUserId)
+  ) {
+    return {
+      ok: false,
+      reason: 'Idempotency conflict: operationId belongs to a different actor.',
+    };
+  }
+  const existingMeta =
+    existingOp.metadata && typeof existingOp.metadata === 'object'
+      ? (existingOp.metadata as Record<string, unknown>)
+      : {};
+  const existingHash = typeof existingMeta.payloadHash === 'string' ? existingMeta.payloadHash : null;
+  if (incoming.payloadHash && existingHash && incoming.payloadHash !== existingHash) {
+    return {
+      ok: false,
+      reason: 'Idempotency conflict: operationId was already used with a different request payload.',
+    };
+  }
+  return { ok: true };
 }
 
 export interface ConsumeQuotaOutcome {
@@ -111,9 +202,33 @@ export async function consumeWorkspaceQuotaAtomicWithTx(
     }
   }
 
-  // Derive stable cycle from verified subscription period (or UTC 1st-of-month fallback)
-  const { cycleStart, cycleEnd } = resolveActiveCycleWindow(effectiveSub, now);
-  const billingCycle = `${cycleStart.toISOString().slice(0, 10)}/${cycleEnd.toISOString().slice(0, 10)}`;
+  // Ensure buyers of Server ($29) or Community ($15) receive paid limits across servers, seats, communities, and tickets (#7)
+  if (
+    params.actorUserId &&
+    (params.metric === 'servers' ||
+      params.metric === 'team_seats' ||
+      params.metric === 'communities' ||
+      params.metric === 'community_members' ||
+      params.metric === 'tickets')
+  ) {
+    const ownedSubs = await tx
+      .select()
+      .from(billingSubscriptions)
+      .where(eq(billingSubscriptions.ownerUserId, params.actorUserId));
+    for (const candidate of ownedSubs) {
+      if (!hasActiveEntitlementPeriod(candidate, now.getTime()) || !isValidPlanId(candidate.catalogPriceId)) continue;
+      if (getQuotaLimitForPlan(candidate.catalogPriceId, params.metric) > getQuotaLimitForPlan(effectivePlanId, params.metric)) {
+        effectivePlanId = candidate.catalogPriceId;
+        effectiveSub = candidate;
+      }
+    }
+  }
+
+  // Derive stable cycle: permanent epoch window for stock metrics (#17/#18), billing cycle for monthly metrics
+  const { cycleStart, cycleEnd } = resolveMetricCycleWindow(params.metric, effectiveSub, now);
+  const billingCycle = PERSISTENT_STOCK_METRICS.has(params.metric)
+    ? 'persistent_stock'
+    : `${cycleStart.toISOString().slice(0, 10)}/${cycleEnd.toISOString().slice(0, 10)}`;
   const planLimit = getQuotaLimitForPlan(effectivePlanId, params.metric);
 
   // 2. Idempotent ledger check (replaying an old operationId NEVER refunds or double-consumes)
@@ -124,6 +239,17 @@ export async function consumeWorkspaceQuotaAtomicWithTx(
     .limit(1);
 
   if (existingOp) {
+    const replayCheck = evaluateIdempotencyReplay(existingOp, {
+      workspaceType: params.workspaceType,
+      workspaceId: params.workspaceId,
+      metric: params.metric,
+      delta: cleanDelta,
+      actorUserId: params.actorUserId,
+      payloadHash: params.payloadHash,
+    });
+    if (!replayCheck.ok) {
+      throw new IdempotencyConflictError(replayCheck.reason);
+    }
     const [bal] = await tx
       .select()
       .from(quotaBalances)
@@ -269,6 +395,7 @@ export async function consumeWorkspaceQuotaAtomicWithTx(
     reason: params.reason,
     metadata: {
       ...(params.metadata ?? {}),
+      ...(params.payloadHash ? { payloadHash: params.payloadHash } : {}),
       planId: effectivePlanId,
       billingCycle,
     },
@@ -310,6 +437,63 @@ export async function consumeWorkspaceQuotaAtomic(
   params: AtomicConsumeParams
 ): Promise<ConsumeQuotaOutcome> {
   return db.transaction((tx) => consumeWorkspaceQuotaAtomicWithTx(tx, params));
+}
+
+/**
+ * Releases persistent capacity/stock quota on delete/remove/leave (never goes below zero).
+ */
+export async function releaseWorkspaceQuotaAtomic(params: {
+  workspaceType: BillingWorkspaceScope;
+  workspaceId: number;
+  actorUserId: number | null;
+  metric: QuotaMetric;
+  delta?: number;
+  operationId: string;
+  reason: string;
+}): Promise<void> {
+  if (!PERSISTENT_STOCK_METRICS.has(params.metric)) return;
+  const dec = Math.max(1, Math.trunc(params.delta ?? 1));
+  try {
+    await db.transaction(async (tx) => {
+      const [existingOp] = await tx
+        .select({ id: usageLedger.id })
+        .from(usageLedger)
+        .where(eq(usageLedger.operationId, params.operationId))
+        .limit(1);
+      if (existingOp) return;
+      const [bal] = await tx
+        .update(quotaBalances)
+        .set({
+          usedValue: sql`GREATEST(0, ${quotaBalances.usedValue} - ${dec})`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(quotaBalances.workspaceType, params.workspaceType),
+            eq(quotaBalances.workspaceId, params.workspaceId),
+            eq(quotaBalances.metric, params.metric),
+            eq(quotaBalances.cycleStart, STOCK_CYCLE_START)
+          )
+        )
+        .returning();
+      if (bal) {
+        await tx.insert(usageLedger).values({
+          operationId: params.operationId,
+          workspaceType: params.workspaceType,
+          workspaceId: params.workspaceId,
+          actorUserId: params.actorUserId,
+          metric: params.metric,
+          delta: -dec,
+          balanceAfter: Math.max(0, bal.limitValue - bal.usedValue),
+          reason: params.reason,
+          metadata: { billingCycle: 'persistent_stock', released: true },
+        });
+      }
+    });
+  } catch (err) {
+    if (classifyDatabaseSetupError(err) === 'schema_missing') return;
+    throw err;
+  }
 }
 
 export class QuotaExceededError extends Error {
@@ -364,7 +548,24 @@ export async function enforceQuotaGate(
     }
     return { allowed: true, skippedPendingMigration: false, planId: out.planId };
   } catch (err) {
+    if (err instanceof IdempotencyConflictError) {
+      return {
+        allowed: false,
+        status: 409,
+        body: { error: err.message, idempotencyConflict: true },
+      };
+    }
     if (classifyDatabaseSetupError(err) === 'schema_missing') {
+      if (process.env.NODE_ENV === 'production') {
+        return {
+          allowed: false,
+          status: 503,
+          body: {
+            error: 'Billing quota schema is not ready in production. Apply pending migrations before proceeding.',
+            setupRequired: true,
+          },
+        };
+      }
       return { allowed: true, skippedPendingMigration: true };
     }
     throw err;

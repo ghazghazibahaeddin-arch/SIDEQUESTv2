@@ -85,6 +85,40 @@ export interface CancelMembershipResult {
   error?: string;
 }
 
+/**
+ * Pure validator confirming Whop actually set cancel_at_period_end (or canceled/expired the membership).
+ */
+export function evaluateCancelAtPeriodEndResponse(
+  cancelResponse: { cancel_at_period_end?: unknown } | null | undefined,
+  rechecked?: VerifiedWhopMembership | null
+): CancelMembershipResult {
+  if (cancelResponse && cancelResponse.cancel_at_period_end === true) {
+    return { ok: true, cancelAtPeriodEnd: true };
+  }
+  if (rechecked && rechecked.ok) {
+    if (
+      rechecked.cancelAtPeriodEnd === true ||
+      rechecked.status === 'canceled' ||
+      rechecked.status === 'expired'
+    ) {
+      return { ok: true, cancelAtPeriodEnd: true };
+    }
+    return {
+      ok: false,
+      cancelAtPeriodEnd: false,
+      error: `Whop did not confirm cancel_at_period_end (membership status: ${rechecked.status}).`,
+    };
+  }
+  return {
+    ok: false,
+    cancelAtPeriodEnd: false,
+    error:
+      rechecked && !rechecked.ok
+        ? rechecked.error
+        : 'Whop did not confirm cancel_at_period_end.',
+  };
+}
+
 function stripQuotes(raw: string | undefined): string {
   let val = String(raw || '').trim();
   if (
@@ -484,10 +518,11 @@ export class WhopPaymentAdapter {
         normalized = 'disputed';
       } else if (
         rawSubstatus === 'refunded' ||
-        rawSubstatus === 'auto_refunded' ||
-        rawSubstatus === 'partially_refunded'
+        rawSubstatus === 'auto_refunded'
       ) {
         normalized = 'refunded';
+      } else if (rawSubstatus === 'partially_refunded') {
+        normalized = 'completed';
       } else if (rawSubstatus === 'canceled') {
         normalized = 'canceled';
       } else if (
@@ -595,12 +630,47 @@ export class WhopPaymentAdapter {
         cancel_at_period_end: true,
         reason: reason || 'User requested cancellation from SIDEQUEST Billing.',
       });
-      return { ok: true, cancelAtPeriodEnd: Boolean(res.cancel_at_period_end) };
+      if (res?.cancel_at_period_end === true) {
+        return { ok: true, cancelAtPeriodEnd: true };
+      }
+      const rechecked = await this.retrieveMembership(cleanId);
+      return evaluateCancelAtPeriodEndResponse(res, rechecked);
     } catch (err) {
       return {
         ok: false,
         cancelAtPeriodEnd: false,
         error: err instanceof Error ? err.message : 'Failed to cancel Whop membership.',
+      };
+    }
+  }
+
+  /**
+   * Verifies a single Whop variant's renewal price matches the server-computed expected price
+   * (used to prevent WHOP_PRICES_JSON drift where the buyer would pay one price and fail webhook amount verification).
+   */
+  async verifyPlanVariantPrice(
+    planId: PlanId,
+    expectedPriceMinor: number
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    const whopPlanId = getWhopPlanIdForPlan(planId);
+    if (!whopPlanId) {
+      return { ok: false, error: `No Whop variant mapped for plan "${planId}".` };
+    }
+    try {
+      const client = this.getClient();
+      const variant = await client.variants.retrieve({ id: whopPlanId });
+      const actualMinor = parseDecimalMoneyToMinor(String(variant.renewal_price ?? 0), 2);
+      if (actualMinor !== Math.trunc(expectedPriceMinor)) {
+        return {
+          ok: false,
+          error: `Price drift detected: server expects ${expectedPriceMinor} cents but Whop variant charges ${actualMinor} cents. Sync WHOP_PRICES_JSON with Whop before taking payment.`,
+        };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to verify Whop variant price.',
       };
     }
   }

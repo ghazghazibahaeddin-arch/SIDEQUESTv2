@@ -58,29 +58,26 @@ export async function POST(req: NextRequest) {
   }
 
   if (!isDatabaseConfigured()) {
-    return NextResponse.json({ ok: true, skipped: 'database_unconfigured' });
+    return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }
 
   const subscription = (payload.subscription || {}) as Record<string, unknown>;
+  const condition = (subscription.condition && typeof subscription.condition === 'object'
+    ? subscription.condition
+    : {}) as Record<string, unknown>;
   const event = (payload.event || {}) as Record<string, unknown>;
   const subType = String(subscription.type || 'unknown');
-  const broadcasterId = event.broadcaster_user_id ? String(event.broadcaster_user_id) : null;
+  const rawBroadcasterId = event.broadcaster_user_id ?? condition.broadcaster_user_id ?? null;
+  const broadcasterId = rawBroadcasterId ? String(rawBroadcasterId) : null;
+  const cleanMsgId = String(messageId);
+  let claimedEventId: number | null = null;
 
   try {
-    // Idempotency deduplication by Twitch message ID
-    const [dup] = await db
-      .select({ id: twitchEventSubEvents.id })
-      .from(twitchEventSubEvents)
-      .where(eq(twitchEventSubEvents.messageId, String(messageId)))
-      .limit(1);
-    if (dup) {
-      return NextResponse.json({ ok: true, duplicate: true });
-    }
-
+    // 1. Insert as 'received' first; reclaim ONLY 'failed' or stale 'received' (>5m)
     const insertedEvents = await db
       .insert(twitchEventSubEvents)
       .values({
-        messageId: String(messageId),
+        messageId: cleanMsgId,
         subscriptionType: subType,
         broadcasterUserId: broadcasterId,
         payload: {
@@ -89,53 +86,97 @@ export async function POST(req: NextRequest) {
           title: typeof event.title === 'string' ? event.title.slice(0, 140) : null,
           categoryName: typeof event.category_name === 'string' ? event.category_name.slice(0, 80) : null,
         },
-        status: messageType === 'revocation' ? 'revoked' : 'processed',
+        status: 'received',
       })
       .onConflictDoNothing()
       .returning({ id: twitchEventSubEvents.id });
-    if (insertedEvents.length === 0) {
-      return NextResponse.json({ ok: true, duplicate: true });
-    }
 
-    if (broadcasterId) {
-      const [intg] = await db
-        .select()
-        .from(integrations)
-        .where(
-          and(
-            eq(integrations.provider, 'Twitch OAuth'),
-            eq(integrations.providerAccountId, broadcasterId)
-          )
-        )
+    if (insertedEvents[0]) {
+      claimedEventId = insertedEvents[0].id;
+    } else {
+      const [existing] = await db
+        .select({
+          id: twitchEventSubEvents.id,
+          status: twitchEventSubEvents.status,
+          receivedAt: twitchEventSubEvents.receivedAt,
+        })
+        .from(twitchEventSubEvents)
+        .where(eq(twitchEventSubEvents.messageId, cleanMsgId))
         .limit(1);
-
-      if (intg) {
-        const nextConfig: Record<string, string> = { ...(intg.config || {}) };
-        if (subType === 'stream.online' && messageType === 'notification') {
-          nextConfig.streamLive = 'true';
-          nextConfig.lastEventSubAt = new Date().toISOString();
-        } else if (subType === 'stream.offline' && messageType === 'notification') {
-          nextConfig.streamLive = 'false';
-          nextConfig.viewerCount = '0';
-          nextConfig.lastEventSubAt = new Date().toISOString();
-        } else if (subType === 'channel.update' && messageType === 'notification') {
-          if (typeof event.title === 'string') nextConfig.streamTitle = event.title.slice(0, 140);
-          if (typeof event.category_name === 'string') nextConfig.gameName = event.category_name.slice(0, 80);
-          nextConfig.lastEventSubAt = new Date().toISOString();
-        } else if (messageType === 'revocation') {
-          nextConfig.eventsubRevoked = 'true';
-        }
-        await db
-          .update(integrations)
-          .set({ config: nextConfig, lastSyncAt: new Date() })
-          .where(eq(integrations.id, intg.id));
+      if (!existing || existing.status === 'processed' || existing.status === 'revoked') {
+        return NextResponse.json({ ok: true, duplicate: true });
       }
+      const staleCutoff = Date.now() - 5 * 60_000;
+      const receivedMs = existing.receivedAt ? new Date(existing.receivedAt).getTime() : 0;
+      const canRetry = existing.status === 'failed' || (existing.status === 'received' && receivedMs < staleCutoff);
+      if (!canRetry) {
+        return NextResponse.json({ ok: true, duplicate: true });
+      }
+      const [reclaimed] = await db
+        .update(twitchEventSubEvents)
+        .set({ status: 'received' })
+        .where(and(eq(twitchEventSubEvents.id, existing.id), eq(twitchEventSubEvents.status, existing.status)))
+        .returning({ id: twitchEventSubEvents.id });
+      if (!reclaimed) {
+        return NextResponse.json({ ok: true, duplicate: true });
+      }
+      claimedEventId = reclaimed.id;
     }
 
-    return NextResponse.json({ ok: true, subscriptionType: subType, messageType });
+    // 2. Apply integration update & mark terminal status atomically inside transaction
+    const finalStatus = messageType === 'revocation' ? 'revoked' : 'processed';
+    await db.transaction(async (tx) => {
+      if (broadcasterId) {
+        const [intg] = await tx
+          .select()
+          .from(integrations)
+          .where(
+            and(
+              eq(integrations.provider, 'Twitch OAuth'),
+              eq(integrations.providerAccountId, broadcasterId)
+            )
+          )
+          .limit(1);
+
+        if (intg) {
+          const nextConfig: Record<string, string> = { ...(intg.config || {}) };
+          if (subType === 'stream.online' && messageType === 'notification') {
+            nextConfig.streamLive = 'true';
+            nextConfig.lastEventSubAt = new Date().toISOString();
+          } else if (subType === 'stream.offline' && messageType === 'notification') {
+            nextConfig.streamLive = 'false';
+            nextConfig.viewerCount = '0';
+            nextConfig.lastEventSubAt = new Date().toISOString();
+          } else if (subType === 'channel.update' && messageType === 'notification') {
+            if (typeof event.title === 'string') nextConfig.streamTitle = event.title.slice(0, 140);
+            if (typeof event.category_name === 'string') nextConfig.gameName = event.category_name.slice(0, 80);
+            nextConfig.lastEventSubAt = new Date().toISOString();
+          } else if (messageType === 'revocation') {
+            nextConfig.eventsubRevoked = 'true';
+          }
+          await tx
+            .update(integrations)
+            .set({ config: nextConfig, lastSyncAt: new Date() })
+            .where(eq(integrations.id, intg.id));
+        }
+      }
+      await tx
+        .update(twitchEventSubEvents)
+        .set({ status: finalStatus })
+        .where(eq(twitchEventSubEvents.id, claimedEventId!));
+    });
+
+    return NextResponse.json({ ok: true, subscriptionType: subType, messageType, status: finalStatus });
   } catch (err) {
+    if (claimedEventId !== null) {
+      await db
+        .update(twitchEventSubEvents)
+        .set({ status: 'failed' })
+        .where(eq(twitchEventSubEvents.id, claimedEventId))
+        .catch(() => {});
+    }
     if (classifyDatabaseSetupError(err)) {
-      return NextResponse.json({ ok: true, setupRequired: true });
+      return NextResponse.json({ error: 'Database schema setup required', setupRequired: true }, { status: 503 });
     }
     logRouteError('Twitch EventSub POST failed', err);
     return NextResponse.json({ error: 'Failed to record EventSub event' }, { status: 500 });

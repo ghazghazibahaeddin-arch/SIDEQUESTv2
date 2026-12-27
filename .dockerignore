@@ -17,3 +17,6 @@ backups
 tsconfig.tsbuildinfo
 walkthrough.md
 public/assets/aistudio
+*.zip
+*.patch
+SIDEQUEST_V1_*

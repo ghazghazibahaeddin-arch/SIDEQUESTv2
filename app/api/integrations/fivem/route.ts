@@ -263,8 +263,10 @@ export async function POST(req: NextRequest) {
       const errorMessage = body.errorMessage ? String(body.errorMessage).slice(0, 300) : null;
 
       const sanitizedMetadata: Record<string, unknown> = {};
+      let completeSnapshot = body.completeSnapshot === true;
       if (typeof body.metadata === 'object' && body.metadata && !Array.isArray(body.metadata)) {
         const rawMeta = body.metadata as Record<string, unknown>;
+        if (rawMeta.completeSnapshot === true) completeSnapshot = true;
         if (Array.isArray(rawMeta.installedResources)) {
           const cleanResources = rawMeta.installedResources
             .slice(0, 120)
@@ -279,6 +281,7 @@ export async function POST(req: NextRequest) {
             })
             .filter((x): x is { name: string; state: string; version: string } => x !== null);
           sanitizedMetadata.installedResources = cleanResources;
+          sanitizedMetadata.completeSnapshot = completeSnapshot;
           sanitizedMetadata.totalResourceCount =
             typeof rawMeta.totalResourceCount === 'number' && Number.isFinite(rawMeta.totalResourceCount)
               ? Math.max(cleanResources.length, Math.min(2048, Math.trunc(rawMeta.totalResourceCount)))
@@ -374,6 +377,7 @@ export async function POST(req: NextRequest) {
         }
         const invByName = new Map(existingInv.map((row) => [row.resourceName.toLowerCase(), row]));
 
+        const seenInvIds = new Set<number>();
         for (const entry of reportedInstalled) {
           const lower = entry.name.toLowerCase();
           const catalogMatch = catalogByKey.get(lower) || null;
@@ -381,16 +385,25 @@ export async function POST(req: NextRequest) {
             invByName.get(lower) ||
             (catalogMatch ? existingInv.find((row) => row.resourceId === catalogMatch.id) : undefined);
 
-          const isStopped = ['stopped', 'missing', 'error'].includes(entry.state.toLowerCase());
+          const normalizedState = entry.state.trim().toLowerCase();
+          const isRunning = ['started', 'running', 'active'].includes(normalizedState);
+          const isBad = ['stopped', 'missing', 'error', 'failed', 'uninitialized'].includes(normalizedState);
           const isOutdated = Boolean(
             catalogMatch &&
               entry.version &&
               catalogMatch.currentVersion &&
               compareSemver(entry.version, catalogMatch.currentVersion) < 0
           );
-          const nextInvStatus = isStopped ? 'warning' : isOutdated ? 'outdated' : 'active';
+          const nextInvStatus = !isRunning
+            ? isBad
+              ? 'warning'
+              : 'unknown'
+            : isOutdated
+            ? 'outdated'
+            : 'active';
 
           if (existingRow) {
+            seenInvIds.add(existingRow.id);
             const nextResourceId = existingRow.resourceId ?? catalogMatch?.id ?? null;
             const nextDeclaredVersion = entry.version || existingRow.declaredVersion;
             const changed =
@@ -411,16 +424,36 @@ export async function POST(req: NextRequest) {
               reconciledInventoryCount += 1;
             }
           } else if (catalogMatch) {
-            await db.insert(serverResources).values({
-              serverId: srv.id,
-              resourceId: catalogMatch.id,
-              resourceName: catalogMatch.name,
-              declaredVersion: entry.version || catalogMatch.currentVersion,
-              framework: framework || srv.framework,
-              installSource: 'fivem_heartbeat',
-              status: nextInvStatus,
-            });
+            const [inserted] = await db
+              .insert(serverResources)
+              .values({
+                serverId: srv.id,
+                resourceId: catalogMatch.id,
+                resourceName: catalogMatch.name,
+                declaredVersion: entry.version || catalogMatch.currentVersion,
+                framework: framework || srv.framework,
+                installSource: 'fivem_heartbeat',
+                status: nextInvStatus,
+              })
+              .returning({ id: serverResources.id });
+            if (inserted) seenInvIds.add(inserted.id);
             reconciledInventoryCount += 1;
+          }
+        }
+
+        if (completeSnapshot) {
+          for (const existingRow of existingInv) {
+            if (
+              !seenInvIds.has(existingRow.id) &&
+              existingRow.installSource === 'fivem_heartbeat' &&
+              existingRow.status !== 'removed'
+            ) {
+              await db
+                .update(serverResources)
+                .set({ status: 'removed', lastUpdatedAt: new Date() })
+                .where(eq(serverResources.id, existingRow.id));
+              reconciledInventoryCount += 1;
+            }
           }
         }
       }
@@ -431,6 +464,7 @@ export async function POST(req: NextRequest) {
         heartbeatId: hbRow.id,
         lastDiagnosticAt: updated.lastDiagnosticAt,
         reconciledInventoryCount,
+        completeSnapshot,
       });
     }
 
@@ -444,10 +478,39 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const rawClientEventId = String(body.clientEventId || req.headers.get('idempotency-key') || '').trim();
+    const clientEventId =
+      rawClientEventId && /^[A-Za-z0-9._:-]{6,100}$/.test(rawClientEventId) ? rawClientEventId : null;
+    if (rawClientEventId && !clientEventId) {
+      return NextResponse.json(
+        { error: 'clientEventId must be 6-100 alphanumeric, dot, underscore, colon, or hyphen characters.' },
+        { status: 400 }
+      );
+    }
+
+    const origin = resolveRequestOrigin(req);
+    if (clientEventId) {
+      const [existingIssue] = await db
+        .select()
+        .from(issues)
+        .where(and(eq(issues.serverId, srv.id), eq(issues.clientEventId, clientEventId)))
+        .limit(1);
+      if (existingIssue) {
+        return NextResponse.json(
+          {
+            ok: true,
+            idempotentReplay: true,
+            issue: existingIssue,
+            trackingUrl: `${origin}/fixloop?token=${existingIssue.trackingToken}`,
+          },
+          { status: 200 }
+        );
+      }
+    }
+
     const referenceCode = await generateUniqueIssueRef();
     const trackingToken = `trk-${crypto.randomBytes(8).toString('hex')}`;
     const isAnonymous = body.isAnonymous !== false;
-    const origin = resolveRequestOrigin(req);
     const trackingUrl = `${origin}/fixloop?token=${trackingToken}`;
 
     const cleanResName = String(body.resourceName || '').trim().slice(0, 80);
@@ -471,32 +534,60 @@ export async function POST(req: NextRequest) {
 
     const issueIsPublic = Boolean(srv.publicIssuesEnabled && body.publicPublishConsent === true);
 
-    const [createdIssue] = await db
-      .insert(issues)
-      .values({
-        referenceCode,
-        trackingToken,
-        serverId: srv.id,
-        resourceId: matchedResourceRow?.id ?? null,
-        resourceName: cleanResName || matchedResourceRow?.name || '',
-        resourceVersion: String(body.resourceVersion || '').slice(0, 24),
-        framework: String(body.framework || srv.framework).slice(0, 40),
-        fivemArtifact: String(body.fivemArtifact || srv.artifactVersion).slice(0, 40),
-        reporterUserId: null,
-        reporterLabel: isAnonymous ? 'In-Game Reporter' : String(body.reporterLabel || 'Player').slice(0, 60),
-        isAnonymous,
-        isPublic: issueIsPublic,
-        category: String(body.category || 'Gameplay bugs').slice(0, 60),
-        title: title.slice(0, 140),
-        description: description.slice(0, 3000),
-        reproductionSteps: String(body.reproductionSteps || '').slice(0, 1500) || null,
-        mapLocation: String(body.mapLocation || '').slice(0, 120),
-        errorSignature: String(body.errorSignature || '').slice(0, 300),
-        priority: ['low', 'medium', 'high', 'critical'].includes(body.priority) ? body.priority : 'medium',
-        status: 'New',
-        sourceChannel: 'fivem_ingame',
-      })
-      .returning();
+    let createdIssue: typeof issues.$inferSelect;
+    try {
+      const [insertedIssue] = await db
+        .insert(issues)
+        .values({
+          referenceCode,
+          trackingToken,
+          clientEventId,
+          serverId: srv.id,
+          resourceId: matchedResourceRow?.id ?? null,
+          resourceName: cleanResName || matchedResourceRow?.name || '',
+          resourceVersion: String(body.resourceVersion || '').slice(0, 24),
+          framework: String(body.framework || srv.framework).slice(0, 40),
+          fivemArtifact: String(body.fivemArtifact || srv.artifactVersion).slice(0, 40),
+          reporterUserId: null,
+          reporterLabel: isAnonymous ? 'In-Game Reporter' : String(body.reporterLabel || 'Player').slice(0, 60),
+          isAnonymous,
+          isPublic: issueIsPublic,
+          category: String(body.category || 'Gameplay bugs').slice(0, 60),
+          title: title.slice(0, 140),
+          description: description.slice(0, 3000),
+          reproductionSteps: String(body.reproductionSteps || '').slice(0, 1500) || null,
+          mapLocation: String(body.mapLocation || '').slice(0, 120),
+          errorSignature: String(body.errorSignature || '').slice(0, 300),
+          priority: ['low', 'medium', 'high', 'critical'].includes(body.priority) ? body.priority : 'medium',
+          status: 'New',
+          sourceChannel: 'fivem_ingame',
+        })
+        .returning();
+      createdIssue = insertedIssue;
+    } catch (insErr) {
+      const code =
+        (insErr as { code?: string; cause?: { code?: string } })?.code ||
+        (insErr as { cause?: { code?: string } })?.cause?.code;
+      if (code === '23505' && clientEventId) {
+        const [replayIssue] = await db
+          .select()
+          .from(issues)
+          .where(and(eq(issues.serverId, srv.id), eq(issues.clientEventId, clientEventId)))
+          .limit(1);
+        if (replayIssue) {
+          return NextResponse.json(
+            {
+              ok: true,
+              idempotentReplay: true,
+              issue: replayIssue,
+              trackingUrl: `${origin}/fixloop?token=${replayIssue.trackingToken}`,
+            },
+            { status: 200 }
+          );
+        }
+      }
+      throw insErr;
+    }
 
     await db.insert(issueHistory).values({
       issueId: createdIssue.id,

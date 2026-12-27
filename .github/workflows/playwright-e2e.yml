@@ -72,7 +72,7 @@ jobs:
           STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
         run: |
           node --test --test-reporter=spec tests/*.test.mjs packages/sidequest-managed-agent/tests/*.test.js packages/sidequest-obs-bridge/tests/*.test.js
-          bun test tests/dev-tools-100-engine.test.ts tests/dual-product-lines.test.ts tests/billing-and-quotas.test.ts tests/billing-remediation.test.ts
+          bun test tests/*.test.ts
           python3 -m unittest discover -s tests -p 'test_*.py' -v
 
       - name: Install Playwright Chromium browser

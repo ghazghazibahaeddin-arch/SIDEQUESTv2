@@ -1,4 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sql } from 'drizzle-orm';
+import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index';
+import { verifyBearerUser } from '@/src/lib/auth';
+import { isPlatformAdmin } from '@/src/lib/rbac';
+import { DEVELOPER_PRODUCTS } from '@/src/lib/dev-products/catalog';
+import { verifyLicenseVerificationToken } from '@/src/lib/dev-products/licensing';
 import { checkEndpointRateLimit } from '@/src/lib/rate-limit';
 import { parseJsonBody } from '@/src/lib/validation';
 import {
@@ -30,6 +36,17 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const user = await verifyBearerUser(req);
+  const licenseTokenHeader = (req.headers.get('x-sidequest-license-token') || '').trim();
+  const verifiedToken = licenseTokenHeader ? verifyLicenseVerificationToken(licenseTokenHeader) : null;
+
+  if (!user && !(verifiedToken && verifiedToken.valid && verifiedToken.payload)) {
+    return NextResponse.json(
+      { error: 'Authentication or valid developer bundle license token required.' },
+      { status: 401 }
+    );
+  }
+
   const ip =
     req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     req.headers.get('x-real-ip')?.trim() ||
@@ -37,11 +54,18 @@ export async function POST(req: NextRequest) {
   const rl = await checkEndpointRateLimit({
     operation: 'dev_tool_run',
     ip,
+    userId: user?.id ?? verifiedToken?.payload?.userId ?? null,
     maxRequests: 60,
     windowMs: 60_000,
     sensitivity: 'standard',
   });
   if (!rl.allowed) {
+    if (rl.backend === 'unavailable') {
+      return NextResponse.json(
+        { error: 'Rate-limiting service is temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'Rate limit exceeded. Please wait a moment before running more analyses.' },
       { status: 429 }
@@ -69,6 +93,87 @@ export async function POST(req: NextRequest) {
       { error: `Developer tool "${key}" was not found.` },
       { status: 404 }
     );
+  }
+
+  const catalogProduct = DEVELOPER_PRODUCTS.find((p) => p.productId === runner.productId);
+  const requiredBundleId = catalogProduct?.bundleId || '';
+  const isAdmin = Boolean(user && isPlatformAdmin(user.roles));
+
+  if (!isAdmin) {
+    if (!isDatabaseConfigured()) {
+      return NextResponse.json(
+        { error: 'License verification database is unavailable.', setupRequired: true },
+        { status: 503 }
+      );
+    }
+
+    const tokenClaims = verifiedToken?.valid ? verifiedToken.payload : null;
+    const tokenCoversProduct = Boolean(
+      tokenClaims &&
+        (tokenClaims.productId === requiredBundleId ||
+          tokenClaims.productId === runner.productId)
+    );
+
+    try {
+      if (tokenCoversProduct && tokenClaims) {
+        const liveLicRes = await db.execute(sql`
+          SELECT l.id
+          FROM public.dev_product_licenses l
+          JOIN public.users u ON u.id = l.owner_user_id
+          WHERE l.id = ${tokenClaims.licenseId}
+            AND l.owner_user_id = ${tokenClaims.userId}
+            AND l.product_id IN (${requiredBundleId}, ${runner.productId})
+            AND l.status = 'active'
+            AND u.account_status = 'active'
+          LIMIT 1
+        `);
+        if (!liveLicRes.rows?.[0]) {
+          return NextResponse.json(
+            {
+              error: 'License token is no longer active (revoked, refunded, disputed, or account inactive).',
+              bundleId: requiredBundleId,
+              productId: runner.productId,
+            },
+            { status: 403 }
+          );
+        }
+      } else {
+        if (!user) {
+          return NextResponse.json(
+            { error: `License token does not cover bundle ${requiredBundleId}.` },
+            { status: 403 }
+          );
+        }
+        const licRes = await db.execute(sql`
+          SELECT l.id
+          FROM public.dev_product_licenses l
+          JOIN public.users u ON u.id = l.owner_user_id
+          WHERE l.owner_user_id = ${user.id}
+            AND l.product_id IN (${requiredBundleId}, ${runner.productId})
+            AND l.status = 'active'
+            AND u.account_status = 'active'
+          LIMIT 1
+        `);
+        if (!licRes.rows?.[0]) {
+          return NextResponse.json(
+            {
+              error: `Active license required for ${requiredBundleId} to run ${runner.productId}.`,
+              bundleId: requiredBundleId,
+              productId: runner.productId,
+            },
+            { status: 403 }
+          );
+        }
+      }
+    } catch (err) {
+      if (classifyDatabaseSetupError(err)) {
+        return NextResponse.json(
+          { error: 'Developer license tables are not migrated yet.', setupRequired: true },
+          { status: 503 }
+        );
+      }
+      return NextResponse.json({ error: 'Unable to verify developer license.' }, { status: 500 });
+    }
   }
 
   const input = typeof body?.input === 'string' ? body.input : '';

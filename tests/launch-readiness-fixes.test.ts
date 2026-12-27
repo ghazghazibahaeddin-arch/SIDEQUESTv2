@@ -27,10 +27,10 @@ test('migration 0013 safely drops only the legacy integer-window consume_rate_li
   assert.equal(/integer, bigint/i.test(sql.replace(/--.*$/gm, '')), false);
 });
 
-test('communities rsvp_event enforces private community membership guard', () => {
+test('communities rsvp_event enforces restricted (non-public) community membership guard', () => {
   const src = fs.readFileSync(path.resolve(process.cwd(), 'app/api/communities/route.ts'), 'utf8');
-  assert.match(src, /Join this private community before RSVPing to its events\./);
-  assert.match(src, /comm\.visibility === 'private'/);
+  assert.match(src, /Join this restricted community before RSVPing to its events\./);
+  assert.match(src, /!isPublicCommunity\(comm\)/);
 });
 
 test('billing checkout redirectUrl uses proxy-aware resolveRequestOrigin fallback', () => {

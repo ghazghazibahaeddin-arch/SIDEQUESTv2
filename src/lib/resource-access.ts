@@ -43,8 +43,8 @@ export interface ResourceDownloadDecision {
 }
 
 export function normalizeResourceVisibility(value: unknown): ResourceVisibility {
-  if (value === 'private' || value === 'paid') return value;
-  return 'public';
+  if (value === 'public' || value === 'private' || value === 'paid') return value;
+  return 'private';
 }
 
 export function isPlatformAdminOnly(roles?: string[] | null): boolean {
@@ -62,7 +62,7 @@ export function isEntitlementActive(
       entitlement.expiresAt instanceof Date
         ? entitlement.expiresAt.getTime()
         : Date.parse(String(entitlement.expiresAt));
-    if (Number.isFinite(exp) && exp <= nowMs) {
+    if (!Number.isFinite(exp) || exp <= nowMs) {
       return 'expired';
     }
   }
@@ -163,22 +163,22 @@ export function evaluateResourceDownloadAccess(input: {
     }
   }
 
-  // Check required subscription plan rank (supports both 7-plan IDs and legacy starter/pro/business)
+  // Check required subscription plan using explicit capability grants (Community does NOT unlock Creator-only resources)
   if (resource.planTierRequired && activePlanTier && priceMinor === 0) {
-    const rank: Record<string, number> = {
-      free: 0,
-      starter: 0,
-      player_plus: 1,
-      creator: 2,
-      community: 3,
-      developer: 4,
-      pro: 4,
-      server: 5,
-      business: 6,
+    const planGrants: Record<string, Set<string>> = {
+      free: new Set(['free', 'starter']),
+      starter: new Set(['free', 'starter']),
+      player_plus: new Set(['free', 'starter', 'player_plus']),
+      creator: new Set(['free', 'starter', 'player_plus', 'creator']),
+      community: new Set(['free', 'starter', 'player_plus', 'community']),
+      developer: new Set(['free', 'starter', 'player_plus', 'developer', 'pro']),
+      pro: new Set(['free', 'starter', 'player_plus', 'developer', 'pro']),
+      server: new Set(['free', 'starter', 'player_plus', 'community', 'server', 'developer', 'pro']),
+      business: new Set(['free', 'starter', 'player_plus', 'creator', 'community', 'developer', 'pro', 'server', 'business']),
     };
-    const callerRank = rank[String(activePlanTier).toLowerCase()] ?? 0;
-    const reqRank = rank[String(resource.planTierRequired).toLowerCase()] ?? 99;
-    if (callerRank >= reqRank) {
+    const granted = planGrants[String(activePlanTier).toLowerCase()];
+    const required = String(resource.planTierRequired).toLowerCase();
+    if (granted && granted.has(required)) {
       return {
         allowed: true,
         httpStatus: 200,

@@ -305,6 +305,7 @@ export const issues = pgTable('issues', {
   id: serial('id').primaryKey(),
   referenceCode: text('reference_code').notNull().unique(),
   trackingToken: text('tracking_token').notNull().unique(),
+  clientEventId: text('client_event_id'),
   serverId: integer('server_id').references(() => servers.id),
   resourceId: integer('resource_id').references(() => resources.id),
   assetProjectId: integer('asset_project_id'),

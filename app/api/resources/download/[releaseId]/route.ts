@@ -15,6 +15,7 @@ import {
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 import { canUserActInOrg, getUserOrgIds } from '@/src/lib/rbac.ts';
 import { resolveUserEffectiveDownloadPlan } from '@/src/lib/billing/entitlements.ts';
+import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
 import { evaluateResourceDownloadAccess } from '@/src/lib/resource-access.ts';
 
 export const dynamic = 'force-dynamic';
@@ -173,6 +174,50 @@ export async function GET(
       release.packageFileName || `${parentRes.slug || 'resource'}-${release.version}.zip`
     );
 
+    // Pre-resolve delivery artifact BEFORE consuming download quota so storage misses never burn quota.
+    const wantsSignedUrl =
+      req.nextUrl.searchParams.get('mode') === 'signed-url' && release.packageStoragePath.startsWith('sb://');
+    let signedUrl: string | null = null;
+    let fileBuf: Buffer | null = null;
+    if (wantsSignedUrl) {
+      signedUrl = await createShortLivedAssetDownloadUrl({
+        storagePath: release.packageStoragePath,
+        downloadFileName: safeFileName,
+      });
+    }
+    if (!signedUrl) {
+      fileBuf = await loadPrivateAssetBuffer(release.packageStoragePath);
+      if (!fileBuf) {
+        return NextResponse.json(
+          { error: 'Resource release archive could not be located in storage.' },
+          { status: 404 }
+        );
+      }
+    }
+
+    if (caller && decision.reason !== 'resource_owner' && decision.reason !== 'platform_admin') {
+      const rawIdemKey = req.headers.get('idempotency-key')?.trim() || '';
+      const cleanIdemKey = /^[A-Za-z0-9._:-]{8,100}$/.test(rawIdemKey) ? rawIdemKey : '';
+      const bucket = Math.floor(Date.now() / 60_000);
+      const operationId = cleanIdemKey
+        ? `dl:${caller.id}:${release.id}:${cleanIdemKey}`
+        : `dl:${caller.id}:${release.id}:b${bucket}`;
+      const dlQuota = await enforceQuotaGate({
+        workspaceType: 'personal',
+        workspaceId: caller.id,
+        actorUserId: caller.id,
+        metric: 'downloads',
+        delta: 1,
+        operationId,
+        reason: `Download release #${release.id}`,
+        notifyUserId: caller.id,
+        metadata: { releaseId: release.id, resourceId: parentRes.id },
+      });
+      if (!dlQuota.allowed) {
+        return NextResponse.json(dlQuota.body, { status: dlQuota.status });
+      }
+    }
+
     const logAuthorizedDownload = async (deliveryMode: 'signed_url' | 'stream') => {
       await Promise.all([
         db
@@ -200,39 +245,25 @@ export async function GET(
       ]);
     };
 
-    if (req.nextUrl.searchParams.get('mode') === 'signed-url' && release.packageStoragePath.startsWith('sb://')) {
-      const signedUrl = await createShortLivedAssetDownloadUrl({
-        storagePath: release.packageStoragePath,
-        downloadFileName: safeFileName,
-      });
-      if (signedUrl) {
-        await logAuthorizedDownload('signed_url');
-        return NextResponse.json(
-          {
-            ok: true,
-            signedUrl,
-            expiresInSec: 120,
-            fileName: safeFileName,
-            sha256: release.packageSha256,
-            sizeBytes: release.packageSizeBytes,
-            accessReason: decision.reason,
-          },
-          { status: 200, headers: { 'Cache-Control': 'private, no-store' } }
-        );
-      }
-    }
-
-    const fileBuf = await loadPrivateAssetBuffer(release.packageStoragePath);
-    if (!fileBuf) {
+    if (signedUrl) {
+      await logAuthorizedDownload('signed_url');
       return NextResponse.json(
-        { error: 'Resource release archive could not be located in storage.' },
-        { status: 404 }
+        {
+          ok: true,
+          signedUrl,
+          expiresInSec: 120,
+          fileName: safeFileName,
+          sha256: release.packageSha256,
+          sizeBytes: release.packageSizeBytes,
+          accessReason: decision.reason,
+        },
+        { status: 200, headers: { 'Cache-Control': 'private, no-store' } }
       );
     }
 
     await logAuthorizedDownload('stream');
 
-    return new NextResponse(new Uint8Array(fileBuf), {
+    return new NextResponse(new Uint8Array(fileBuf!), {
       status: 200,
       headers: {
         'Content-Type': release.packageMimeType || 'application/zip',

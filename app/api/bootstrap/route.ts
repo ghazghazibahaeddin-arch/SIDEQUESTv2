@@ -72,8 +72,15 @@ import { getCentralIntegrationsHealth } from '@/src/lib/integrations-hub.ts';
 import { canUserAccessIssue, canUserViewPrivateIssueComment } from '@/src/lib/issue-access.ts';
 import { OAUTH_VERIFIED_PROVIDERS, sanitizePlayerPassPrivacy } from '@/src/lib/player-pass.ts';
 import { resolveUserAccessScope } from '@/src/lib/rbac.ts';
+import {
+  buildCallerResourceScopeContext,
+  isPublicActiveCampaign,
+  isPublicCommunity,
+  resolveResourceVisibilityAndAccess,
+  sanitizeResourceForStorefront,
+} from '@/src/lib/resource-access-scope.ts';
 import { getSecretConfigurationStatus } from '@/src/lib/secrets.ts';
-import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -311,19 +318,26 @@ export async function GET(req: NextRequest) {
         ? db.select().from(foundingMembers).where(foundingWhere).orderBy(desc(foundingMembers.createdAt)).limit(200)
         : db.select().from(foundingMembers).orderBy(desc(foundingMembers.createdAt)).limit(200),
       db.select({ count: sql<number>`count(*)::int` }).from(servers).where(eq(servers.publicStatusEnabled, true)),
-      db.select({ count: sql<number>`count(*)::int` }).from(resources),
+      db.select({ count: sql<number>`count(*)::int` }).from(resources).where(eq(resources.visibility, 'public')),
       db.select({ count: sql<number>`count(*)::int` }).from(issues).where(eq(issues.isPublic, true)),
       db.select({ count: sql<number>`count(*)::int` }).from(issues).where(and(eq(issues.isPublic, true), inArray(issues.status, ['New', 'Triaged', 'Confirmed', 'Investigating', 'Assigned to Developer', 'Reopened']))),
       db.select({ count: sql<number>`count(*)::int` }).from(issues).where(and(eq(issues.isPublic, true), inArray(issues.status, ['Fix Released', 'Resolved', 'Awaiting Verification']))),
-      db.select({ count: sql<number>`count(*)::int` }).from(communities).where(ne(communities.visibility, 'private')),
+      db.select({ count: sql<number>`count(*)::int` }).from(communities).where(eq(communities.visibility, 'public')),
     ]);
 
     const visibleIssues = allIssues
       .filter((issue) => canUserAccessIssue(currentUser, issue, issueScope))
-      .map((issue) => ({
-        ...issue,
-        trackingToken: currentUser && issue.reporterUserId === currentUser.id ? issue.trackingToken : '',
-      }));
+      .map((issue) => {
+        const isReporterOrMod = Boolean(
+          currentUser && (issue.reporterUserId === currentUser.id || isGlobalModCaller)
+        );
+        return {
+          ...issue,
+          reporterUserId: issue.isAnonymous && !isReporterOrMod ? null : issue.reporterUserId,
+          reporterLabel: issue.isAnonymous && !isReporterOrMod ? 'Anonymous Player' : issue.reporterLabel,
+          trackingToken: currentUser && issue.reporterUserId === currentUser.id ? issue.trackingToken : '',
+        };
+      });
     const visibleIssueMap = new Map(visibleIssues.map((i) => [i.id, i]));
     const visibleIssueIds = visibleIssues.map((i) => i.id);
 
@@ -795,15 +809,23 @@ export async function GET(req: NextRequest) {
     const safeServers = allServers
       .filter(
         (s) =>
-          s.publicStatusEnabled !== false ||
+          s.publicStatusEnabled === true ||
           (currentUser && (accessScope.ownedServerIds.has(s.id) || isGlobalModCaller))
       )
       .map((s) => ({
         ...s,
         ingestKey: currentUser && accessScope.ownedServerIds.has(s.id) ? s.ingestKey : undefined,
       }));
-    const visibleServerIds = new Set(safeServers.map((s) => s.id));
-    const visibleServerResources = allServerResources.filter((sr) => visibleServerIds.has(sr.serverId));
+    const diagnosticsVisibleServerIds = new Set(
+      safeServers
+        .filter(
+          (s) =>
+            s.publicDiagnosticsOptIn === true ||
+            (currentUser && (accessScope.ownedServerIds.has(s.id) || isGlobalModCaller))
+        )
+        .map((s) => s.id)
+    );
+    const visibleServerResources = allServerResources.filter((sr) => diagnosticsVisibleServerIds.has(sr.serverId));
 
     const safeManagedClients = currentUser
       ? allManagedClients
@@ -837,8 +859,8 @@ export async function GET(req: NextRequest) {
 
     const visibleCommunities = allCommunities.filter(
       (c) =>
-        c.visibility !== 'private' ||
-        (currentUser && (c.ownerId === currentUser.id || joinedCommIds.has(c.id) || isGlobalModCaller))
+        isPublicCommunity(c) ||
+        Boolean(currentUser && (c.ownerId === currentUser.id || joinedCommIds.has(c.id) || isGlobalModCaller))
     );
     const visibleCommunityIds = new Set(visibleCommunities.map((c) => c.id));
     const visibleEvents = allEvents.filter(
@@ -955,22 +977,80 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const safeReleases = allReleases.map((r) => {
-      const { packageStoragePath, ...rest } = r;
+    const resourceScopeCtx = await buildCallerResourceScopeContext(
+      currentUser
+        ? { id: currentUser.id, roles: currentUser.roles, accountStatus: currentUser.accountStatus }
+        : null,
+      accessScope.orgIds,
+      new Set()
+    );
+    const { visibleResourceIds, accessibleResourceIds } = resolveResourceVisibilityAndAccess(
+      allResources,
+      resourceScopeCtx
+    );
+    const visibleResources = allResources
+      .filter((r) => visibleResourceIds.has(r.id))
+      .map((r) => sanitizeResourceForStorefront(r, accessibleResourceIds.has(r.id)));
+    const safeReleases = allReleases
+      .filter((r) => accessibleResourceIds.has(r.resourceId))
+      .map((r) => {
+        const { packageStoragePath, ...rest } = r;
+        return {
+          ...rest,
+          hasPackage: Boolean(packageStoragePath),
+        };
+      });
+    const visibleCompatTests = allTests.filter((t) => accessibleResourceIds.has(t.resourceId));
+    const visibleBenchmarks = allBenchmarks.filter((b) => accessibleResourceIds.has(b.resourceId));
+
+    const visibleCampaigns = allCampaigns.filter(
+      (camp) =>
+        isPublicActiveCampaign(camp) ||
+        Boolean(currentUser && (camp.creatorId === currentUser.id || isGlobalModCaller))
+    );
+    const campaignOwnerMap = new Map(allCampaigns.map((c) => [c.id, c.creatorId]));
+    const visibleCampaignIds = new Set(visibleCampaigns.map((c) => c.id));
+    const visibleSubmissions = allSubmissions
+      .filter((sub) => {
+        if (!visibleCampaignIds.has(sub.campaignId)) return false;
+        const isParticipant = Boolean(currentUser && sub.participantUserId === currentUser.id);
+        const isCampaignOwner = Boolean(currentUser && campaignOwnerMap.get(sub.campaignId) === currentUser.id);
+        if (isParticipant || isCampaignOwner || isGlobalModCaller) return true;
+        return sub.status === 'verified';
+      })
+      .map((sub) => {
+        const isParticipant = Boolean(currentUser && sub.participantUserId === currentUser.id);
+        const isCampaignOwner = Boolean(currentUser && campaignOwnerMap.get(sub.campaignId) === currentUser.id);
+        if (isParticipant || isCampaignOwner || isGlobalModCaller) return sub;
+        return {
+          ...sub,
+          participantUserId: null,
+          evidenceUrl: '',
+          notes: '',
+        };
+      });
+
+    const visibleIssueIdSet = new Set(visibleIssueIds);
+    const visibleIssueVotes = allIssueVotes.filter((v) => visibleIssueIdSet.has(v.issueId));
+
+    const safeUsers = allUsers.map((u) => {
+      const isSelfOrMod = Boolean(currentUser && (u.id === currentUser.id || isGlobalModCaller));
+      if (u.playerPassPublic || isSelfOrMod) return u;
       return {
-        ...rest,
-        hasPackage: Boolean(packageStoragePath),
+        ...u,
+        portfolioLinks: [],
+        playerPassSlug: '',
       };
     });
 
     return NextResponse.json({
       currentUser,
-      users: allUsers,
+      users: safeUsers,
       organizations: allOrgs,
       servers: safeServers,
-      resources: allResources,
+      resources: visibleResources,
       releases: safeReleases,
-      compatibilityTests: allTests,
+      compatibilityTests: visibleCompatTests,
       serverResources: visibleServerResources,
       clusters: allClusters,
       issues: visibleIssues,
@@ -980,8 +1060,8 @@ export async function GET(req: NextRequest) {
       communities: visibleCommunities,
       posts: visiblePosts,
       postComments: visiblePostComments,
-      campaigns: allCampaigns,
-      campaignSubmissions: allSubmissions,
+      campaigns: visibleCampaigns,
+      campaignSubmissions: visibleSubmissions,
       assetProjects: visibleAssets,
       events: visibleEvents,
       integrations: safeIntegrations,
@@ -1002,8 +1082,8 @@ export async function GET(req: NextRequest) {
       organizationMembers: orgMembers,
       auditLogs: userAuditLogs,
       recentEvents,
-      resourceBenchmarks: allBenchmarks,
-      issueVotes: allIssueVotes,
+      resourceBenchmarks: visibleBenchmarks,
+      issueVotes: visibleIssueVotes,
       fivemServerKeys: userFivemServerKeys,
       fivemHeartbeats: userFivemHeartbeats,
       obsConnections: userObsConnections,
@@ -1025,7 +1105,7 @@ export async function GET(req: NextRequest) {
       publicOAuthBadges,
       metrics: {
         totalServers: serverCountRes[0]?.count ?? safeServers.length,
-        totalResources: resourceCountRes[0]?.count ?? allResources.length,
+        totalResources: resourceCountRes[0]?.count ?? visibleResources.length,
         totalIssues: publicIssueTotalRes[0]?.count ?? visibleIssues.length,
         openIssuesCount: publicIssueOpenRes[0]?.count ?? visibleIssues.filter((i) => !['Resolved', 'Fix Released', "Won't Fix", 'Duplicate'].includes(i.status)).length,
         resolvedIssuesCount: publicIssueResolvedRes[0]?.count ?? visibleIssues.filter((i) => i.status === 'Resolved' || i.status === 'Fix Released').length,

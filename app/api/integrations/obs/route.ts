@@ -20,7 +20,7 @@ import {
 } from '@/src/lib/obs-streaming.ts';
 import { resolveRequestOrigin } from '@/src/lib/oauth.ts';
 import { parseJsonBody, parsePositiveInt } from '@/src/lib/validation.ts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -219,44 +219,48 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      const existing = await db
-        .select({ id: obsOverlayPresets.id })
-        .from(obsOverlayPresets)
-        .where(eq(obsOverlayPresets.userId, user.id));
-      const setActive = body.isActive === true || existing.length === 0;
-      if (setActive && existing.length > 0) {
-        await db
-          .update(obsOverlayPresets)
-          .set({ isActive: false })
-          .where(eq(obsOverlayPresets.userId, user.id));
-      }
-
       const presetToken = `obs_pre_${crypto.randomBytes(18).toString('hex')}`;
-      const [created] = await db
-        .insert(obsOverlayPresets)
-        .values({
-          userId: user.id,
-          connectionId,
-          name,
-          slug: slugifyPresetName(name),
-          presetToken,
-          isActive: setActive,
-          isRevoked: false,
-          canvasWidth: 1920,
-          canvasHeight: 1080,
-          themeMode,
-          accentColor,
-          fontFamily,
-          elements: elements as unknown as Record<string, unknown>,
-        })
-        .returning();
+      const created = await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(71001, ${user.id})`);
+        const existing = await tx
+          .select({ id: obsOverlayPresets.id })
+          .from(obsOverlayPresets)
+          .where(eq(obsOverlayPresets.userId, user.id));
+        const setActive = body.isActive === true || existing.length === 0;
+        if (setActive && existing.length > 0) {
+          await tx
+            .update(obsOverlayPresets)
+            .set({ isActive: false })
+            .where(eq(obsOverlayPresets.userId, user.id));
+        }
 
-      if (setActive) {
-        await db
-          .update(obsConnections)
-          .set({ activePresetId: created.id, updatedAt: new Date() })
-          .where(eq(obsConnections.userId, user.id));
-      }
+        const [row] = await tx
+          .insert(obsOverlayPresets)
+          .values({
+            userId: user.id,
+            connectionId,
+            name,
+            slug: slugifyPresetName(name),
+            presetToken,
+            isActive: setActive,
+            isRevoked: false,
+            canvasWidth: 1920,
+            canvasHeight: 1080,
+            themeMode,
+            accentColor,
+            fontFamily,
+            elements: elements as unknown as Record<string, unknown>,
+          })
+          .returning();
+
+        if (setActive) {
+          await tx
+            .update(obsConnections)
+            .set({ activePresetId: row.id, updatedAt: new Date() })
+            .where(eq(obsConnections.userId, user.id));
+        }
+        return row;
+      });
 
       return NextResponse.json(
         {
@@ -300,19 +304,23 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === 'activate_preset') {
-        await db
-          .update(obsOverlayPresets)
-          .set({ isActive: false })
-          .where(eq(obsOverlayPresets.userId, user.id));
-        const [activated] = await db
-          .update(obsOverlayPresets)
-          .set({ isActive: true, updatedAt: new Date() })
-          .where(eq(obsOverlayPresets.id, preset.id))
-          .returning();
-        await db
-          .update(obsConnections)
-          .set({ activePresetId: activated.id, updatedAt: new Date() })
-          .where(eq(obsConnections.userId, user.id));
+        const activated = await db.transaction(async (tx) => {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(71001, ${user.id})`);
+          await tx
+            .update(obsOverlayPresets)
+            .set({ isActive: false })
+            .where(eq(obsOverlayPresets.userId, user.id));
+          const [row] = await tx
+            .update(obsOverlayPresets)
+            .set({ isActive: true, updatedAt: new Date() })
+            .where(and(eq(obsOverlayPresets.id, preset.id), eq(obsOverlayPresets.userId, user.id)))
+            .returning();
+          await tx
+            .update(obsConnections)
+            .set({ activePresetId: row.id, updatedAt: new Date() })
+            .where(eq(obsConnections.userId, user.id));
+          return row;
+        });
         return NextResponse.json({
           ok: true,
           preset: {

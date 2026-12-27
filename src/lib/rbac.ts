@@ -126,6 +126,24 @@ export async function getUserOrgIds(userId: number): Promise<Set<number>> {
   ]);
 }
 
+const ORG_MANAGER_ROLES = new Set([
+  'owner',
+  'admin',
+  'manager',
+  'Server Owner',
+  'Server Administrator',
+  'Server Staff',
+  'Developer',
+  'Developer Team Member',
+  '3D Artist',
+  'Asset Team Member',
+  'Community Owner',
+  'Community Moderator',
+  'Managed Provider',
+  'Provider Support Agent',
+  'Enterprise Organization Owner',
+]);
+
 export async function canUserActInOrg(userId: number, organizationId: number): Promise<boolean> {
   const [org] = await db
     .select({ id: organizations.id, ownerId: organizations.ownerId })
@@ -135,11 +153,18 @@ export async function canUserActInOrg(userId: number, organizationId: number): P
   if (!org) return false;
   if (org.ownerId === userId) return true;
   const [mem] = await db
-    .select({ id: organizationMembers.id })
+    .select({ id: organizationMembers.id, role: organizationMembers.role })
     .from(organizationMembers)
     .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId)))
     .limit(1);
-  return Boolean(mem);
+  if (!mem) return false;
+  const cleanRole = String(mem.role || '').trim();
+  if (!cleanRole) return false;
+  const lower = cleanRole.toLowerCase();
+  if (lower === 'viewer' || lower === 'readonly' || lower === 'read_only' || lower === 'guest' || lower === 'member') {
+    return false;
+  }
+  return ORG_MANAGER_ROLES.has(cleanRole);
 }
 
 export async function canManageServerRow(

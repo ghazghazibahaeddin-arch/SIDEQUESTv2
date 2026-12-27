@@ -493,3 +493,86 @@ export async function syncOrganizationLegacyPlanInTx(
     })
     .where(eq(organizations.id, organizationId));
 }
+
+const CREATOR_STUDIO_ROLES = new Set([
+  'Creator',
+  'Streamer',
+  'SIDEQUEST Administrator',
+]);
+
+const CREATOR_STUDIO_PLANS = new Set<PlanId>([
+  'creator',
+  'business',
+]);
+
+/**
+ * Pure policy check for Clip Studio / creator drafting mutations.
+ * Allows active Creator, Streamer, Platform Admin, or holders of an active creator/business plan.
+ */
+export function evaluateCreatorStudioAccess(input: {
+  accountStatus?: string | null;
+  roles: ReadonlyArray<string>;
+  effectivePlanId: PlanId;
+}): { allowed: boolean; reason: string; accessSource: 'role' | 'plan' | 'denied' } {
+  if (input.accountStatus && input.accountStatus !== 'active') {
+    return {
+      allowed: false,
+      reason: 'Account is not active.',
+      accessSource: 'denied',
+    };
+  }
+  if (input.roles.some((r) => CREATOR_STUDIO_ROLES.has(r))) {
+    return {
+      allowed: true,
+      reason: 'Authorized creator/streamer role.',
+      accessSource: 'role',
+    };
+  }
+  if (CREATOR_STUDIO_PLANS.has(input.effectivePlanId)) {
+    return {
+      allowed: true,
+      reason: `Active ${input.effectivePlanId} subscription grants Clip Studio access.`,
+      accessSource: 'plan',
+    };
+  }
+  return {
+    allowed: false,
+    reason: 'Clip Studio requires a Creator or Streamer role, or an active Creator / Business subscription.',
+    accessSource: 'denied',
+  };
+}
+
+/**
+ * Authoritative server-side Clip Studio entitlement check across personal and active org subscriptions.
+ */
+export async function hasCreatorStudioAccess(user: {
+  id: number;
+  roles: string[];
+  accountStatus?: string | null;
+}): Promise<{ allowed: boolean; reason: string; effectivePlanId: PlanId; accessSource: 'role' | 'plan' | 'denied' }> {
+  if (user.accountStatus && user.accountStatus !== 'active') {
+    return { allowed: false, reason: 'Account is not active.', effectivePlanId: 'free', accessSource: 'denied' };
+  }
+  if (user.roles.some((r) => CREATOR_STUDIO_ROLES.has(r))) {
+    return { allowed: true, reason: 'Authorized creator/streamer role.', effectivePlanId: 'free', accessSource: 'role' };
+  }
+  const memberOrgs = await db
+    .select({ organizationId: organizationMembers.organizationId })
+    .from(organizationMembers)
+    .where(eq(organizationMembers.userId, user.id));
+  const ownedOrgs = await db
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.ownerId, user.id));
+  const activeOrgIds = Array.from(
+    new Set([...memberOrgs.map((m) => m.organizationId), ...ownedOrgs.map((o) => o.id)])
+  );
+  const effectivePlanId = await resolveUserEffectiveDownloadPlan(user.id, activeOrgIds);
+  const decision = evaluateCreatorStudioAccess({
+    accountStatus: user.accountStatus,
+    roles: user.roles,
+    effectivePlanId,
+  });
+  return { ...decision, effectivePlanId };
+}
+

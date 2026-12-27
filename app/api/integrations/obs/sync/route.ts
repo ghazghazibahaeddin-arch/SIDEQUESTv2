@@ -97,14 +97,7 @@ export async function POST(req: NextRequest) {
       .where(eq(obsConnections.id, conn.id))
       .returning();
 
-    // Update / lifecycle-track obs_stream_sessions based on real OBS streaming state
-    const [liveSession] = await db
-      .select()
-      .from(obsStreamSessions)
-      .where(and(eq(obsStreamSessions.connectionId, conn.id), eq(obsStreamSessions.status, 'live')))
-      .orderBy(desc(obsStreamSessions.startedAt))
-      .limit(1);
-
+    // Serialize live session lifecycle per connection using a FOR UPDATE lock to prevent duplicate live sessions
     const toNonNeg = (v: unknown) => {
       const n = Number(v ?? 0);
       return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
@@ -112,98 +105,122 @@ export async function POST(req: NextRequest) {
     const droppedNow =
       toNonNeg(telemetry?.outputSkippedFrames) + toNonNeg(telemetry?.renderSkippedFrames);
 
-    let quotaBlocked: { status: number; body: Record<string, unknown> } | null = null;
-    if (obsConnected && isStreaming) {
-      const fpsSample =
-        typeof telemetry?.fps === 'number' && Number.isFinite(telemetry.fps) && telemetry.fps > 0
-          ? telemetry.fps
-          : null;
-      const cpuSample =
-        typeof telemetry?.cpuUsage === 'number' && Number.isFinite(telemetry.cpuUsage) && telemetry.cpuUsage >= 0
-          ? telemetry.cpuUsage
-          : null;
-      const bitrateSample = toNonNeg(telemetry?.streamBitrateKbps);
+    const quotaBlocked: { status: number; body: Record<string, unknown> } | null = await db.transaction(async (tx) => {
+      await tx
+        .select({ id: obsConnections.id })
+        .from(obsConnections)
+        .where(eq(obsConnections.id, conn.id))
+        .for('update');
 
-      if (liveSession) {
-        const scenesSet = new Set(liveSession.scenesUsed || []);
-        if (currentScene) scenesSet.add(currentScene);
-        const prevFps = Number(liveSession.avgFps || 0) || 0;
-        const nextFps =
-          fpsSample !== null
-            ? prevFps > 0
-              ? Math.round(((prevFps + fpsSample) / 2) * 10) / 10
-              : fpsSample
-            : prevFps;
-        const prevCpu = Number(liveSession.peakCpuUsage || 0) || 0;
-        const nextCpu = cpuSample !== null ? Math.max(prevCpu, cpuSample) : prevCpu;
-        const nextBitrate =
-          bitrateSample > 0
-            ? liveSession.avgBitrateKbps > 0
-              ? Math.round((liveSession.avgBitrateKbps + bitrateSample) / 2)
-              : bitrateSample
-            : liveSession.avgBitrateKbps;
+      const [liveSession] = await tx
+        .select()
+        .from(obsStreamSessions)
+        .where(and(eq(obsStreamSessions.connectionId, conn.id), eq(obsStreamSessions.status, 'live')))
+        .orderBy(desc(obsStreamSessions.startedAt))
+        .limit(1);
 
+      if (obsConnected && isStreaming) {
+        const fpsSample =
+          typeof telemetry?.fps === 'number' && Number.isFinite(telemetry.fps) && telemetry.fps > 0
+            ? telemetry.fps
+            : null;
+        const cpuSample =
+          typeof telemetry?.cpuUsage === 'number' && Number.isFinite(telemetry.cpuUsage) && telemetry.cpuUsage >= 0
+            ? telemetry.cpuUsage
+            : null;
+        const bitrateSample = toNonNeg(telemetry?.streamBitrateKbps);
+
+        if (liveSession) {
+          const scenesSet = new Set(liveSession.scenesUsed || []);
+          if (currentScene) scenesSet.add(currentScene);
+          const prevFps = Number(liveSession.avgFps || 0) || 0;
+          const nextFps =
+            fpsSample !== null
+              ? prevFps > 0
+                ? Math.round(((prevFps + fpsSample) / 2) * 10) / 10
+                : fpsSample
+              : prevFps;
+          const prevCpu = Number(liveSession.peakCpuUsage || 0) || 0;
+          const nextCpu = cpuSample !== null ? Math.max(prevCpu, cpuSample) : prevCpu;
+          const nextBitrate =
+            bitrateSample > 0
+              ? liveSession.avgBitrateKbps > 0
+                ? Math.round((liveSession.avgBitrateKbps + bitrateSample) / 2)
+                : bitrateSample
+              : liveSession.avgBitrateKbps;
+
+          const elapsedSec = Math.max(
+            liveSession.durationSec,
+            toNonNeg(telemetry?.streamDurationSec),
+            Math.round((Date.now() - new Date(liveSession.startedAt).getTime()) / 1000)
+          );
+          await tx
+            .update(obsStreamSessions)
+            .set({
+              durationSec: elapsedSec,
+              avgFps: String(nextFps),
+              avgBitrateKbps: nextBitrate,
+              peakDroppedFrames: Math.max(liveSession.peakDroppedFrames, droppedNow),
+              peakCpuUsage: String(nextCpu),
+              scenesUsed: Array.from(scenesSet).slice(0, 40),
+              updatedAt: new Date(),
+            })
+            .where(eq(obsStreamSessions.id, liveSession.id));
+        } else {
+          const streamDurSec = toNonNeg(telemetry?.streamDurationSec);
+          const approxStartHour = new Date(Date.now() - streamDurSec * 1000).toISOString().slice(0, 13);
+          const obsQuota = await enforceQuotaGate({
+            workspaceType: 'personal',
+            workspaceId: conn.userId,
+            actorUserId: conn.userId,
+            metric: 'obs_sessions',
+            delta: 1,
+            operationId: `obs_session:${conn.id}:${approxStartHour}`,
+            reason: `Start OBS Bridge live session on ${conn.deviceName}`,
+            notifyUserId: conn.userId,
+            metadata: { connectionId: conn.id },
+          });
+          if (!obsQuota.allowed) {
+            return { status: obsQuota.status, body: obsQuota.body as Record<string, unknown> };
+          } else {
+            try {
+              await tx.insert(obsStreamSessions).values({
+                userId: conn.userId,
+                connectionId: conn.id,
+                status: 'live',
+                durationSec: toNonNeg(telemetry?.streamDurationSec),
+                avgFps: String(fpsSample ?? 0),
+                avgBitrateKbps: bitrateSample,
+                peakDroppedFrames: droppedNow,
+                peakCpuUsage: String(cpuSample ?? 0),
+                scenesUsed: currentScene ? [currentScene] : [],
+              });
+            } catch (insertErr) {
+              const code =
+                (insertErr as { code?: string; cause?: { code?: string } })?.code ||
+                (insertErr as { cause?: { code?: string } })?.cause?.code;
+              if (code !== '23505') throw insertErr;
+            }
+          }
+        }
+      } else if (liveSession && (!isStreaming || !obsConnected)) {
+        const now = new Date();
         const elapsedSec = Math.max(
           liveSession.durationSec,
-          toNonNeg(telemetry?.streamDurationSec),
-          Math.round((Date.now() - new Date(liveSession.startedAt).getTime()) / 1000)
+          Math.round((now.getTime() - new Date(liveSession.startedAt).getTime()) / 1000)
         );
-        await db
+        await tx
           .update(obsStreamSessions)
           .set({
+            status: 'ended',
+            endedAt: now,
             durationSec: elapsedSec,
-            avgFps: String(nextFps),
-            avgBitrateKbps: nextBitrate,
-            peakDroppedFrames: Math.max(liveSession.peakDroppedFrames, droppedNow),
-            peakCpuUsage: String(nextCpu),
-            scenesUsed: Array.from(scenesSet).slice(0, 40),
-            updatedAt: new Date(),
+            updatedAt: now,
           })
           .where(eq(obsStreamSessions.id, liveSession.id));
-      } else {
-        const obsQuota = await enforceQuotaGate({
-          workspaceType: 'personal',
-          workspaceId: conn.userId,
-          actorUserId: conn.userId,
-          metric: 'obs_sessions',
-          delta: 1,
-          operationId: `obs_session:${conn.id}:${new Date().toISOString().slice(0, 13)}:${Math.trunc(toNonNeg(telemetry?.streamDurationSec) / 60)}`,
-          reason: `Start OBS Bridge live session on ${conn.deviceName}`,
-          notifyUserId: conn.userId,
-          metadata: { connectionId: conn.id },
-        });
-        if (!obsQuota.allowed) {
-          quotaBlocked = { status: obsQuota.status, body: obsQuota.body as Record<string, unknown> };
-        } else {
-          await db.insert(obsStreamSessions).values({
-            userId: conn.userId,
-            connectionId: conn.id,
-            status: 'live',
-            durationSec: toNonNeg(telemetry?.streamDurationSec),
-            avgFps: String(fpsSample ?? 0),
-            avgBitrateKbps: bitrateSample,
-            peakDroppedFrames: droppedNow,
-            peakCpuUsage: String(cpuSample ?? 0),
-            scenesUsed: currentScene ? [currentScene] : [],
-          });
-        }
       }
-    } else if (liveSession && (!isStreaming || !obsConnected)) {
-      const now = new Date();
-      const elapsedSec = Math.max(
-        liveSession.durationSec,
-        Math.round((now.getTime() - new Date(liveSession.startedAt).getTime()) / 1000)
-      );
-      await db
-        .update(obsStreamSessions)
-        .set({
-          status: 'ended',
-          endedAt: now,
-          durationSec: elapsedSec,
-          updatedAt: now,
-        })
-        .where(eq(obsStreamSessions.id, liveSession.id));
-    }
+      return null;
+    });
 
     // Apply execution outcomes reported back by the desktop Bridge
     if (Array.isArray(body.commandResults)) {
