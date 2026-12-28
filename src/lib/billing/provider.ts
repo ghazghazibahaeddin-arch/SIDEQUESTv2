@@ -44,6 +44,8 @@ export type VerifiedWhopPayment =
       membershipId: string | null;
       whopUserId: string | null;
       variantId: string | null;
+      productId?: string | null;
+      partiallyRefunded?: boolean;
       status: 'completed' | 'pending' | 'failed' | 'canceled' | 'refunded' | 'disputed';
       amountMinor: number;
       currency: string;
@@ -251,7 +253,7 @@ export function parseDecimalMoneyToMinor(amountStr: string | null | undefined, d
 export class WhopPaymentAdapter {
   readonly name: PaymentProviderName = 'whop';
   readonly supportsAutomatedRecurring = true;
-  readonly supportsProgrammaticRefund = true;
+  readonly supportsProgrammaticRefund = false;
 
   getMissingConfigVars(planId?: PlanId): string[] {
     const cfg = getWhopEnvConfig();
@@ -545,12 +547,23 @@ export class WhopPaymentAdapter {
       const amountMinor = money ? parseDecimalMoneyToMinor(money.amount, decimals) : 0;
       const currency = String(money?.currency || payment.currency || 'usd').toUpperCase();
 
+      const partiallyRefunded = rawSubstatus === 'partially_refunded';
+      const rawPaymentObj = payment as unknown as { product_id?: string | null; product?: { id?: string } | null };
+      const productId =
+        typeof rawPaymentObj.product_id === 'string'
+          ? rawPaymentObj.product_id
+          : typeof rawPaymentObj.product?.id === 'string'
+          ? rawPaymentObj.product.id
+          : null;
+
       return {
         ok: true,
         paymentId: payment.id,
         membershipId: payment.membership_id ?? null,
         whopUserId: payment.user?.id ?? null,
         variantId: payment.variant_id ?? null,
+        productId,
+        partiallyRefunded,
         status: normalized,
         amountMinor,
         currency,

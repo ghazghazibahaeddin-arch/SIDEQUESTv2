@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db, isDatabaseConfigured } from '@/src/db/index.ts';
 import {
   billingInvoices,
+  billingMembershipCancellations,
   billingOrders,
   billingSubscriptions,
   billingWebhookEvents,
@@ -11,9 +12,11 @@ import {
   quotaBalances,
 } from '@/src/db/schema.ts';
 import { recordAuditLog } from '@/src/lib/auth.ts';
+import { encryptSecret } from '@/src/lib/crypto-vault.ts';
 import {
   getQuotaLimitForPlan,
   getWhopPlanIdForPlan,
+  getWhopProductId,
   isValidPlanId,
   resolvePlanById,
   resolvePlanIdFromWhopVariantId,
@@ -72,7 +75,12 @@ export async function POST(req: NextRequest) {
     const webhookId = unwrapped.webhookId || `${eventType}:${entityId || 'none'}:${Date.now()}`;
     const eventKey = `whop:${webhookId}`;
 
-    // 1. Insert idempotency row FIRST; allow atomic retry ONLY if previous attempt failed or went stale in 'received'
+    const leaseOwner = `whop-worker:${process.pid}:${crypto.randomBytes(4).toString('hex')}`;
+    const leaseMs = 5 * 60_000;
+    const leaseExpiresAt = new Date(Date.now() + leaseMs);
+    const maxAttempts = 8;
+
+    // 1. Insert idempotency row with true atomic lease claim (`processing` + lease_owner + lease_expires_at)
     let [evtRow] = await db
       .insert(billingWebhookEvents)
       .values({
@@ -80,7 +88,10 @@ export async function POST(req: NextRequest) {
         eventKey,
         paymentRef: entityId,
         eventType,
-        processingStatus: 'received',
+        processingStatus: 'processing',
+        attemptCount: 1,
+        leaseOwner,
+        leaseExpiresAt,
         payload: {
           webhookId,
           eventType,
@@ -99,46 +110,92 @@ export async function POST(req: NextRequest) {
         .where(eq(billingWebhookEvents.eventKey, eventKey))
         .limit(1);
       if (
-        existingEvt &&
-        (existingEvt.processingStatus === 'processed' || existingEvt.processingStatus === 'ignored')
+        !existingEvt ||
+        existingEvt.processingStatus === 'processed' ||
+        existingEvt.processingStatus === 'ignored' ||
+        existingEvt.processingStatus === 'dead_letter'
       ) {
-        return NextResponse.json({ ok: true, duplicate: true, eventKey });
+        return NextResponse.json({
+          ok: true,
+          duplicate: true,
+          deadLetter: existingEvt?.processingStatus === 'dead_letter',
+          eventKey,
+        });
       }
-      if (existingEvt) {
-        const staleCutoff = Date.now() - 5 * 60_000;
-        const createdMs = existingEvt.receivedAt ? new Date(existingEvt.receivedAt).getTime() : 0;
-        const canRetry =
-          existingEvt.processingStatus === 'failed' ||
-          (existingEvt.processingStatus === 'received' && createdMs < staleCutoff);
-        if (!canRetry) {
-          return NextResponse.json({ ok: true, duplicate: true, eventKey });
-        }
-        const [reclaimed] = await db
+      const nowMs = Date.now();
+      const leaseExpMs = existingEvt.leaseExpiresAt
+        ? new Date(existingEvt.leaseExpiresAt).getTime()
+        : existingEvt.receivedAt
+          ? new Date(existingEvt.receivedAt).getTime() + leaseMs
+          : 0;
+      const nextRetryMs = existingEvt.nextRetryAt ? new Date(existingEvt.nextRetryAt).getTime() : 0;
+      const attempts = Number(existingEvt.attemptCount || 0);
+      const isRetryable =
+        (existingEvt.processingStatus === 'failed' || existingEvt.processingStatus === 'retryable') &&
+        nextRetryMs <= nowMs;
+      const isExpiredLease =
+        (existingEvt.processingStatus === 'processing' || existingEvt.processingStatus === 'received') &&
+        leaseExpMs <= nowMs;
+      if (!isRetryable && !isExpiredLease) {
+        return NextResponse.json({ ok: true, inProgress: true, eventKey });
+      }
+      if (attempts >= maxAttempts) {
+        await db
           .update(billingWebhookEvents)
-          .set({ processingStatus: 'received', errorMessage: null, processedAt: null })
-          .where(
-            and(
-              eq(billingWebhookEvents.id, existingEvt.id),
-              eq(billingWebhookEvents.processingStatus, existingEvt.processingStatus)
-            )
-          )
-          .returning();
-        if (!reclaimed) {
-          return NextResponse.json({ ok: true, duplicate: true, eventKey });
-        }
-        evtRow = reclaimed;
-      } else {
-        return NextResponse.json({ ok: true, duplicate: true, eventKey });
+          .set({
+            processingStatus: 'dead_letter',
+            lastErrorCode: 'max_attempts_exceeded',
+            leaseOwner: null,
+            leaseExpiresAt: null,
+            processedAt: new Date(),
+          })
+          .where(eq(billingWebhookEvents.id, existingEvt.id));
+        return NextResponse.json({ ok: true, deadLetter: true, eventKey });
       }
+      const [reclaimed] = await db
+        .update(billingWebhookEvents)
+        .set({
+          processingStatus: 'processing',
+          attemptCount: sql`${billingWebhookEvents.attemptCount} + 1`,
+          leaseOwner,
+          leaseExpiresAt,
+          errorMessage: null,
+          lastErrorCode: null,
+          processedAt: null,
+        })
+        .where(
+          and(
+            eq(billingWebhookEvents.id, existingEvt.id),
+            eq(billingWebhookEvents.processingStatus, existingEvt.processingStatus),
+            sql`(${billingWebhookEvents.leaseExpiresAt} IS NULL OR ${billingWebhookEvents.leaseExpiresAt} <= NOW() OR ${billingWebhookEvents.processingStatus} IN ('failed', 'retryable'))`
+          )
+        )
+        .returning();
+      if (!reclaimed) {
+        return NextResponse.json({ ok: true, inProgress: true, eventKey });
+      }
+      evtRow = reclaimed;
     }
 
     claimedEvtId = evtRow.id;
-    const markEvent = async (status: 'processed' | 'ignored' | 'failed', errorMessage?: string) => {
+    const markEvent = async (
+      status: 'processed' | 'ignored' | 'failed' | 'retryable' | 'dead_letter',
+      errorMessage?: string,
+      errorCode?: string
+    ) => {
+      const nextRetryAt =
+        status === 'retryable'
+          ? new Date(Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** Math.min(Number(evtRow.attemptCount || 1), 6)))
+          : null;
       await db
         .update(billingWebhookEvents)
         .set({
           processingStatus: status,
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          nextRetryAt,
           errorMessage: errorMessage ?? null,
+          lastErrorCode: errorCode ?? null,
           processedAt: new Date(),
         })
         .where(eq(billingWebhookEvents.id, evtRow.id));
@@ -259,11 +316,20 @@ export async function POST(req: NextRequest) {
               const rawKey = `SQDEV-${devOrder.product_id}-${crypto.randomBytes(12).toString('hex').toUpperCase()}`;
               const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
               const keyPrefix = rawKey.slice(0, 14);
+              let encryptedKeyOnce: string | null = null;
+              try {
+                encryptedKeyOnce = encryptSecret(rawKey);
+              } catch {
+                encryptedKeyOnce = null;
+              }
+              const keyExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
               const ins = await tx.execute(sql`
                 INSERT INTO public.dev_product_licenses (
-                  order_id, owner_user_id, product_id, license_key_hash, key_prefix, status, max_devices
+                  order_id, owner_user_id, product_id, license_key_hash, key_prefix, status, max_devices,
+                  encrypted_key_once, key_version, key_expires_at
                 ) VALUES (
-                  ${devOrder.id}, ${devOrder.buyer_user_id}, ${devOrder.product_id}, ${keyHash}, ${keyPrefix}, 'active', 2
+                  ${devOrder.id}, ${devOrder.buyer_user_id}, ${devOrder.product_id}, ${keyHash}, ${keyPrefix}, 'active', 2,
+                  ${encryptedKeyOnce}, 1, ${keyExpiresAt}
                 )
                 ON CONFLICT (license_key_hash) DO NOTHING
                 RETURNING id
@@ -278,7 +344,7 @@ export async function POST(req: NextRequest) {
               type: 'billing_paid',
               title: `Developer Bundle Activated: ${devOrder.product_id}`,
               body: issuedRawKey
-                ? `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). License prefix: ${issuedRawKey.slice(0, 14)}…. For your security, plaintext license keys are never stored in notifications — retrieve or rotate your key from Developer Products.`
+                ? `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). License prefix: ${issuedRawKey.slice(0, 14)}…. Reveal your key once or rotate it anytime inside Developer Products → Licenses.`
                 : `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). Separate from SaaS plans.`,
               linkPath: '/developer-products',
             });
@@ -381,8 +447,11 @@ export async function POST(req: NextRequest) {
             const renewalPlanId: PlanId = isValidPlanId(memSub.catalogPriceId)
               ? memSub.catalogPriceId
               : 'free';
+            // A6: Honor grandfathered subscription amountMinor when positive so renewals match contracted price
             const authoritativeRenewalAmount =
-              resolvePlanById(renewalPlanId)?.monthlyPriceMinor ?? memSub.amountMinor;
+              memSub.amountMinor > 0
+                ? memSub.amountMinor
+                : resolvePlanById(renewalPlanId)?.monthlyPriceMinor ?? 0;
             const [renewalOrder] = await db
               .insert(billingOrders)
               .values({
@@ -402,6 +471,7 @@ export async function POST(req: NextRequest) {
                 status: 'pending',
                 metadata: {
                   renewalKey,
+                  originalOrderRef: typeof verifiedPayment.metadata.order_ref === 'string' ? verifiedPayment.metadata.order_ref : null,
                   membershipId: verifiedPayment.membershipId,
                   verifiedPeriodStart,
                   verifiedPeriodEnd,
@@ -468,6 +538,22 @@ export async function POST(req: NextRequest) {
         .limit(1);
 
       const expectedPlanId: PlanId = isValidPlanId(order.catalogPriceId) ? order.catalogPriceId : 'free';
+      const orderMetaForVerify =
+        order.metadata && typeof order.metadata === 'object'
+          ? (order.metadata as Record<string, unknown>)
+          : {};
+      const existingInvoiceRows =
+        order.status === 'succeeded'
+          ? await db
+              .select({ id: billingInvoices.id })
+              .from(billingInvoices)
+              .where(eq(billingInvoices.orderId, order.id))
+              .limit(1)
+          : [];
+      const entitlementFulfilled =
+        order.status === 'succeeded'
+          ? Boolean(order.subscriptionId !== null && existingInvoiceRows.length > 0)
+          : undefined;
       const outcome = verifyWhopPaymentAgainstOrder({
         order: {
           id: order.id,
@@ -481,6 +567,13 @@ export async function POST(req: NextRequest) {
           status: order.status,
           providerPaymentRef: order.providerPaymentRef,
           expectedWhopPlanId: getWhopPlanIdForPlan(expectedPlanId),
+          expectedWhopProductId: getWhopProductId(),
+          originalOrderRef:
+            typeof orderMetaForVerify.originalOrderRef === 'string'
+              ? orderMetaForVerify.originalOrderRef
+              : null,
+          isRenewal: order.orderType === 'renewal',
+          entitlementFulfilled,
         },
         payment: verifiedPayment,
         existingRefOwnerOrderId: existingRefOrder?.id ?? null,
@@ -490,6 +583,7 @@ export async function POST(req: NextRequest) {
         .update(billingOrders)
         .set({
           status: outcome.nextOrderStatus,
+          fulfillmentStatus: outcome.shouldGrantEntitlement ? 'entitlement_pending' : outcome.nextOrderStatus === 'succeeded' ? 'completed' : outcome.nextOrderStatus,
           providerPaymentRef: order.providerPaymentRef ?? verifiedPayment.paymentId,
           failureReason: outcome.accepted ? null : outcome.message,
           verifiedAt: new Date(),
@@ -673,6 +767,11 @@ export async function POST(req: NextRequest) {
             })
             .onConflictDoNothing();
 
+          await tx
+            .update(billingOrders)
+            .set({ fulfillmentStatus: 'completed', updatedAt: new Date() })
+            .where(eq(billingOrders.id, order.id));
+
           await tx.insert(notifications).values({
             userId: order.ownerUserId,
             type: 'billing_paid',
@@ -704,6 +803,23 @@ export async function POST(req: NextRequest) {
                 .where(eq(billingSubscriptions.id, savedSubId))
                 .catch(() => {});
             }
+            // A11: Durably enqueue old membership cancellation for reconciliation retry
+            await db
+              .insert(billingMembershipCancellations)
+              .values({
+                orderId: order.id,
+                subscriptionId: savedSubId,
+                ownerUserId: order.ownerUserId,
+                workspaceType: order.workspaceType,
+                workspaceId: order.workspaceId,
+                oldMembershipId: previousMembershipToCancel,
+                newMembershipId: verifiedPayment.membershipId ?? null,
+                status: 'pending',
+                attemptCount: 1,
+                nextRetryAt: new Date(Date.now() + 60_000),
+                lastError: String(cancelOldRes.error || 'Unknown error').slice(0, 400),
+              })
+              .catch(() => {});
             await db
               .insert(notifications)
               .values({
@@ -723,7 +839,13 @@ export async function POST(req: NextRequest) {
             });
           }
         }
-      } else if (outcome.nextSubscriptionStatus && order.subscriptionId && order.orderType !== 'upgrade') {
+      } else if (
+        outcome.nextSubscriptionStatus &&
+        order.subscriptionId &&
+        (order.orderType !== 'upgrade' ||
+          outcome.nextSubscriptionStatus === 'refunded' ||
+          outcome.nextSubscriptionStatus === 'disputed')
+      ) {
         await db.transaction(async (tx) => {
           await tx
             .update(billingSubscriptions)
@@ -735,6 +857,19 @@ export async function POST(req: NextRequest) {
             await syncOrganizationLegacyPlanInTx(tx, order.workspaceId, expectedPlanId, stillActive);
           }
         });
+      }
+
+      if (verifiedPayment.partiallyRefunded) {
+        await db
+          .insert(notifications)
+          .values({
+            userId: order.ownerUserId,
+            type: 'billing_warning',
+            title: 'Partial Refund Recorded',
+            body: `Whop reported a partial refund on payment (${verifiedPayment.paymentId}) for order ${order.orderRef}. Access remains active while billing support reviews the adjustment.`,
+            linkPath: '/billing',
+          })
+          .catch(() => {});
       }
 
       await recordAuditLog({
@@ -827,7 +962,7 @@ export async function POST(req: NextRequest) {
               catalogPriceId: nextPlanId,
               tier: nextPlanId,
               amountMinor:
-                mappedPlan && isValidPlanId(mappedPlan)
+                mappedPlan && mappedPlan !== existing.catalogPriceId && isValidPlanId(mappedPlan)
                   ? resolvePlanById(mappedPlan)?.monthlyPriceMinor ?? existing.amountMinor
                   : existing.amountMinor,
               cancelAtPeriodEnd: mem.cancelAtPeriodEnd,
@@ -916,7 +1051,11 @@ export async function POST(req: NextRequest) {
       await db
         .update(billingWebhookEvents)
         .set({
-          processingStatus: 'failed',
+          processingStatus: 'retryable',
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          nextRetryAt: new Date(Date.now() + 60_000),
+          lastErrorCode: 'unhandled_exception',
           errorMessage: err instanceof Error ? err.message.slice(0, 500) : 'Unhandled webhook error',
           processedAt: new Date(),
         })

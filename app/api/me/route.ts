@@ -57,9 +57,12 @@ import {
   issueComments,
   issueHistory,
   issues,
+  billingSubscriptions,
+  accountDeletionJobs,
 } from '@/src/db/schema.ts';
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
+import { getPaymentProviderAdapter } from '@/src/lib/billing/provider.ts';
 
 import { generatePrefixedSecret } from '@/src/lib/crypto-vault.ts';
 
@@ -480,7 +483,12 @@ export async function PATCH(req: NextRequest) {
           body.playerPassPrivacy && typeof body.playerPassPrivacy === 'object'
             ? sanitizePlayerPassPrivacy(body.playerPassPrivacy, user.playerPassPrivacy)
             : user.playerPassPrivacy,
-        twoFactorEnabled: typeof body.twoFactorEnabled === 'boolean' ? body.twoFactorEnabled : user.twoFactorEnabled,
+        twoFactorEnabled:
+          typeof body.loginSecurityAlertsEnabled === 'boolean'
+            ? body.loginSecurityAlertsEnabled
+            : typeof body.twoFactorEnabled === 'boolean'
+              ? body.twoFactorEnabled
+              : user.twoFactorEnabled,
         notificationPrefs:
           body.notificationPrefs && typeof body.notificationPrefs === 'object'
             ? body.notificationPrefs
@@ -529,26 +537,149 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  try {
-    if (user.supabaseUserId) {
-      const { createSupabaseAdminClient } = await import('@/src/lib/supabase/server.ts');
-      const sbAdmin = createSupabaseAdminClient();
-      if (!sbAdmin) {
-        return NextResponse.json(
-          { error: 'Identity provider admin client is unavailable; account deletion aborted to prevent partial removal.' },
-          { status: 503 }
-        );
+  let jobId: number | null = null;
+  const updateDeletionJob = async (
+    status: string,
+    currentStep: string,
+    extra: { errorMessage?: string | null; preflightSummary?: Record<string, unknown>; completedAt?: Date | null } = {}
+  ) => {
+    try {
+      if (jobId === null) {
+        const ins = await db
+          .insert(accountDeletionJobs)
+          .values({
+            userId: user.id,
+            supabaseUserId: user.supabaseUserId ? String(user.supabaseUserId) : null,
+            status,
+            currentStep,
+            preflightSummary: extra.preflightSummary || {},
+            errorMessage: extra.errorMessage ?? null,
+            completedAt: extra.completedAt ?? null,
+          })
+          .returning({ id: accountDeletionJobs.id });
+        jobId = ins[0]?.id ?? null;
+      } else {
+        await db
+          .update(accountDeletionJobs)
+          .set({
+            status,
+            currentStep,
+            ...(extra.preflightSummary ? { preflightSummary: extra.preflightSummary } : {}),
+            ...(extra.errorMessage !== undefined ? { errorMessage: extra.errorMessage } : {}),
+            ...(extra.completedAt !== undefined ? { completedAt: extra.completedAt } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(accountDeletionJobs.id, jobId));
       }
-      const { error: authDelError } = await sbAdmin.auth.admin.deleteUser(user.supabaseUserId);
-      if (authDelError) {
-        logRouteError('Supabase Auth user deletion failed', authDelError);
-        return NextResponse.json(
-          { error: 'Failed to delete identity provider account. Please try again later.' },
-          { status: 502 }
-        );
+    } catch (jobErr) {
+      const pgCode =
+        (jobErr as { code?: string; cause?: { code?: string } })?.code ||
+        (jobErr as { cause?: { code?: string } })?.cause?.code;
+      if (pgCode !== '42P01') {
+        logRouteError('account_deletion_jobs tracking update failed', jobErr);
       }
     }
-    await revokeSessionFromRequest(req);
+  };
+
+  try {
+    const deleteBody = await parseJsonBody<Record<string, unknown>>(req).catch(() => null);
+    const confirmCancelSubscriptions =
+      deleteBody?.cancelSubscriptions === true ||
+      req.nextUrl.searchParams.get('cancelSubscriptions') === '1';
+
+    const [ownedOrgs, ownedServers, ownedCommunities] = await Promise.all([
+      db.select({ id: organizations.id, name: organizations.name }).from(organizations).where(eq(organizations.ownerId, user.id)),
+      db.select({ id: servers.id, name: servers.name }).from(servers).where(eq(servers.ownerId, user.id)),
+      db.select({ id: communities.id, name: communities.name }).from(communities).where(eq(communities.ownerId, user.id)),
+    ]);
+    if (ownedOrgs.length > 0 || ownedServers.length > 0 || ownedCommunities.length > 0) {
+      await updateDeletionJob('blocked_owned_workspaces', 'preflight_ownership', {
+        preflightSummary: {
+          ownedOrganizations: ownedOrgs.length,
+          ownedServers: ownedServers.length,
+          ownedCommunities: ownedCommunities.length,
+        },
+        errorMessage: 'User owns active organizations, servers, or communities.',
+      });
+      return NextResponse.json(
+        {
+          error: 'Transfer ownership or close your owned organizations, servers, and communities before deleting your account.',
+          code: 'owned_workspaces_exist',
+          ownedOrganizations: ownedOrgs,
+          ownedServers,
+          ownedCommunities,
+        },
+        { status: 409 }
+      );
+    }
+
+    const activeSubs = await db
+      .select({
+        id: billingSubscriptions.id,
+        workspaceType: billingSubscriptions.workspaceType,
+        workspaceId: billingSubscriptions.workspaceId,
+        catalogPriceId: billingSubscriptions.catalogPriceId,
+        providerSubscriptionRef: billingSubscriptions.providerSubscriptionRef,
+        status: billingSubscriptions.status,
+      })
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.ownerUserId, user.id),
+          inArray(billingSubscriptions.status, ['active', 'trialing', 'past_due'])
+        )
+      );
+    const paidWhopSubs = activeSubs.filter(
+      (s) => s.providerSubscriptionRef && s.providerSubscriptionRef.startsWith('mem_')
+    );
+    if (paidWhopSubs.length > 0 && !confirmCancelSubscriptions) {
+      await updateDeletionJob('blocked_active_subscriptions', 'preflight_subscriptions', {
+        preflightSummary: { activePaidSubscriptions: paidWhopSubs.length },
+      });
+      return NextResponse.json(
+        {
+          error: 'You have active paid subscriptions. Confirm cancellation (cancelSubscriptions: true) to cancel them before deleting your account.',
+          code: 'active_subscriptions_exist',
+          activeSubscriptions: paidWhopSubs.map((s) => ({
+            id: s.id,
+            plan: s.catalogPriceId,
+            workspaceType: s.workspaceType,
+            workspaceId: s.workspaceId,
+            status: s.status,
+          })),
+        },
+        { status: 409 }
+      );
+    }
+
+    if (paidWhopSubs.length > 0) {
+      await updateDeletionJob('cancelling_subscriptions', 'cancel_whop_subscriptions', {
+        preflightSummary: { activePaidSubscriptions: paidWhopSubs.length },
+      });
+      const adapter = getPaymentProviderAdapter();
+      for (const sub of paidWhopSubs) {
+        const cancelRes = await adapter.cancelMembershipAtPeriodEnd(sub.providerSubscriptionRef!);
+        if (!cancelRes.ok) {
+          await updateDeletionJob('failed_subscription_cancel', 'cancel_whop_subscriptions', {
+            errorMessage: cancelRes.error || 'Whop cancellation failed',
+          });
+          return NextResponse.json(
+            {
+              error: `Failed to cancel active subscription (${sub.catalogPriceId}) with payment provider. Account deletion aborted cleanly.`,
+              code: 'subscription_cancel_failed',
+            },
+            { status: 502 }
+          );
+        }
+        await db
+          .update(billingSubscriptions)
+          .set({ cancelAtPeriodEnd: true, updatedAt: new Date() })
+          .where(eq(billingSubscriptions.id, sub.id));
+      }
+    }
+
+    await updateDeletionJob('cleaning_db', 'db_cleanup');
+
     await db.transaction(async (tx) => {
       await tx.delete(authCredentials).where(eq(authCredentials.userId, user.id));
       await tx.delete(integrations).where(eq(integrations.userId, user.id));
@@ -711,11 +842,41 @@ export async function DELETE(req: NextRequest) {
         .where(eq(users.id, user.id));
     }
 
+    let authDeleted = !user.supabaseUserId;
+    if (user.supabaseUserId) {
+      await updateDeletionJob('deleting_auth', 'supabase_auth_delete');
+      const { createSupabaseAdminClient } = await import('@/src/lib/supabase/server.ts');
+      const sbAdmin = createSupabaseAdminClient();
+      if (!sbAdmin) {
+        await updateDeletionJob('db_deleted_auth_pending', 'supabase_auth_delete', {
+          errorMessage: 'Supabase admin client unavailable after DB cleanup.',
+        });
+      } else {
+        const { error: authDelError } = await sbAdmin.auth.admin.deleteUser(user.supabaseUserId);
+        if (authDelError) {
+          logRouteError('Supabase Auth user deletion failed after DB cleanup', authDelError);
+          await updateDeletionJob('db_deleted_auth_pending', 'supabase_auth_delete', {
+            errorMessage: authDelError.message || 'Auth delete failed',
+          });
+        } else {
+          authDeleted = true;
+        }
+      }
+    }
+    await revokeSessionFromRequest(req);
+    await updateDeletionJob(authDeleted ? 'completed' : 'db_deleted_auth_pending', 'done', {
+      completedAt: authDeleted ? new Date() : null,
+    });
+
     const proto =
       req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() ||
       req.nextUrl.protocol.replace(':', '').toLowerCase();
     const isHttps = proto === 'https';
-    const res = NextResponse.json({ deleted: true });
+    const res = NextResponse.json({
+      deleted: true,
+      authIdentityDeleted: authDeleted,
+      ...(authDeleted ? {} : { warning: 'Your app data has been removed. Identity provider cleanup is queued for retry.' }),
+    });
     res.cookies.set('sq_session', '', {
       httpOnly: true,
       sameSite: isHttps ? 'none' : 'lax',

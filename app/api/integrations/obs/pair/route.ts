@@ -98,123 +98,131 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [claimedPairing] = await db
-      .update(obsPairingSessions)
-      .set({ status: 'claimed', claimedAt: new Date() })
-      .where(and(eq(obsPairingSessions.id, pairing.id), eq(obsPairingSessions.status, 'pending')))
-      .returning({ id: obsPairingSessions.id });
-    if (!claimedPairing) {
-      return NextResponse.json({ error: 'Pairing code has already been used or expired.' }, { status: 400 });
-    }
-
     const bridgeSecret = generatePrefixedSecret('sq_obs', 28);
     const overlayToken = `obs_ovl_${crypto.randomBytes(18).toString('hex')}`;
     const origin = resolveRequestOrigin(req);
 
-    let connection;
-    if (existingDevice.length > 0) {
-      const nextOverlayToken = existingDevice[0].tokenRevokedAt
-        ? overlayToken
-        : existingDevice[0].overlayToken;
-      const [updated] = await db
-        .update(obsConnections)
-        .set({
+    const connection = await db.transaction(async (tx) => {
+      const [claimedPairing] = await tx
+        .update(obsPairingSessions)
+        .set({ status: 'claimed', claimedAt: new Date() })
+        .where(and(eq(obsPairingSessions.id, pairing.id), eq(obsPairingSessions.status, 'pending')))
+        .returning({ id: obsPairingSessions.id });
+      if (!claimedPairing) {
+        return null;
+      }
+
+      let conn;
+      if (existingDevice.length > 0) {
+        const nextOverlayToken = existingDevice[0].tokenRevokedAt
+          ? overlayToken
+          : existingDevice[0].overlayToken;
+        const [updated] = await tx
+          .update(obsConnections)
+          .set({
+            userId: pairing.userId,
+            deviceName,
+            platform,
+            bridgeVersion,
+            bridgeTokenHash: bridgeSecret.keyHash,
+            overlayToken: nextOverlayToken,
+            tokenRevokedAt: null,
+            obsConnected: false,
+            status: 'pending',
+            lastError: null,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(obsConnections.id, existingDevice[0].id), eq(obsConnections.userId, pairing.userId)))
+          .returning();
+        conn = updated;
+      } else {
+        const [inserted] = await tx
+          .insert(obsConnections)
+          .values({
+            userId: pairing.userId,
+            deviceId,
+            deviceName,
+            platform,
+            bridgeVersion,
+            bridgeTokenHash: bridgeSecret.keyHash,
+            overlayToken,
+            obsConnected: false,
+            status: 'pending',
+          })
+          .returning();
+        conn = inserted;
+      }
+
+      // Ensure at least one default Overlay Preset exists for this creator
+      const existingPresets = await tx
+        .select({ id: obsOverlayPresets.id })
+        .from(obsOverlayPresets)
+        .where(eq(obsOverlayPresets.userId, pairing.userId))
+        .limit(1);
+
+      if (existingPresets.length === 0) {
+        const accentColor = conn.overlaySettings?.accentColor || '#3B82F6';
+        const [defaultPreset] = await tx
+          .insert(obsOverlayPresets)
+          .values({
+            userId: pairing.userId,
+            connectionId: conn.id,
+            name: 'Default Live Overlay',
+            slug: `default-${crypto.randomBytes(2).toString('hex')}`,
+            presetToken: `obs_pre_${crypto.randomBytes(18).toString('hex')}`,
+            isActive: true,
+            isRevoked: false,
+            canvasWidth: 1920,
+            canvasHeight: 1080,
+            themeMode: 'transparent',
+            accentColor,
+            fontFamily: 'Inter',
+            elements: createDefaultOverlayElements(accentColor) as unknown as Record<string, unknown>,
+          })
+          .returning();
+
+        await tx
+          .update(obsConnections)
+          .set({ activePresetId: defaultPreset.id })
+          .where(eq(obsConnections.id, conn.id));
+      }
+
+      const existingInt = await tx
+        .select()
+        .from(integrations)
+        .where(and(eq(integrations.userId, pairing.userId), eq(integrations.provider, 'OBS Studio Bridge')))
+        .limit(1);
+
+      if (existingInt.length > 0) {
+        await tx
+          .update(integrations)
+          .set({
+            status: 'pending',
+            providerAccountId: conn.deviceId,
+            providerUsername: deviceName,
+            config: { platform, bridgeVersion, overlayUrl: `${origin}/overlay/obs/${conn.overlayToken}` },
+            lastError: null,
+          })
+          .where(eq(integrations.id, existingInt[0].id));
+      } else {
+        await tx.insert(integrations).values({
           userId: pairing.userId,
-          deviceName,
-          platform,
-          bridgeVersion,
-          bridgeTokenHash: bridgeSecret.keyHash,
-          overlayToken: nextOverlayToken,
-          tokenRevokedAt: null,
-          obsConnected: false,
+          provider: 'OBS Studio Bridge',
           status: 'pending',
-          lastError: null,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(obsConnections.id, existingDevice[0].id), eq(obsConnections.userId, pairing.userId)))
-        .returning();
-      connection = updated;
-    } else {
-      const [inserted] = await db
-        .insert(obsConnections)
-        .values({
-          userId: pairing.userId,
-          deviceId,
-          deviceName,
-          platform,
-          bridgeVersion,
-          bridgeTokenHash: bridgeSecret.keyHash,
-          overlayToken,
-          obsConnected: false,
-          status: 'pending',
-        })
-        .returning();
-      connection = inserted;
-    }
-
-    // Ensure at least one default Overlay Preset exists for this creator
-    const existingPresets = await db
-      .select({ id: obsOverlayPresets.id })
-      .from(obsOverlayPresets)
-      .where(eq(obsOverlayPresets.userId, pairing.userId))
-      .limit(1);
-
-    if (existingPresets.length === 0) {
-      const accentColor = connection.overlaySettings?.accentColor || '#3B82F6';
-      const [defaultPreset] = await db
-        .insert(obsOverlayPresets)
-        .values({
-          userId: pairing.userId,
-          connectionId: connection.id,
-          name: 'Default Live Overlay',
-          slug: `default-${crypto.randomBytes(2).toString('hex')}`,
-          presetToken: `obs_pre_${crypto.randomBytes(18).toString('hex')}`,
-          isActive: true,
-          isRevoked: false,
-          canvasWidth: 1920,
-          canvasHeight: 1080,
-          themeMode: 'transparent',
-          accentColor,
-          fontFamily: 'Inter',
-          elements: createDefaultOverlayElements(accentColor) as unknown as Record<string, unknown>,
-        })
-        .returning();
-
-      await db
-        .update(obsConnections)
-        .set({ activePresetId: defaultPreset.id })
-        .where(eq(obsConnections.id, connection.id));
-    }
-
-    const existingInt = await db
-      .select()
-      .from(integrations)
-      .where(and(eq(integrations.userId, pairing.userId), eq(integrations.provider, 'OBS Studio Bridge')))
-      .limit(1);
-
-    if (existingInt.length > 0) {
-      await db
-        .update(integrations)
-        .set({
-          status: 'pending',
-          providerAccountId: connection.deviceId,
+          providerAccountId: conn.deviceId,
           providerUsername: deviceName,
-          config: { platform, bridgeVersion, overlayUrl: `${origin}/overlay/obs/${connection.overlayToken}` },
-          lastError: null,
-        })
-        .where(eq(integrations.id, existingInt[0].id));
-    } else {
-      await db.insert(integrations).values({
-        userId: pairing.userId,
-        provider: 'OBS Studio Bridge',
-        status: 'pending',
-        providerAccountId: connection.deviceId,
-        providerUsername: deviceName,
-        scopes: ['obs:scene_read', 'obs:overlay_read', 'obs:telemetry_read'],
-        config: { platform, bridgeVersion, overlayUrl: `${origin}/overlay/obs/${connection.overlayToken}` },
-        dataDisclosure:
-          'Local OBS Bridge keeps WebSocket port 4455 strictly on 127.0.0.1 and never sends your OBS password to SIDEQUEST.',
-      });
+          scopes: ['obs:scene_read', 'obs:overlay_read', 'obs:telemetry_read'],
+          config: { platform, bridgeVersion, overlayUrl: `${origin}/overlay/obs/${conn.overlayToken}` },
+          dataDisclosure:
+            'Local OBS Bridge keeps WebSocket port 4455 strictly on 127.0.0.1 and never sends your OBS password to SIDEQUEST.',
+        });
+      }
+
+      return conn;
+    });
+
+    if (!connection) {
+      return NextResponse.json({ error: 'Pairing code has already been used or expired.' }, { status: 400 });
     }
 
     await recordAuditLog({

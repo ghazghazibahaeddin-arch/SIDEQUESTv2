@@ -563,6 +563,39 @@ export function parseWhopPriceOverrideMinor(
   return { ok: true, value: val };
 }
 
+export function validateWhopPricesJsonEnv(
+  rawJson: string | undefined = process.env.WHOP_PRICES_JSON,
+  options?: { allowPromo?: boolean }
+): { ok: true } | { ok: false; error: string } {
+  const raw = String(rawJson || '').trim();
+  if (!raw) return { ok: true };
+  const allowPromo = options?.allowPromo ?? process.env.WHOP_ALLOW_PRICE_PROMO === 'true';
+  let parsed: Record<string, unknown>;
+  try {
+    const candidate = JSON.parse(raw);
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      return { ok: false, error: 'WHOP_PRICES_JSON must be a JSON object.' };
+    }
+    parsed = candidate as Record<string, unknown>;
+  } catch {
+    return { ok: false, error: 'WHOP_PRICES_JSON contains malformed JSON.' };
+  }
+  for (const key of Object.keys(parsed)) {
+    const base = PLAN_BY_ID.get(key as PlanId);
+    if (!base) {
+      return { ok: false, error: `Unknown planId "${key}" in WHOP_PRICES_JSON.` };
+    }
+    const res = parseWhopPriceOverrideMinor(raw, base.planId, base.monthlyPriceMinor, {
+      isFree: base.isFree,
+      allowPromo,
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.reason };
+    }
+  }
+  return { ok: true };
+}
+
 /**
  * Optional trusted server-side override via WHOP_PRICES_JSON (e.g. {"creator":900,"server":2900}).
  * NEVER read from client input or NEXT_PUBLIC_*.
@@ -858,6 +891,7 @@ export function evaluateWorkspaceBillingDedup(input: {
 }): {
   allowed: boolean;
   orderType: 'subscription' | 'upgrade' | 'none';
+  changeKind: 'new' | 'same_plan' | 'upgrade' | 'downgrade' | 'lateral' | 'blocked';
   reason:
     | 'new_subscription'
     | 'upgrade_existing'
@@ -868,6 +902,7 @@ export function evaluateWorkspaceBillingDedup(input: {
     return {
       allowed: false,
       orderType: 'none',
+      changeKind: 'blocked',
       reason: 'covered_by_workspace_owner',
     };
   }
@@ -880,18 +915,25 @@ export function evaluateWorkspaceBillingDedup(input: {
       return {
         allowed: false,
         orderType: 'none',
+        changeKind: 'same_plan',
         reason: 'already_active_same_plan',
       };
     }
+    const existingRank = getPlanRank(existing.planId);
+    const targetRank = getPlanRank(input.targetPlanId);
+    const changeKind: 'upgrade' | 'downgrade' | 'lateral' =
+      targetRank > existingRank ? 'upgrade' : targetRank < existingRank ? 'downgrade' : 'lateral';
     return {
       allowed: true,
       orderType: 'upgrade',
+      changeKind,
       reason: 'upgrade_existing',
     };
   }
   return {
     allowed: true,
     orderType: 'subscription',
+    changeKind: 'new',
     reason: 'new_subscription',
   };
 }

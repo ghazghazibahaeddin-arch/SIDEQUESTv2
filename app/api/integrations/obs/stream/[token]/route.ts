@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDatabaseConfigured } from '@/src/db/index.ts';
 import { resolveObsOverlayPayload } from '@/src/lib/obs-overlay-data.ts';
+import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -9,6 +10,19 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
+  const rl = await checkEndpointRateLimit({
+    operation: 'obs_stream_open',
+    ip: extractClientIp(req),
+    maxRequests: 30,
+    windowMs: 60_000,
+    sensitivity: 'standard',
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Rate limit exceeded' },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
+  }
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { error: 'Supabase PostgreSQL setup is pending.', setupRequired: true },

@@ -100,9 +100,9 @@ function buildSetupRequiredBootstrapPayload(
   return {
     setupRequired: true,
     setupReason,
-    setupHint: options?.setupHint ?? null,
-    setupErrorCode: options?.setupErrorCode ?? null,
-    missingEnvVars,
+    setupHint: secretStatus.strict ? null : (options?.setupHint ?? null),
+    setupErrorCode: secretStatus.strict ? null : (options?.setupErrorCode ?? null),
+    missingEnvVars: secretStatus.strict ? [] : missingEnvVars,
     currentUser: null,
     users: [],
     organizations: [],
@@ -420,11 +420,12 @@ export async function GET(req: NextRequest) {
           .select()
           .from(notifications)
           .where(eq(notifications.userId, currentUser.id))
-          .orderBy(desc(notifications.createdAt)),
+          .orderBy(desc(notifications.createdAt))
+          .limit(100),
         db.select().from(communityMembers).where(eq(communityMembers.userId, currentUser.id)),
-        db.select().from(tickets).orderBy(desc(tickets.createdAt)),
-        db.select().from(ticketReplies).orderBy(ticketReplies.createdAt),
-        db.select().from(clipProjects).where(eq(clipProjects.ownerId, currentUser.id)).orderBy(desc(clipProjects.updatedAt)),
+        db.select().from(tickets).orderBy(desc(tickets.createdAt)).limit(150),
+        db.select().from(ticketReplies).orderBy(desc(ticketReplies.createdAt)).limit(500),
+        db.select().from(clipProjects).where(eq(clipProjects.ownerId, currentUser.id)).orderBy(desc(clipProjects.updatedAt)).limit(100),
         currentUser.roles.includes('SIDEQUEST Administrator')
           ? db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(100)
           : db
@@ -435,7 +436,7 @@ export async function GET(req: NextRequest) {
               .limit(30),
         db.select().from(postReactions).where(eq(postReactions.userId, currentUser.id)),
         db.select().from(moderationReports).orderBy(desc(moderationReports.createdAt)).limit(50),
-        db.select().from(organizationMembers),
+        db.select().from(organizationMembers).limit(1000),
       ]);
       userFollows = fls;
       userFriendships = frs;
@@ -810,11 +811,11 @@ export async function GET(req: NextRequest) {
       .filter(
         (s) =>
           s.publicStatusEnabled === true ||
-          (currentUser && (accessScope.ownedServerIds.has(s.id) || isGlobalModCaller))
+          (currentUser && (accessScope.accessibleServerIds.has(s.id) || isGlobalModCaller))
       )
       .map((s) => ({
         ...s,
-        ingestKey: currentUser && accessScope.ownedServerIds.has(s.id) ? s.ingestKey : undefined,
+        ingestKey: undefined,
       }));
     const diagnosticsVisibleServerIds = new Set(
       safeServers
@@ -831,13 +832,11 @@ export async function GET(req: NextRequest) {
       ? allManagedClients
           .filter((mc) => accessScope.managedClientIds.has(mc.id) || isGlobalModCaller)
           .map((mc) => {
-            const isProviderManager =
-              mc.ownerId === currentUser.id ||
-              Boolean(mc.providerOrgId && accessScope.orgIds.has(mc.providerOrgId)) ||
-              isGlobalModCaller;
+            const canReadSecrets =
+              accessScope.secretReadableClientIds.has(mc.id) || isGlobalModCaller;
             return {
               ...mc,
-              agentWebhookUrl: isProviderManager ? mc.agentWebhookUrl : null,
+              agentWebhookUrl: canReadSecrets ? mc.agentWebhookUrl : null,
             };
           })
       : [];

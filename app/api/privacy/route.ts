@@ -6,10 +6,12 @@ import {
   blenderSessions,
   integrations,
   obsConnections,
+  policyConsents,
   users,
   youtubeConnections,
 } from '@/src/db/schema.ts';
 import { recordAuditLog, verifyBearerUser } from '@/src/lib/auth.ts';
+import { revokeOAuthProviderToken, type OAuthProviderId } from '@/src/lib/oauth.ts';
 import { sanitizePlayerPassPrivacy } from '@/src/lib/player-pass.ts';
 import { CURRENT_POLICY_VERSION } from '@/src/lib/legal.ts';
 import { parseJsonBody, parsePositiveInt } from '@/src/lib/validation.ts';
@@ -91,11 +93,36 @@ export async function GET(req: NextRequest) {
         .where(eq(blenderSessions.userId, user.id)),
     ]);
 
-    const acceptedRow = latestAccept[0] || null;
-    const acceptedVersion =
-      typeof acceptedRow?.metadata?.policyVersion === 'string'
-        ? acceptedRow.metadata.policyVersion
-        : null;
+    let acceptedVersion: string | null = null;
+    let acceptedAtIso: string | null = null;
+    try {
+      const pcRows = await db
+        .select({
+          policyVersion: policyConsents.policyVersion,
+          acceptedAt: policyConsents.acceptedAt,
+        })
+        .from(policyConsents)
+        .where(eq(policyConsents.userId, user.id))
+        .orderBy(desc(policyConsents.acceptedAt))
+        .limit(1);
+      if (pcRows[0]) {
+        acceptedVersion = pcRows[0].policyVersion;
+        acceptedAtIso = pcRows[0].acceptedAt.toISOString();
+      }
+    } catch (pcErr) {
+      const pgCode =
+        (pcErr as { code?: string; cause?: { code?: string } })?.code ||
+        (pcErr as { cause?: { code?: string } })?.cause?.code;
+      if (pgCode !== '42P01') throw pcErr;
+    }
+
+    if (!acceptedVersion) {
+      const acceptedRow = latestAccept[0] || null;
+      if (acceptedRow && typeof acceptedRow.metadata?.policyVersion === 'string') {
+        acceptedVersion = acceptedRow.metadata.policyVersion;
+        acceptedAtIso = acceptedRow.createdAt.toISOString();
+      }
+    }
 
     const connections = [
       ...oauthRows.map((r) => ({
@@ -133,10 +160,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       policyVersion: CURRENT_POLICY_VERSION,
       authenticated: true,
-      acceptance: acceptedRow
+      acceptance: acceptedVersion && acceptedAtIso
         ? {
             version: acceptedVersion,
-            acceptedAt: acceptedRow.createdAt.toISOString(),
+            acceptedAt: acceptedAtIso,
             current: acceptedVersion === CURRENT_POLICY_VERSION,
           }
         : null,
@@ -181,22 +208,76 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      await recordAuditLog({
-        actorUserId: user.id,
-        action: 'LEGAL_POLICY_ACCEPTED',
-        targetType: 'user_policy_consent',
-        targetId: String(user.id),
-        metadata: {
-          policyVersion: CURRENT_POLICY_VERSION,
-          privacyAccepted: true,
-          termsAccepted: true,
-        },
-      });
+      const acceptedAt = new Date();
+      let persistedAtIso: string | null = null;
+      let storeMode: 'policy_consents' | 'audit_logs_fallback' = 'policy_consents';
+      try {
+        const pcIns = await db
+          .insert(policyConsents)
+          .values({
+            userId: user.id,
+            policyVersion: CURRENT_POLICY_VERSION,
+            privacyAccepted: true,
+            termsAccepted: true,
+            acceptedAt,
+          })
+          .returning({ id: policyConsents.id, acceptedAt: policyConsents.acceptedAt });
+        if (pcIns[0]) {
+          persistedAtIso = pcIns[0].acceptedAt.toISOString();
+        }
+      } catch (pcErr) {
+        const pgCode =
+          (pcErr as { code?: string; cause?: { code?: string } })?.code ||
+          (pcErr as { cause?: { code?: string } })?.cause?.code;
+        if (pgCode !== '42P01') throw pcErr;
+        storeMode = 'audit_logs_fallback';
+      }
+
+      if (storeMode === 'audit_logs_fallback' || !persistedAtIso) {
+        const inserted = await db
+          .insert(auditLogs)
+          .values({
+            actorUserId: user.id,
+            action: 'LEGAL_POLICY_ACCEPTED',
+            targetType: 'user_policy_consent',
+            targetId: String(user.id),
+            metadata: {
+              policyVersion: CURRENT_POLICY_VERSION,
+              privacyAccepted: true,
+              termsAccepted: true,
+              acceptedAt: acceptedAt.toISOString(),
+            },
+          })
+          .returning({ id: auditLogs.id, createdAt: auditLogs.createdAt });
+        if (!inserted[0]) {
+          return NextResponse.json(
+            { error: 'Failed to persist policy consent. Please retry.' },
+            { status: 500 }
+          );
+        }
+        persistedAtIso = inserted[0].createdAt.toISOString();
+      } else {
+        await recordAuditLog({
+          actorUserId: user.id,
+          action: 'LEGAL_POLICY_ACCEPTED',
+          targetType: 'user_policy_consent',
+          targetId: String(user.id),
+          metadata: {
+            policyVersion: CURRENT_POLICY_VERSION,
+            privacyAccepted: true,
+            termsAccepted: true,
+            acceptedAt: persistedAtIso,
+            store: 'policy_consents',
+          },
+        });
+      }
+
       return NextResponse.json({
         ok: true,
+        store: storeMode,
         acceptance: {
           version: CURRENT_POLICY_VERSION,
-          acceptedAt: new Date().toISOString(),
+          acceptedAt: persistedAtIso,
           current: true,
         },
       });
@@ -246,17 +327,76 @@ export async function POST(req: NextRequest) {
       if (!id) {
         return NextResponse.json({ error: 'Valid connection id is required.' }, { status: 400 });
       }
+      let remoteRevoked: boolean | null = null;
+      let warning: string | undefined;
+
       if (kind === 'integration') {
-        await db.delete(integrations).where(and(eq(integrations.id, id), eq(integrations.userId, user.id)));
+        const [existing] = await db
+          .select({
+            id: integrations.id,
+            provider: integrations.provider,
+            accessToken: integrations.accessToken,
+            refreshToken: integrations.refreshToken,
+          })
+          .from(integrations)
+          .where(and(eq(integrations.id, id), eq(integrations.userId, user.id)))
+          .limit(1);
+        if (!existing) {
+          return NextResponse.json({ error: 'Connection not found for your account.' }, { status: 404 });
+        }
+        const providerLower = existing.provider.toLowerCase();
+        if (providerLower === 'discord' || providerLower === 'github' || providerLower === 'twitch') {
+          const tokenToRevoke = existing.accessToken || existing.refreshToken;
+          const revokeRes = await revokeOAuthProviderToken(
+            providerLower as OAuthProviderId,
+            tokenToRevoke,
+            true
+          );
+          if (revokeRes.skipped) {
+            remoteRevoked = null;
+          } else if (revokeRes.ok) {
+            remoteRevoked = true;
+          } else {
+            remoteRevoked = false;
+            warning =
+              revokeRes.error ||
+              `Local connection removed, but remote ${existing.provider} token revocation could not be confirmed.`;
+          }
+        }
+        const deleted = await db
+          .delete(integrations)
+          .where(and(eq(integrations.id, id), eq(integrations.userId, user.id)))
+          .returning({ id: integrations.id });
+        if (!deleted[0]) {
+          return NextResponse.json({ error: 'Connection not found for your account.' }, { status: 404 });
+        }
       } else if (kind === 'youtube') {
-        await db.delete(youtubeConnections).where(and(eq(youtubeConnections.id, id), eq(youtubeConnections.userId, user.id)));
+        const deleted = await db
+          .delete(youtubeConnections)
+          .where(and(eq(youtubeConnections.id, id), eq(youtubeConnections.userId, user.id)))
+          .returning({ id: youtubeConnections.id });
+        if (!deleted[0]) {
+          return NextResponse.json({ error: 'Connection not found for your account.' }, { status: 404 });
+        }
+        remoteRevoked = null;
+        warning = 'Local YouTube connection removed. Revoke access in Google Account settings if desired.';
       } else if (kind === 'obs') {
-        await db.delete(obsConnections).where(and(eq(obsConnections.id, id), eq(obsConnections.userId, user.id)));
+        const deleted = await db
+          .delete(obsConnections)
+          .where(and(eq(obsConnections.id, id), eq(obsConnections.userId, user.id)))
+          .returning({ id: obsConnections.id });
+        if (!deleted[0]) {
+          return NextResponse.json({ error: 'Connection not found for your account.' }, { status: 404 });
+        }
       } else if (kind === 'blender') {
-        await db
+        const updated = await db
           .update(blenderSessions)
           .set({ status: 'revoked' })
-          .where(and(eq(blenderSessions.id, id), eq(blenderSessions.userId, user.id)));
+          .where(and(eq(blenderSessions.id, id), eq(blenderSessions.userId, user.id)))
+          .returning({ id: blenderSessions.id });
+        if (!updated[0]) {
+          return NextResponse.json({ error: 'Connection not found for your account.' }, { status: 404 });
+        }
       } else {
         return NextResponse.json({ error: 'Unsupported connection type.' }, { status: 400 });
       }
@@ -265,9 +405,14 @@ export async function POST(req: NextRequest) {
         action: 'PRIVACY_CONNECTION_REVOKED',
         targetType: kind,
         targetId: String(id),
-        metadata: { kind },
+        metadata: { kind, remoteRevoked },
       });
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({
+        ok: true,
+        localDeleted: true,
+        remoteRevoked,
+        ...(warning ? { warning } : {}),
+      });
     }
 
     return NextResponse.json({ error: 'Unsupported privacy action.' }, { status: 400 });

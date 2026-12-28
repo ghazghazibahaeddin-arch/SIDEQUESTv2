@@ -115,36 +115,208 @@ export function validateAdminRoleUpdate(input: {
   return { ok: true, roles: uniqueClean };
 }
 
-export async function getUserOrgIds(userId: number): Promise<Set<number>> {
-  const [ownedOrgs, memberRows] = await Promise.all([
-    db.select({ id: organizations.id }).from(organizations).where(eq(organizations.ownerId, userId)),
-    db.select({ organizationId: organizationMembers.organizationId }).from(organizationMembers).where(eq(organizationMembers.userId, userId)),
-  ]);
-  return new Set([
-    ...ownedOrgs.map((o) => o.id),
-    ...memberRows.map((m) => m.organizationId),
-  ]);
+export type OrgAction =
+  | 'manage_org'
+  | 'manage_servers'
+  | 'manage_resources'
+  | 'manage_assets'
+  | 'manage_issues'
+  | 'manage_team'
+  | 'manage_clients'
+  | 'manage_plans'
+  | 'run_operations'
+  | 'manage_communities'
+  | 'view_secrets';
+
+export interface OrgMembershipRecord {
+  organizationId: number;
+  role: string;
+  permissions: string[];
+  isOwner: boolean;
 }
 
-const ORG_MANAGER_ROLES = new Set([
+const READONLY_ORG_ROLES = new Set([
+  'viewer',
+  'readonly',
+  'read_only',
+  'guest',
+  'member',
+]);
+
+const ORG_ADMIN_ROLES = new Set([
   'owner',
   'admin',
   'manager',
-  'Server Owner',
-  'Server Administrator',
-  'Server Staff',
-  'Developer',
-  'Developer Team Member',
-  '3D Artist',
-  'Asset Team Member',
-  'Community Owner',
-  'Community Moderator',
-  'Managed Provider',
-  'Provider Support Agent',
   'Enterprise Organization Owner',
 ]);
 
-export async function canUserActInOrg(userId: number, organizationId: number): Promise<boolean> {
+const ORG_ROLE_ACTIONS: Record<string, ReadonlySet<OrgAction>> = {
+  owner: new Set<OrgAction>([
+    'manage_org',
+    'manage_servers',
+    'manage_resources',
+    'manage_assets',
+    'manage_issues',
+    'manage_team',
+    'manage_clients',
+    'manage_plans',
+    'run_operations',
+    'manage_communities',
+    'view_secrets',
+  ]),
+  admin: new Set<OrgAction>([
+    'manage_org',
+    'manage_servers',
+    'manage_resources',
+    'manage_assets',
+    'manage_issues',
+    'manage_team',
+    'manage_clients',
+    'manage_plans',
+    'run_operations',
+    'manage_communities',
+    'view_secrets',
+  ]),
+  manager: new Set<OrgAction>([
+    'manage_servers',
+    'manage_resources',
+    'manage_assets',
+    'manage_issues',
+    'manage_team',
+    'manage_clients',
+    'manage_plans',
+    'run_operations',
+    'manage_communities',
+  ]),
+  'Enterprise Organization Owner': new Set<OrgAction>([
+    'manage_org',
+    'manage_servers',
+    'manage_resources',
+    'manage_assets',
+    'manage_issues',
+    'manage_team',
+    'manage_clients',
+    'manage_plans',
+    'run_operations',
+    'manage_communities',
+    'view_secrets',
+  ]),
+  'Server Owner': new Set<OrgAction>([
+    'manage_org',
+    'manage_servers',
+    'manage_issues',
+    'manage_team',
+    'view_secrets',
+  ]),
+  'Server Administrator': new Set<OrgAction>([
+    'manage_servers',
+    'manage_issues',
+    'manage_team',
+    'view_secrets',
+  ]),
+  'Server Staff': new Set<OrgAction>(['manage_issues']),
+  Developer: new Set<OrgAction>(['manage_resources', 'manage_issues', 'manage_team', 'view_secrets']),
+  'Developer Team Member': new Set<OrgAction>(['manage_resources', 'manage_issues']),
+  '3D Artist': new Set<OrgAction>(['manage_assets', 'manage_issues', 'manage_team']),
+  'Asset Team Member': new Set<OrgAction>(['manage_assets']),
+  'Community Owner': new Set<OrgAction>(['manage_communities', 'manage_issues', 'manage_team']),
+  'Community Moderator': new Set<OrgAction>(['manage_communities', 'manage_issues']),
+  'Managed Provider': new Set<OrgAction>([
+    'manage_org',
+    'manage_clients',
+    'manage_plans',
+    'run_operations',
+    'manage_team',
+    'view_secrets',
+  ]),
+  'Provider Support Agent': new Set<OrgAction>(['run_operations', 'manage_issues']),
+};
+
+/**
+ * Pure action-based organization RBAC check.
+ * - Explicitly denies viewer/readonly/read_only/guest/member roles.
+ * - Checks explicit `permissions` array on membership (e.g., `manage_servers`, `view_secrets`) first.
+ * - Otherwise checks role-scoped action allowlist (`ORG_ROLE_ACTIONS`).
+ * - When `action` is omitted, returns true only for roles that hold at least one mutating action.
+ */
+export function hasOrgPermission(
+  role: string | null | undefined,
+  permissions: string[] | null | undefined,
+  action?: OrgAction
+): boolean {
+  const cleanRole = String(role || '').trim();
+  const lower = cleanRole.toLowerCase();
+  if (!cleanRole || READONLY_ORG_ROLES.has(lower)) {
+    return false;
+  }
+  const perms = Array.isArray(permissions)
+    ? new Set(permissions.map((p) => String(p || '').trim().toLowerCase()).filter(Boolean))
+    : new Set<string>();
+
+  if (perms.has('deny:*') || perms.has('!*')) {
+    return false;
+  }
+  if (action && (perms.has(`deny:${action.toLowerCase()}`) || perms.has(`!${action.toLowerCase()}`))) {
+    return false;
+  }
+
+  if (ORG_ADMIN_ROLES.has(cleanRole)) {
+    return action === 'view_secrets' ? cleanRole !== 'manager' || perms.has('view_secrets') : true;
+  }
+  if (action) {
+    if (perms.has(action.toLowerCase()) || perms.has('manage_org') || perms.has('*')) {
+      return action === 'view_secrets' ? perms.has('view_secrets') || perms.has('manage_secrets') || perms.has('*') : true;
+    }
+    const allowed = ORG_ROLE_ACTIONS[cleanRole];
+    return Boolean(allowed && allowed.has(action));
+  }
+  const allowed = ORG_ROLE_ACTIONS[cleanRole];
+  return Boolean((allowed && allowed.size > 0) || perms.size > 0);
+}
+
+export async function getUserOrgMemberships(userId: number): Promise<OrgMembershipRecord[]> {
+  const [ownedOrgs, memberRows] = await Promise.all([
+    db.select({ id: organizations.id }).from(organizations).where(eq(organizations.ownerId, userId)),
+    db
+      .select({
+        organizationId: organizationMembers.organizationId,
+        role: organizationMembers.role,
+        permissions: organizationMembers.permissions,
+      })
+      .from(organizationMembers)
+      .where(eq(organizationMembers.userId, userId)),
+  ]);
+  const map = new Map<number, OrgMembershipRecord>();
+  for (const o of ownedOrgs) {
+    map.set(o.id, {
+      organizationId: o.id,
+      role: 'owner',
+      permissions: ['*'],
+      isOwner: true,
+    });
+  }
+  for (const m of memberRows) {
+    if (map.has(m.organizationId)) continue;
+    map.set(m.organizationId, {
+      organizationId: m.organizationId,
+      role: String(m.role || '').trim(),
+      permissions: Array.isArray(m.permissions) ? m.permissions : [],
+      isOwner: false,
+    });
+  }
+  return Array.from(map.values());
+}
+
+export async function getUserOrgIds(userId: number): Promise<Set<number>> {
+  const memberships = await getUserOrgMemberships(userId);
+  return new Set(memberships.map((m) => m.organizationId));
+}
+
+export async function canUserActInOrg(
+  userId: number,
+  organizationId: number,
+  action?: OrgAction
+): Promise<boolean> {
   const [org] = await db
     .select({ id: organizations.id, ownerId: organizations.ownerId })
     .from(organizations)
@@ -153,18 +325,16 @@ export async function canUserActInOrg(userId: number, organizationId: number): P
   if (!org) return false;
   if (org.ownerId === userId) return true;
   const [mem] = await db
-    .select({ id: organizationMembers.id, role: organizationMembers.role })
+    .select({
+      id: organizationMembers.id,
+      role: organizationMembers.role,
+      permissions: organizationMembers.permissions,
+    })
     .from(organizationMembers)
     .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId)))
     .limit(1);
   if (!mem) return false;
-  const cleanRole = String(mem.role || '').trim();
-  if (!cleanRole) return false;
-  const lower = cleanRole.toLowerCase();
-  if (lower === 'viewer' || lower === 'readonly' || lower === 'read_only' || lower === 'guest' || lower === 'member') {
-    return false;
-  }
-  return ORG_MANAGER_ROLES.has(cleanRole);
+  return hasOrgPermission(mem.role, mem.permissions, action);
 }
 
 export async function canManageServerRow(
@@ -173,7 +343,7 @@ export async function canManageServerRow(
 ): Promise<boolean> {
   if (serverRow.ownerId === userId) return true;
   if (serverRow.organizationId) {
-    return canUserActInOrg(userId, serverRow.organizationId);
+    return canUserActInOrg(userId, serverRow.organizationId, 'manage_servers');
   }
   return false;
 }
@@ -184,7 +354,7 @@ export async function canManageResourceRow(
 ): Promise<boolean> {
   if (resourceRow.developerId === userId) return true;
   if (resourceRow.organizationId) {
-    return canUserActInOrg(userId, resourceRow.organizationId);
+    return canUserActInOrg(userId, resourceRow.organizationId, 'manage_resources');
   }
   return false;
 }
@@ -210,7 +380,7 @@ export async function getAssetAccessRole(
   if (collab && ASSET_COLLABORATOR_ROLES.includes(collab.role as AssetCollaboratorRole)) {
     return collab.role as AssetCollaboratorRole;
   }
-  if (assetRow.organizationId && (await canUserActInOrg(userId, assetRow.organizationId))) {
+  if (assetRow.organizationId && (await canUserActInOrg(userId, assetRow.organizationId, 'manage_assets'))) {
     return 'admin';
   }
   return null;
@@ -221,7 +391,7 @@ export async function canManageAssetRow(
   assetRow: { id?: number; ownerId: number; organizationId: number | null }
 ): Promise<boolean> {
   if (assetRow.ownerId === userId) return true;
-  if (assetRow.organizationId && (await canUserActInOrg(userId, assetRow.organizationId))) {
+  if (assetRow.organizationId && (await canUserActInOrg(userId, assetRow.organizationId, 'manage_assets'))) {
     return true;
   }
   if (assetRow.id) {
@@ -296,7 +466,7 @@ export async function canManageClientRow(
 ): Promise<boolean> {
   if (clientRow.ownerId === userId) return true;
   if (clientRow.providerOrgId) {
-    return canUserActInOrg(userId, clientRow.providerOrgId);
+    return canUserActInOrg(userId, clientRow.providerOrgId, 'manage_clients');
   }
   return false;
 }
@@ -352,31 +522,67 @@ export async function resolveUserAccessScope(userId: number | null | undefined) 
   if (!userId) {
     return {
       orgIds: new Set<number>(),
+      manageableOrgIds: new Set<number>(),
+      secretReadableOrgIds: new Set<number>(),
       ownedServerIds: new Set<number>(),
+      manageableServerIds: new Set<number>(),
+      accessibleServerIds: new Set<number>(),
       ownedResourceIds: new Set<number>(),
+      manageableResourceIds: new Set<number>(),
       moderatedCommunityIds: new Set<number>(),
       managedAssetIds: new Set<number>(),
       accessibleAssetIds: new Set<number>(),
       managedClientIds: new Set<number>(),
+      secretReadableClientIds: new Set<number>(),
     };
   }
 
-  const orgIdsSet = await getUserOrgIds(userId);
+  const memberships = await getUserOrgMemberships(userId);
+  const orgIdsSet = new Set<number>(memberships.map((m) => m.organizationId));
+  const manageableOrgIds = new Set<number>(
+    memberships
+      .filter((m) => m.isOwner || hasOrgPermission(m.role, m.permissions))
+      .map((m) => m.organizationId)
+  );
+  const serverManageOrgIds = memberships
+    .filter((m) => m.isOwner || hasOrgPermission(m.role, m.permissions, 'manage_servers'))
+    .map((m) => m.organizationId);
+  const resourceManageOrgIds = memberships
+    .filter((m) => m.isOwner || hasOrgPermission(m.role, m.permissions, 'manage_resources'))
+    .map((m) => m.organizationId);
+  const assetManageOrgIds = memberships
+    .filter((m) => m.isOwner || hasOrgPermission(m.role, m.permissions, 'manage_assets'))
+    .map((m) => m.organizationId);
+  const clientManageOrgIds = memberships
+    .filter((m) => m.isOwner || hasOrgPermission(m.role, m.permissions, 'manage_clients') || hasOrgPermission(m.role, m.permissions, 'run_operations'))
+    .map((m) => m.organizationId);
+  const secretReadableOrgIds = new Set<number>(
+    memberships
+      .filter((m) => m.isOwner || hasOrgPermission(m.role, m.permissions, 'view_secrets'))
+      .map((m) => m.organizationId)
+  );
+
   const orgIdsArr = Array.from(orgIdsSet);
 
   const [srvRows, resRows, ownedComms, modMemberships, assetRows, collabAssetRows, clientRows] = await Promise.all([
-    orgIdsArr.length > 0
+    serverManageOrgIds.length > 0
       ? db
-          .select({ id: servers.id })
+          .select({ id: servers.id, ownerId: servers.ownerId, organizationId: servers.organizationId })
           .from(servers)
-          .where(or(eq(servers.ownerId, userId), inArray(servers.organizationId, orgIdsArr)))
-      : db.select({ id: servers.id }).from(servers).where(eq(servers.ownerId, userId)),
-    orgIdsArr.length > 0
+          .where(or(eq(servers.ownerId, userId), inArray(servers.organizationId, serverManageOrgIds)))
+      : db
+          .select({ id: servers.id, ownerId: servers.ownerId, organizationId: servers.organizationId })
+          .from(servers)
+          .where(eq(servers.ownerId, userId)),
+    resourceManageOrgIds.length > 0
       ? db
-          .select({ id: resources.id })
+          .select({ id: resources.id, developerId: resources.developerId, organizationId: resources.organizationId })
           .from(resources)
-          .where(or(eq(resources.developerId, userId), inArray(resources.organizationId, orgIdsArr)))
-      : db.select({ id: resources.id }).from(resources).where(eq(resources.developerId, userId)),
+          .where(or(eq(resources.developerId, userId), inArray(resources.organizationId, resourceManageOrgIds)))
+      : db
+          .select({ id: resources.id, developerId: resources.developerId, organizationId: resources.organizationId })
+          .from(resources)
+          .where(eq(resources.developerId, userId)),
     db.select({ id: communities.id }).from(communities).where(eq(communities.ownerId, userId)),
     db
       .select({ communityId: communityMembers.communityId, role: communityMembers.role, status: communityMembers.status })
@@ -384,32 +590,48 @@ export async function resolveUserAccessScope(userId: number | null | undefined) 
       .where(eq(communityMembers.userId, userId)),
     orgIdsArr.length > 0
       ? db
-          .select({ id: assetProjects.id })
+          .select({ id: assetProjects.id, ownerId: assetProjects.ownerId, organizationId: assetProjects.organizationId })
           .from(assetProjects)
           .where(or(eq(assetProjects.ownerId, userId), inArray(assetProjects.organizationId, orgIdsArr)))
-      : db.select({ id: assetProjects.id }).from(assetProjects).where(eq(assetProjects.ownerId, userId)),
+      : db
+          .select({ id: assetProjects.id, ownerId: assetProjects.ownerId, organizationId: assetProjects.organizationId })
+          .from(assetProjects)
+          .where(eq(assetProjects.ownerId, userId)),
     db
       .select({ assetProjectId: assetCollaborators.assetProjectId, role: assetCollaborators.role })
       .from(assetCollaborators)
       .where(eq(assetCollaborators.userId, userId)),
-    orgIdsArr.length > 0
+    clientManageOrgIds.length > 0
       ? db
-          .select({ id: managedClients.id })
+          .select({ id: managedClients.id, ownerId: managedClients.ownerId, providerOrgId: managedClients.providerOrgId })
           .from(managedClients)
           .where(
             or(
               eq(managedClients.ownerId, userId),
               eq(managedClients.clientUserId, userId),
-              inArray(managedClients.providerOrgId, orgIdsArr)
+              inArray(managedClients.providerOrgId, clientManageOrgIds)
             )
           )
       : db
-          .select({ id: managedClients.id })
+          .select({ id: managedClients.id, ownerId: managedClients.ownerId, providerOrgId: managedClients.providerOrgId })
           .from(managedClients)
           .where(or(eq(managedClients.ownerId, userId), eq(managedClients.clientUserId, userId))),
   ]);
 
-  const ownedSrvIdsArr = srvRows.map((s) => s.id);
+  const accessibleSrvRows =
+    orgIdsArr.length > 0
+      ? await db
+          .select({ id: servers.id })
+          .from(servers)
+          .where(or(eq(servers.ownerId, userId), inArray(servers.organizationId, orgIdsArr)))
+      : srvRows;
+
+  const manageableServerIds = new Set(srvRows.map((s) => s.id));
+  const accessibleServerIds = new Set([
+    ...manageableServerIds,
+    ...accessibleSrvRows.map((s) => s.id),
+  ]);
+  const ownedSrvIdsArr = Array.from(manageableServerIds);
   const clientServerRows =
     ownedSrvIdsArr.length > 0
       ? await db
@@ -425,8 +647,15 @@ export async function resolveUserAccessScope(userId: number | null | undefined) 
     }
   }
 
-  const managedAssetIds = new Set(assetRows.map((a) => a.id));
-  const accessibleAssetIds = new Set(assetRows.map((a) => a.id));
+  const assetManageOrgSet = new Set(assetManageOrgIds);
+  const managedAssetIds = new Set<number>();
+  const accessibleAssetIds = new Set<number>();
+  for (const a of assetRows) {
+    accessibleAssetIds.add(a.id);
+    if (a.ownerId === userId || (a.organizationId && assetManageOrgSet.has(a.organizationId))) {
+      managedAssetIds.add(a.id);
+    }
+  }
   for (const col of collabAssetRows) {
     accessibleAssetIds.add(col.assetProjectId);
     if (col.role === 'admin' || col.role === 'contributor' || col.role === 'reviewer') {
@@ -434,10 +663,24 @@ export async function resolveUserAccessScope(userId: number | null | undefined) 
     }
   }
 
+  const secretReadableClientIds = new Set<number>();
+  for (const c of clientRows) {
+    if (c.ownerId === userId || (c.providerOrgId && secretReadableOrgIds.has(c.providerOrgId))) {
+      secretReadableClientIds.add(c.id);
+    }
+  }
+
+  const manageableResourceIds = new Set(resRows.map((r) => r.id));
+
   return {
     orgIds: orgIdsSet,
-    ownedServerIds: new Set(srvRows.map((s) => s.id)),
-    ownedResourceIds: new Set(resRows.map((r) => r.id)),
+    manageableOrgIds,
+    secretReadableOrgIds,
+    ownedServerIds: manageableServerIds,
+    manageableServerIds,
+    accessibleServerIds,
+    ownedResourceIds: manageableResourceIds,
+    manageableResourceIds,
     moderatedCommunityIds: modCommIds,
     managedAssetIds,
     accessibleAssetIds,
@@ -445,5 +688,6 @@ export async function resolveUserAccessScope(userId: number | null | undefined) 
       ...clientRows.map((c) => c.id),
       ...clientServerRows.map((c) => c.id),
     ]),
+    secretReadableClientIds,
   };
 }

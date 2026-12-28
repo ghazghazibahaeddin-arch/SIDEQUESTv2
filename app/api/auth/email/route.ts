@@ -7,6 +7,7 @@ import { applyOnboardingToUser } from '@/src/lib/onboarding.ts';
 import { resolveRequestOrigin } from '@/src/lib/oauth.ts';
 import { createSupabaseServerClient, getSupabaseServerConfig } from '@/src/lib/supabase/server.ts';
 import { parseJsonBody } from '@/src/lib/validation.ts';
+import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/security/index.ts';
 import { eq, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
@@ -33,6 +34,20 @@ function supabaseAuthErrorResponse(
 }
 
 export async function POST(req: NextRequest) {
+  const rl = await checkEndpointRateLimit({
+    operation: 'auth_email',
+    ip: extractClientIp(req),
+    maxRequests: 20,
+    windowMs: 60_000,
+    sensitivity: 'sensitive',
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: rl.backend === 'unavailable' ? 'Authentication rate limiter unavailable.' : 'Too many authentication attempts. Please wait before retrying.' },
+      { status: rl.backend === 'unavailable' ? 503 : 429, headers: rateLimitHeaders(rl) }
+    );
+  }
+
   const body = await parseJsonBody<Record<string, unknown>>(req);
   if (!body) {
     return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });

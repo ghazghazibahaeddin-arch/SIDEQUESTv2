@@ -33,6 +33,10 @@ export interface StoredOrderForVerification {
   providerPaymentRef: string | null;
   whopUserId?: string | null;
   expectedWhopPlanId?: string | null;
+  expectedWhopProductId?: string | null;
+  originalOrderRef?: string | null;
+  isRenewal?: boolean;
+  entitlementFulfilled?: boolean;
 }
 
 export interface PaymentVerificationOutcome {
@@ -53,6 +57,7 @@ export interface PaymentVerificationOutcome {
     | 'order_ref_mismatch'
     | 'workspace_mismatch'
     | 'variant_mismatch'
+    | 'product_mismatch'
     | 'user_mismatch'
     | 'amount_mismatch'
     | 'currency_mismatch';
@@ -98,7 +103,11 @@ export function verifyWhopPaymentAgainstOrder(input: {
   }
 
   const metaOrderRef = typeof payment.metadata.order_ref === 'string' ? payment.metadata.order_ref : null;
-  if (metaOrderRef && metaOrderRef !== order.orderRef) {
+  const orderRefMatches =
+    !metaOrderRef ||
+    metaOrderRef === order.orderRef ||
+    Boolean(order.isRenewal && order.originalOrderRef && metaOrderRef === order.originalOrderRef);
+  if (!orderRefMatches) {
     return {
       accepted: false,
       shouldGrantEntitlement: false,
@@ -138,20 +147,44 @@ export function verifyWhopPaymentAgainstOrder(input: {
     };
   }
 
-  // Verify Whop variant/plan ID matches the ordered SIDEQUEST plan
-  if (order.expectedWhopPlanId && payment.variantId && order.expectedWhopPlanId !== payment.variantId) {
+  // Verify Whop variant/plan ID matches the ordered SIDEQUEST plan (fail closed when missing!)
+  if (order.expectedWhopPlanId && (!payment.variantId || order.expectedWhopPlanId !== payment.variantId)) {
     return {
       accepted: false,
       shouldGrantEntitlement: false,
       nextOrderStatus: order.status as OrderStatus,
       nextSubscriptionStatus: null,
       reason: 'variant_mismatch',
-      message: 'Whop variant/plan ID does not match the ordered SIDEQUEST plan.',
+      message: payment.variantId
+        ? 'Whop variant/plan ID does not match the ordered SIDEQUEST plan.'
+        : 'Whop payment is missing required variant/plan ID verification.',
     };
   }
 
-  // Idempotent duplicate handling for already-succeeded orders
+  // Verify Whop product ID when configured on both sides
+  if (order.expectedWhopProductId && payment.productId && order.expectedWhopProductId !== payment.productId) {
+    return {
+      accepted: false,
+      shouldGrantEntitlement: false,
+      nextOrderStatus: order.status as OrderStatus,
+      nextSubscriptionStatus: null,
+      reason: 'product_mismatch',
+      message: 'Whop product ID does not match the configured SIDEQUEST product.',
+    };
+  }
+
+  // Idempotent duplicate handling for already-succeeded orders — allow recovery ONLY if entitlement was not fulfilled yet
   if (order.status === 'succeeded' && payment.status === 'completed') {
+    if (order.entitlementFulfilled === false) {
+      return {
+        accepted: true,
+        shouldGrantEntitlement: true,
+        nextOrderStatus: 'succeeded',
+        nextSubscriptionStatus: 'active',
+        reason: 'verified_success',
+        message: 'Payment previously verified; completing pending entitlement fulfillment (idempotent recovery).',
+      };
+    }
     return {
       accepted: true,
       shouldGrantEntitlement: false,

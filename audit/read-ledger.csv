@@ -1,0 +1,29 @@
+file_path,inspection_depth,action_taken,notes
+src/lib/rbac.ts,FULL_OR_TARGETED_READ,MODIFIED,C1 action-based org RBAC and scoped access sets
+app/api/bootstrap/route.ts,FULL_READ,MODIFIED,C2 strip ingestKey and gate agentWebhookUrl
+src/lib/obs-overlay-data.ts,FULL_READ,MODIFIED,D1 verified submissions only and D2 public community event filter
+app/api/integrations/obs/pair/route.ts,FULL_READ,MODIFIED,D3 transactional pairing claim
+src/lib/billing/integrity.ts,FULL_OR_TARGETED_READ,MODIFIED,A1/A3/A7/A8/A9 fail-closed verification and renewal/recovery
+src/lib/billing/provider.ts,FULL_OR_TARGETED_READ,MODIFIED,A7/A10 productId partiallyRefunded supportsProgrammaticRefund=false
+src/lib/billing/catalog.ts,FULL_OR_TARGETED_READ,MODIFIED,A4 validateWhopPricesJsonEnv and A5 changeKind
+app/api/billing/route.ts,FULL_READ,MODIFIED,A4/A5/A6 price validation and metadata snapshot
+app/api/billing/webhook/whop/route.ts,FULL_READ,MODIFIED,A1/A3/A7/A8/A10 webhook fulfillment recovery and warnings
+src/components/BillingView.tsx,TARGETED_READ,MODIFIED,A13 provisional launch quotas label
+src/components/UpgradeModal.tsx,TARGETED_READ,MODIFIED,A14 honest close-only CTA label
+app/api/dev-products/run/route.ts,FULL_READ,MODIFIED,B2 active device row check on signed token auth
+app/api/dev-products/devices/reset/route.ts,FULL_READ,MODIFIED,B4 transactional FOR UPDATE lock
+src/components/fivem-studio/FiveMStudioView.tsx,TARGETED_READ,MODIFIED,B3 handleResetDevice checks res.ok and displays error
+src/lib/oauth.ts,FULL_READ,MODIFIED,E1 consumeOAuthNonceOnceDb atomic DB helper
+app/auth/[provider]/callback/route.ts,TARGETED_READ,MODIFIED,E1 strict cookieNonce check and DB nonce consume
+app/auth/youtube/callback/route.ts,TARGETED_READ,MODIFIED,E1 strict cookieNonce check and DB nonce consume
+app/api/privacy/route.ts,FULL_READ,MODIFIED,E3 fail-closed consent insert and E5 404 + OAuth revoke
+app/api/ecosystem/route.ts,TARGETED_READ,MODIFIED,F1 SSRF DNS check before managed_ops quota gate
+src/lib/validation.ts,FULL_READ,MODIFIED,F2 reject 4-digit/leading-zero octal IPv4 literals
+app/api/health/route.ts,FULL_READ,MODIFIED,G2 validate WHOP_PRICES_JSON in billingReady
+app/api/health/live/route.ts,CREATED,CREATED,G2 liveness probe endpoint
+app/api/health/ready/route.ts,CREATED,CREATED,G2 readiness probe endpoint
+supabase/migrations/0020_go_fix_hardening.sql,CREATED,CREATED,C4/E1/E3 additive idempotent migration
+tests/go-fix-customer-readiness.test.ts,CREATED,CREATED,17 GO FIX regression tests (node:test)
+tests/auth-integrity.test.ts,TARGETED_READ,MODIFIED,Accept consumeOAuthNonceOnceDb in callback assertion
+supabase/migrations/0002_rls_and_security.sql,TARGETED_READ,UNMODIFIED,Identified C4 community_events_read USING (true)
+src/components/MessagesAndProfileViews.tsx,TARGETED_READ,UNMODIFIED,Verified E4 copy honestly labels alerts-only notice

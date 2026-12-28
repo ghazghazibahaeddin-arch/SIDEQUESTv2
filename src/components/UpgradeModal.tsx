@@ -25,6 +25,9 @@ export interface UpgradeModalContext {
   isIncludedSeat?: boolean;
   /** True when Whop checkout credentials are missing / blocked on this environment. */
   checkoutBlocked?: boolean;
+  /** Optional workspace target enabling seat members to submit a real owner upgrade request. */
+  workspaceType?: 'server' | 'community' | 'organization';
+  workspaceId?: number;
 }
 
 export function UpgradeModal({
@@ -40,7 +43,15 @@ export function UpgradeModal({
   onClose: () => void;
   onStartUpgrade?: (planId: string) => void;
 }) {
-  const modalRef = useModalFocusTrap(open, onClose);
+  const [reqBusy, setReqBusy] = React.useState(false);
+  const [reqMsg, setReqMsg] = React.useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const handleClose = React.useCallback(() => {
+    setReqMsg(null);
+    onClose();
+  }, [onClose]);
+
+  const modalRef = useModalFocusTrap(open, handleClose);
 
   if (!open || !context) return null;
 
@@ -70,7 +81,7 @@ export function UpgradeModal({
     >
       <div
         className="fixed inset-0 bg-black/70 backdrop-blur-xs"
-        onClick={onClose}
+        onClick={handleClose}
         aria-hidden="true"
       />
       <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-700 bg-[#111827] text-slate-100 shadow-2xl p-5 sm:p-6 space-y-4">
@@ -90,7 +101,7 @@ export function UpgradeModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close upgrade dialog"
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
           >
@@ -136,22 +147,70 @@ export function UpgradeModal({
           </span>
         </div>
 
+        {reqMsg && (
+          <p
+            className={`rounded-lg border px-3 py-2 text-[11px] ${
+              reqMsg.kind === 'error'
+                ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+            }`}
+          >
+            {reqMsg.text}
+          </p>
+        )}
+
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="px-3.5 py-2 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800"
           >
             Not Now
           </button>
           {context.isIncludedSeat ? (
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500"
-            >
-              Ask Workspace Billing Owner
-            </button>
+            context.workspaceType && context.workspaceId ? (
+              <button
+                type="button"
+                disabled={reqBusy || reqMsg?.kind === 'ok'}
+                onClick={async () => {
+                  setReqBusy(true);
+                  setReqMsg(null);
+                  try {
+                    const res = await fetch('/api/billing/upgrade-request', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        workspaceType: context.workspaceType,
+                        workspaceId: context.workspaceId,
+                        targetPlanId: context.requiredPlanId,
+                        reason: context.reason.slice(0, 400),
+                      }),
+                    });
+                    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+                    if (!res.ok) {
+                      setReqMsg({ kind: 'error', text: payload.error || `Failed to notify owner (HTTP ${res.status}).` });
+                      return;
+                    }
+                    setReqMsg({ kind: 'ok', text: 'Upgrade request sent to the workspace owner.' });
+                  } catch {
+                    setReqMsg({ kind: 'error', text: 'Network error sending upgrade request.' });
+                  } finally {
+                    setReqBusy(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500 disabled:opacity-50"
+              >
+                {reqMsg?.kind === 'ok' ? 'Request Sent' : reqBusy ? 'Sending...' : 'Request Owner Upgrade'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleClose}
+                className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500"
+              >
+                Close — Contact Workspace Owner
+              </button>
+            )
           ) : onStartUpgrade ? (
             <button
               type="button"

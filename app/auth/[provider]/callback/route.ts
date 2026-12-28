@@ -15,7 +15,7 @@ import { getOrCreateUserFromToken, recordAuditLog } from '@/src/lib/auth.ts';
 import {
   buildOAuthNonceCookieOptions,
   buildSessionCookieOptions,
-  consumeOAuthNonceOnce,
+  consumeOAuthNonceOnceDb,
   decodeSignedState,
   encodeSessionCookie,
   getOAuthRedirectUri,
@@ -320,18 +320,18 @@ export async function GET(
   }
 
   const cookieNonce = req.cookies.get(OAUTH_NONCE_COOKIE_NAME)?.value;
-  if (cookieNonce && !verifyOAuthNonceMatch(state.nonce, cookieNonce)) {
+  if (!cookieNonce || !verifyOAuthNonceMatch(state.nonce, cookieNonce)) {
     return clearNonceCookie(
       popupResultHtml({
         ok: false,
         provider,
         mode: state.mode,
-        error: 'OAuth browser session verification failed (state nonce mismatch). Please retry.',
+        error: 'OAuth browser session verification failed (missing or mismatched state nonce cookie). Please retry.',
         targetOrigin: state.origin,
       })
     );
   }
-  if (!consumeOAuthNonceOnce(state.nonce)) {
+  if (!(await consumeOAuthNonceOnceDb(state.nonce))) {
     return clearNonceCookie(
       popupResultHtml({
         ok: false,

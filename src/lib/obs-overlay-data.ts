@@ -318,7 +318,7 @@ export async function resolveObsOverlayPayload(
 
   const recentSubmissions =
     elements.leaderboard.enabled && elements.leaderboard.showRecentSubmissions
-      ? [...submissions]
+      ? [...verifiedList]
           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
           .slice(0, 5)
           .map((s) => ({
@@ -330,6 +330,7 @@ export async function resolveObsOverlayPayload(
           }))
       : [];
 
+  const publicCommunityIds = new Set(publicCommunities.map((c) => c.id));
   const selectedCommunity =
     (elements.communityEvents.communityId
       ? publicCommunities.find((c) => c.id === elements.communityEvents.communityId)
@@ -344,14 +345,18 @@ export async function resolveObsOverlayPayload(
     .orderBy(communityEvents.startsAt);
 
   const visibleEvents = rawEvents
-    .filter((ev) => !selectedCommunity || ev.communityId === null || ev.communityId === selectedCommunity.id)
+    .filter((ev) => {
+      if (ev.communityId === null) return true;
+      if (!publicCommunityIds.has(ev.communityId)) return false;
+      return !selectedCommunity || ev.communityId === selectedCommunity.id;
+    })
     .slice(0, 4)
     .map((ev) => ({
       id: ev.id,
       title: ev.title,
       eventType: ev.eventType,
       startsAt: new Date(ev.startsAt).toISOString(),
-      locationOrLink: ev.locationOrLink,
+      locationOrLink: null,
       attendeeCount: ev.attendeeCount,
     }));
 

@@ -1,4 +1,6 @@
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { sanitizeHttpUrl } from './url-safety.ts';
 
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
@@ -107,10 +109,14 @@ export function isDisallowedIpOrHostname(rawHost: string): boolean {
     return true;
   }
 
-  // IPv4 literal check
-  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  // IPv4 literal check (also reject octal/leading-zero obfuscated octets like 0177.0.0.1)
+  const ipv4Match = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (ipv4Match) {
-    const octets = ipv4Match.slice(1).map(Number);
+    const rawParts = ipv4Match.slice(1);
+    if (rawParts.some((p) => (p.length > 1 && p.startsWith('0')) || p.length > 3)) {
+      return true;
+    }
+    const octets = rawParts.map(Number);
     if (isDisallowedIpv4Tuple(octets)) {
       return true;
     }
@@ -194,6 +200,149 @@ export async function resolveAndVerifyExternalUrl(raw: unknown, maxLen = 400): P
   } catch {
     return null;
   }
+}
+
+export interface PinnedFetchResult {
+  ok: boolean;
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  text: () => Promise<string>;
+  json: <T = unknown>() => Promise<T>;
+}
+
+/**
+ * Resolves DNS once, validates ALL returned records are public/non-private, and performs the
+ * HTTP(S) request using a custom `lookup` callback pinned strictly to the validated IP address.
+ */
+export async function safePinnedFetch(
+  rawUrl: unknown,
+  options: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+    maxResponseBytes?: number;
+    maxUrlLen?: number;
+  } = {}
+): Promise<PinnedFetchResult> {
+  const cleaned = isSafeExternalWebhookUrl(rawUrl, options.maxUrlLen ?? 400);
+  if (!cleaned) {
+    throw new Error('Blocked unsafe or invalid external URL.');
+  }
+  const parsed = new URL(cleaned);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only http/https protocols are permitted.');
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  const records = await dns.lookup(host, { all: true });
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error('External host did not resolve to any IP address.');
+  }
+  for (const rec of records) {
+    if (isDisallowedIpOrHostname(rec.address)) {
+      throw new Error('External host resolves to a disallowed private or local address.');
+    }
+  }
+  const pinned = records[0];
+  const family = pinned.family === 6 ? 6 : 4;
+  const timeoutMs = Math.max(500, Math.min(options.timeoutMs ?? 15_000, 30_000));
+  const maxBytes = Math.max(1024, Math.min(options.maxResponseBytes ?? 256_000, 2_000_000));
+  const transport = parsed.protocol === 'https:' ? https : http;
+  const port = parsed.port ? Number(parsed.port) : parsed.protocol === 'https:' ? 443 : 80;
+  const method = (options.method || 'GET').toUpperCase();
+  const reqHeaders: Record<string, string> = {
+    ...(options.headers || {}),
+    Host: parsed.host,
+  };
+  if (options.body !== undefined && reqHeaders['Content-Length'] === undefined && reqHeaders['content-length'] === undefined) {
+    reqHeaders['Content-Length'] = String(Buffer.byteLength(options.body, 'utf8'));
+  }
+
+  return await new Promise<PinnedFetchResult>((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    };
+
+    const req = transport.request(
+      {
+        protocol: parsed.protocol,
+        hostname: host,
+        port,
+        path: `${parsed.pathname}${parsed.search}`,
+        method,
+        headers: reqHeaders,
+        servername: parsed.protocol === 'https:' ? host : undefined,
+        lookup: (
+          _hostname: string,
+          opts: unknown,
+          cb: (err: NodeJS.ErrnoException | null, address: string | Array<{ address: string; family: number }>, fam?: number) => void
+        ) => {
+          const allRequested = Boolean(opts && typeof opts === 'object' && (opts as { all?: boolean }).all);
+          if (allRequested) {
+            cb(null, [{ address: pinned.address, family }]);
+          } else {
+            cb(null, pinned.address, family);
+          }
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          res.resume();
+          req.destroy();
+          fail(new Error(`External webhook redirect (HTTP ${status}) is blocked.`));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > maxBytes) {
+            res.destroy();
+            req.destroy();
+            fail(new Error('External response exceeded maximum allowed size.'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          const bodyStr = Buffer.concat(chunks).toString('utf8');
+          const outHeaders: Record<string, string> = {};
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (typeof v === 'string') outHeaders[k.toLowerCase()] = v;
+            else if (Array.isArray(v)) outHeaders[k.toLowerCase()] = v.join(', ');
+          }
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            statusText: res.statusMessage || '',
+            headers: outHeaders,
+            text: async () => bodyStr,
+            json: async <T = unknown>() => JSON.parse(bodyStr) as T,
+          });
+        });
+        res.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error(`External request timed out after ${timeoutMs}ms.`));
+    });
+    req.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+
+    if (options.body !== undefined) {
+      req.write(options.body, 'utf8');
+    }
+    req.end();
+  });
 }
 
 export function isSafeImageDataUrl(raw: unknown): boolean {

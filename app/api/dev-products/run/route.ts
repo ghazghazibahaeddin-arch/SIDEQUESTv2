@@ -120,17 +120,20 @@ export async function POST(req: NextRequest) {
           SELECT l.id
           FROM public.dev_product_licenses l
           JOIN public.users u ON u.id = l.owner_user_id
+          JOIN public.dev_product_devices d ON d.license_id = l.id
           WHERE l.id = ${tokenClaims.licenseId}
             AND l.owner_user_id = ${tokenClaims.userId}
             AND l.product_id IN (${requiredBundleId}, ${runner.productId})
             AND l.status = 'active'
             AND u.account_status = 'active'
+            AND d.device_hash = ${tokenClaims.deviceHash}
+            AND d.is_active = TRUE
           LIMIT 1
         `);
         if (!liveLicRes.rows?.[0]) {
           return NextResponse.json(
             {
-              error: 'License token is no longer active (revoked, refunded, disputed, or account inactive).',
+              error: 'License token or device binding is no longer active (device reset, revoked, refunded, disputed, or account inactive).',
               bundleId: requiredBundleId,
               productId: runner.productId,
             },

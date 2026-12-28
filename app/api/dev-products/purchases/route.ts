@@ -32,12 +32,32 @@ export async function GET(req: NextRequest) {
       ORDER BY created_at DESC
     `);
 
-    const licensesRes = await db.execute(sql`
-      SELECT id, order_id, product_id, key_prefix, status, max_devices, created_at
-      FROM public.dev_product_licenses
-      WHERE owner_user_id = ${user.id}
-      ORDER BY created_at DESC
-    `);
+    let licensesRes: { rows?: Record<string, unknown>[] };
+    try {
+      licensesRes = await db.execute(sql`
+        SELECT id, order_id, product_id, key_prefix, status, max_devices, created_at,
+               (encrypted_key_once IS NOT NULL AND (key_expires_at IS NULL OR key_expires_at > NOW())) AS has_pending_key_reveal,
+               COALESCE(key_version, 1) AS key_version,
+               key_delivered_at,
+               key_expires_at
+        FROM public.dev_product_licenses
+        WHERE owner_user_id = ${user.id}
+        ORDER BY created_at DESC
+      `);
+    } catch (licErr) {
+      const pgCode =
+        (licErr as { code?: string; cause?: { code?: string } })?.code ||
+        (licErr as { cause?: { code?: string } })?.cause?.code;
+      if (pgCode !== '42703') throw licErr;
+      licensesRes = await db.execute(sql`
+        SELECT id, order_id, product_id, key_prefix, status, max_devices, created_at,
+               FALSE AS has_pending_key_reveal,
+               1 AS key_version
+        FROM public.dev_product_licenses
+        WHERE owner_user_id = ${user.id}
+        ORDER BY created_at DESC
+      `);
+    }
 
     const devicesRes = await db.execute(sql`
       SELECT d.id, d.license_id, d.device_label, d.os_platform, d.is_active, d.last_verified_at, d.reset_at

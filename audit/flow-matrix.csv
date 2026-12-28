@@ -1,0 +1,15 @@
+flow_id,flow_name,key_routes,auth_required,tenant_scoped,unit_contract_test,live_e2e_status,notes
+FL-01,Public Health & Readiness,/api/health;/api/health/live;/api/health/ready,No,No,PASS,PASS,HTTP 200 live probes; commerceReady=false honestly flagged
+FL-02,OAuth Sign-In & Connect (Discord/GitHub/Twitch),/auth/[provider]/callback,No (signed state + nonce cookie),Yes,PASS,BLOCKED,Cookie nonce strictly required + DB nonce table in 0020
+FL-03,YouTube OAuth Connect,/auth/youtube/callback,Yes (state userId + nonce cookie),Yes,PASS,BLOCKED,Cookie nonce strictly required + DB nonce table in 0020
+FL-04,Bootstrap Data Scope,/api/bootstrap,Optional,Yes,PASS,PASS,Unauth returns 0 servers/clients; ingestKey stripped; webhookUrl gated
+FL-05,Billing Catalog & Pricing View,/api/billing/catalog,No,No,PASS,PASS,HTTP 200; provisional quotas labeled
+FL-06,Billing Checkout Creation,/api/billing,Yes,Yes,PASS,BLOCKED,WHOP_PRICES_JSON validated fail-closed; live Whop Sandbox BLOCKED
+FL-07,Whop Webhook Fulfillment & Renewal,/api/billing/webhook/whop,Whop HMAC signature,Yes,PASS,BLOCKED,Checks variantId productId originalOrderRef renewal recovery partial refund
+FL-08,Developer Tool Run (Token or Session),/api/dev-products/run,Yes,Yes,PASS,BLOCKED,Checks active device row in dev_product_devices; unauth returns 401; secret unset
+FL-09,Developer Device Reset,/api/dev-products/devices/reset,Yes,Yes,PASS,BLOCKED,Transactional FOR UPDATE lock; UI checks res.ok
+FL-10,OBS Public Overlay Data,src/lib/obs-overlay-data.ts,No (public view),Yes,PASS,NOT_RUN,Verified submissions only; private events & locationOrLink stripped
+FL-11,OBS Pairing,/api/integrations/obs/pair,Yes,Yes,PASS,BLOCKED,Wrapped in db.transaction()
+FL-12,Legal Policy Consent,/api/privacy (accept_policies),Yes,Yes,PASS,NOT_RUN,Direct auditLogs insert (no swallowed errors); unauth returns 401
+FL-13,Connection Disconnect & Token Revoke,/api/privacy (disconnect_connection),Yes,Yes,PASS,BLOCKED,404 on unowned; invokes revokeOAuthProviderToken; honest remoteRevoked
+FL-14,Managed Ops Dispatch,/api/ecosystem,Yes,Yes,PASS,BLOCKED,SSRF DNS check runs BEFORE managed_ops quota gate

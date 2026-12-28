@@ -4,9 +4,16 @@ import { integrations, twitchEventSubEvents } from '@/src/db/schema.ts';
 import { readCleanSecretEnv } from '@/src/lib/secrets.ts';
 import { TWITCH_EVENTSUB_HEADERS, verifyTwitchEventSubRequest } from '@/src/lib/twitch-eventsub.ts';
 import { logRouteError } from '@/src/lib/safe-log.ts';
+import {
+  readBoundedRawBody,
+  resolveRequestId,
+  SecurityError,
+  securityErrorResponse,
+} from '@/src/lib/security/index.ts';
 import { and, eq } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
+const MAX_EVENTSUB_BYTES = 512_000;
 
 export async function GET() {
   const configured = Boolean(readCleanSecretEnv('TWITCH_EVENTSUB_SECRET'));
@@ -19,6 +26,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const requestId = resolveRequestId(req);
   const secret = readCleanSecretEnv('TWITCH_EVENTSUB_SECRET');
   if (!secret) {
     return NextResponse.json(
@@ -27,7 +35,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const rawBody = await req.text();
+  let rawBody: string;
+  try {
+    rawBody = await readBoundedRawBody(req, MAX_EVENTSUB_BYTES, requestId);
+  } catch (err) {
+    if (err instanceof SecurityError) return securityErrorResponse(err, requestId);
+    return NextResponse.json({ error: 'Unable to read request body.' }, { status: 400 });
+  }
   const messageId = req.headers.get(TWITCH_EVENTSUB_HEADERS.messageId);
   const timestamp = req.headers.get(TWITCH_EVENTSUB_HEADERS.timestamp);
   const signature = req.headers.get(TWITCH_EVENTSUB_HEADERS.signature);

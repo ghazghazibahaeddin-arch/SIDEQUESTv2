@@ -24,6 +24,7 @@ import {
   isValidPlanId,
   isWorkspaceScopeAllowedForPlan,
   resolvePlanById,
+  validateWhopPricesJsonEnv,
   type BillingWorkspaceScope,
   type PlanId,
   type QuotaMetric,
@@ -717,52 +718,133 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Prevent charging a mismatched price if WHOP_PRICES_JSON diverges from Whop's actual variant price (#23)
-      if ((process.env.WHOP_PRICES_JSON || '').trim()) {
-        const priceCheck = await adapter.verifyPlanVariantPrice(plan.planId, plan.monthlyPriceMinor);
-        if (!priceCheck.ok) {
+      // Fail closed if WHOP_PRICES_JSON is configured with malformed/out-of-bounds overrides
+      const pricesEnvCheck = validateWhopPricesJsonEnv();
+      if (!pricesEnvCheck.ok) {
+        return NextResponse.json(
+          {
+            error: isPlatformAdmin(user.roles)
+              ? pricesEnvCheck.error
+              : 'Plan pricing is currently being synchronized. Please try again shortly.',
+            blocked: true,
+          },
+          { status: 503 }
+        );
+      }
+
+      // A9: Always verify Whop variant price matches authoritative catalog price before paid checkout
+      const priceCheck = await adapter.verifyPlanVariantPrice(plan.planId, plan.monthlyPriceMinor);
+      if (!priceCheck.ok) {
+        return NextResponse.json(
+          {
+            error: isPlatformAdmin(user.roles)
+              ? priceCheck.error
+              : 'Plan pricing is currently being synchronized. Please try again shortly.',
+            blocked: true,
+          },
+          { status: 503 }
+        );
+      }
+
+      // A5: Enforce idempotency key & prevent concurrent duplicate pending orders per workspace+plan
+      const rawIdemKey =
+        req.headers.get('idempotency-key')?.trim() ||
+        (typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '');
+      const idempotencyKey = /^[A-Za-z0-9._:-]{8,120}$/.test(rawIdemKey) ? rawIdemKey : null;
+
+      if (idempotencyKey) {
+        const [existingIdem] = await db
+          .select({ id: billingOrders.id, orderRef: billingOrders.orderRef, status: billingOrders.status })
+          .from(billingOrders)
+          .where(and(eq(billingOrders.ownerUserId, user.id), eq(billingOrders.idempotencyKey, idempotencyKey)))
+          .limit(1);
+        if (existingIdem) {
           return NextResponse.json(
             {
-              error: isPlatformAdmin(user.roles)
-                ? priceCheck.error
-                : 'Plan pricing is currently being synchronized. Please try again shortly.',
-              blocked: true,
+              error: `An order already exists for this idempotency key (${existingIdem.orderRef}).`,
+              orderRef: existingIdem.orderRef,
+              status: existingIdem.status,
+              duplicate: true,
             },
-            { status: 503 }
+            { status: 409 }
           );
         }
       }
 
+      const [existingPending] = await db
+        .select({ id: billingOrders.id, orderRef: billingOrders.orderRef })
+        .from(billingOrders)
+        .where(
+          and(
+            eq(billingOrders.workspaceType, workspaceType),
+            eq(billingOrders.workspaceId, workspaceId),
+            eq(billingOrders.catalogPriceId, plan.planId),
+            eq(billingOrders.status, 'pending')
+          )
+        )
+        .limit(1);
+      if (existingPending) {
+        return NextResponse.json(
+          {
+            error: 'A pending checkout already exists for this workspace and plan. Complete or wait for it to expire before retrying.',
+            orderRef: existingPending.orderRef,
+            duplicate: true,
+          },
+          { status: 409 }
+        );
+      }
+
       const whopPlanId = getWhopPlanIdForPlan(plan.planId)!;
       const isUpgradeOrder = dedup.orderType === 'upgrade';
-      const [order] = await db
-        .insert(billingOrders)
-        .values({
-          orderRef,
-          ownerUserId: user.id,
-          // Never bind a pending upgrade order directly to an active subscription, so a failed/abandoned upgrade cannot revoke existing access.
-          subscriptionId: isUpgradeOrder ? null : (existingSub?.id ?? null),
-          workspaceType,
-          workspaceId,
-          orderType: isUpgradeOrder ? 'upgrade' : 'subscription',
-          catalogPriceId: plan.planId,
-          priceVersion: plan.priceVersion,
-          quantity: 1,
-          amountMinor: plan.monthlyPriceMinor,
-          currency: 'USD',
-          provider: 'whop',
-          status: 'pending',
-          metadata: {
-            planId: plan.planId,
-            whopPlanId,
+      let order: typeof billingOrders.$inferSelect;
+      try {
+        [order] = await db
+          .insert(billingOrders)
+          .values({
+            orderRef,
+            ownerUserId: user.id,
+            // Never bind a pending upgrade order directly to an active subscription, so a failed/abandoned upgrade cannot revoke existing access.
+            subscriptionId: isUpgradeOrder ? null : (existingSub?.id ?? null),
             workspaceType,
             workspaceId,
-            expectedPriceMinor: plan.monthlyPriceMinor,
-            previousSubscriptionId: existingSub?.id ?? null,
-            previousMembershipId: existingSub?.providerSubscriptionRef ?? null,
-          },
-        })
-        .returning();
+            orderType: isUpgradeOrder ? 'upgrade' : 'subscription',
+            catalogPriceId: plan.planId,
+            priceVersion: plan.priceVersion,
+            quantity: 1,
+            amountMinor: plan.monthlyPriceMinor,
+            currency: 'USD',
+            provider: 'whop',
+            status: 'pending',
+            fulfillmentStatus: 'pending',
+            idempotencyKey,
+            metadata: {
+              planId: plan.planId,
+              whopPlanId,
+              workspaceType,
+              workspaceId,
+              expectedPriceMinor: plan.monthlyPriceMinor,
+              priceSnapshotMinor: plan.monthlyPriceMinor,
+              planChangeKind: dedup.changeKind,
+              previousSubscriptionId: existingSub?.id ?? null,
+              previousMembershipId: existingSub?.providerSubscriptionRef ?? null,
+            },
+          })
+          .returning();
+      } catch (insertErr) {
+        const pgCode =
+          (insertErr as { code?: string; cause?: { code?: string } })?.code ||
+          (insertErr as { cause?: { code?: string } })?.cause?.code;
+        if (pgCode === '23505') {
+          return NextResponse.json(
+            {
+              error: 'A concurrent checkout request is already pending for this workspace and plan.',
+              duplicate: true,
+            },
+            { status: 409 }
+          );
+        }
+        throw insertErr;
+      }
 
       const appBase = getAppBaseUrl(req);
       const checkout = await adapter.createCheckout({

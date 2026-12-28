@@ -94,7 +94,7 @@ export async function GET(
 
     if (caller && caller.accountStatus === 'active') {
       if (parentRes.organizationId) {
-        isOrgMember = await canUserActInOrg(caller.id, parentRes.organizationId);
+        isOrgMember = await canUserActInOrg(caller.id, parentRes.organizationId, 'manage_resources');
       }
 
       const orgIds = Array.from(await getUserOrgIds(caller.id));

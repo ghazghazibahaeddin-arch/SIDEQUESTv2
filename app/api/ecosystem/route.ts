@@ -58,6 +58,7 @@ import {
   parseJsonBody,
   parsePositiveInt,
   resolveAndVerifyExternalUrl,
+  safePinnedFetch,
   sanitizeHttpUrl,
 } from '@/src/lib/validation.ts';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -946,6 +947,17 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      // Verify SSRF safety BEFORE consuming customer managed_ops quota (F1).
+      const safeTargetUrl = client.agentWebhookUrl
+        ? await resolveAndVerifyExternalUrl(client.agentWebhookUrl, 400)
+        : null;
+      if (client.agentWebhookUrl && !safeTargetUrl) {
+        return NextResponse.json(
+          { error: 'Configured agent webhook URL is blocked because it resolves to a local or private network address.' },
+          { status: 400 }
+        );
+      }
+
       const deliveryId = crypto.randomUUID();
       const managedOpQuota = await enforceQuotaGate({
         workspaceType: client.providerOrgId ? 'organization' : 'personal',
@@ -969,16 +981,6 @@ export async function POST(req: NextRequest) {
       let artifacts: Record<string, unknown>[] = [];
       let durationMs: number | null = null;
       let dispatchSummary = `${operation} queued locally (no agent webhook URL configured — not executed) @ ${new Date().toISOString()}`;
-
-      const safeTargetUrl = client.agentWebhookUrl
-        ? await resolveAndVerifyExternalUrl(client.agentWebhookUrl, 400)
-        : null;
-      if (client.agentWebhookUrl && !safeTargetUrl) {
-        return NextResponse.json(
-          { error: 'Configured agent webhook URL is blocked because it resolves to a local or private network address.' },
-          { status: 400 }
-        );
-      }
 
       const releaseTag = typeof body.releaseTag === 'string' ? body.releaseTag.trim().slice(0, 64) : undefined;
       const maintMessage = typeof body.message === 'string' ? body.message.trim().slice(0, 280) : undefined;
@@ -1007,7 +1009,7 @@ export async function POST(req: NextRequest) {
         });
 
         try {
-          const agentRes = await fetch(safeTargetUrl, {
+          const agentRes = await safePinnedFetch(safeTargetUrl, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -1016,8 +1018,8 @@ export async function POST(req: NextRequest) {
               'X-Sidequest-Delivery-Id': deliveryId,
               'X-Sidequest-Operation': operation,
             },
-            redirect: 'error',
-            signal: AbortSignal.timeout(15000),
+            timeoutMs: 15000,
+            maxResponseBytes: 128_000,
             body: rawBody,
           });
           const agentJson = (await agentRes.json().catch(() => ({}))) as Record<string, unknown>;

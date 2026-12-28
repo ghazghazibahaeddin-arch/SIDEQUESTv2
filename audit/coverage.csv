@@ -1,0 +1,8 @@
+category,total_items,fixed_or_verified,pass_count,conditional_count,blocked_count,not_run_count,notes
+A - Billing & Catalog,11,11,6,5,0,0,A1/A4/A5/A7/A8/A9/A10 verified; A3/A6/A13/A14 awaiting live Whop/UI QA
+B - Licensing & Devices,4,3,1,2,1,0,B1 blocked (DEV_LICENSE_SIGNING_SECRET unset); B2/B4 await live DB race test
+C - RBAC & RLS,3,3,2,0,1,0,C1/C2 pass; C4 migration 0020 pending live apply
+D - OBS Overlay & Pairing,3,3,3,0,0,0,D1/D2/D3 unit/contract pass
+E - OAuth & Privacy,4,4,1,3,0,0,E3 pass; E1 awaits migration 0020; E4 alerts-only; E5 awaits live revoke
+F - SSRF & Quotas,2,2,2,0,0,0,F1/F2 pass (caught & fixed 0177.0.0.1 bypass!)
+G - CI Observability Deps,3,1,1,0,2,0,G2 pass; G1 blocked (psql/docker/luac); G3 blocked (bun audit triage)

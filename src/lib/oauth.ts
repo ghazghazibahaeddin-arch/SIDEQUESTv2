@@ -50,6 +50,46 @@ export function consumeOAuthNonceOnce(nonce: string | undefined): boolean {
   return true;
 }
 
+/**
+ * Distributed single-use replay protection backed by public.oauth_nonces when migrated.
+ * Falls back to consumeOAuthNonceOnce ONLY if migration 0020 has not yet been applied (42P01)
+ * or DATABASE_URL is not configured in local CLI tests. Fails closed on unexpected DB errors.
+ */
+export async function consumeOAuthNonceOnceDb(nonce: string | undefined): Promise<boolean> {
+  const clean = (nonce || '').trim();
+  if (!clean) return false;
+  const key = hashOAuthNonce(clean);
+  try {
+    const [{ sql }, { db, isDatabaseConfigured }] = await Promise.all([
+      import('drizzle-orm'),
+      import('../db/index.ts'),
+    ]);
+    if (!isDatabaseConfigured()) {
+      return consumeOAuthNonceOnce(clean);
+    }
+    const expiresAt = new Date(Date.now() + NONCE_TTL_MS);
+    const res = await db.execute(sql`
+      INSERT INTO public.oauth_nonces (nonce_hash, expires_at)
+      VALUES (${key}, ${expiresAt})
+      ON CONFLICT (nonce_hash) DO NOTHING
+      RETURNING nonce_hash
+    `);
+    // Opportunistic cleanup of expired rows (best-effort)
+    void db.execute(sql`DELETE FROM public.oauth_nonces WHERE expires_at < NOW()`).catch(() => {});
+    return Boolean(res.rows?.[0]);
+  } catch (err) {
+    const code =
+      (err as { code?: string; cause?: { code?: string } } | null)?.code ||
+      (err as { cause?: { code?: string } } | null)?.cause?.code ||
+      '';
+    if (code === '42P01') {
+      return consumeOAuthNonceOnce(clean);
+    }
+    console.error('OAuth nonce DB consumption failed closed:', code || 'unknown_error');
+    return false;
+  }
+}
+
 export function buildOAuthNonceCookieOptions(isHttps: boolean, maxAge = 600) {
   return {
     httpOnly: true,

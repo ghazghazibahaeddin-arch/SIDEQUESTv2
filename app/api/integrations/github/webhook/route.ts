@@ -11,7 +11,14 @@ import {
   serverResources,
   servers,
 } from '@/src/db/schema.ts';
-import { recordAuditLog } from '@/src/lib/auth.ts';
+import {
+  claimWebhookDeliveryOnce,
+  readBoundedRawBody,
+  resolveRequestId,
+  SecurityError,
+  securityErrorResponse,
+  writeDurableAuditLog,
+} from '@/src/lib/security/index.ts';
 import {
   extractFixloopCodesFromText,
   normalizeGitHubSemVerTag,
@@ -22,8 +29,10 @@ import { readCleanSecretEnv } from '@/src/lib/secrets.ts';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
+const MAX_GITHUB_WEBHOOK_BYTES = 1_000_000;
 
 export async function POST(req: NextRequest) {
+  const requestId = resolveRequestId(req);
   const webhookSecret = readCleanSecretEnv('GITHUB_WEBHOOK_SECRET');
   if (!webhookSecret) {
     return NextResponse.json(
@@ -32,7 +41,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const rawBody = await req.text();
+  let rawBody: string;
+  try {
+    rawBody = await readBoundedRawBody(req, MAX_GITHUB_WEBHOOK_BYTES, requestId);
+  } catch (err) {
+    if (err instanceof SecurityError) return securityErrorResponse(err, requestId);
+    return NextResponse.json({ error: 'Unable to read request body.' }, { status: 400 });
+  }
+
   const sigHeader = req.headers.get('x-hub-signature-256');
   if (!verifyGitHubWebhookSignature(rawBody, sigHeader, webhookSecret)) {
     return NextResponse.json(
@@ -60,7 +76,7 @@ export async function POST(req: NextRequest) {
   }
 
   const event = String(req.headers.get('x-github-event') || 'unknown').trim().toLowerCase();
-  const deliveryId = String(req.headers.get('x-github-delivery') || '');
+  const deliveryId = String(req.headers.get('x-github-delivery') || '').trim();
 
   if (event === 'ping') {
     return NextResponse.json({
@@ -71,19 +87,35 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  if (deliveryId) {
+    const dedup = await claimWebhookDeliveryOnce('github', deliveryId, event);
+    if (dedup.backend === 'error') {
+      return NextResponse.json({ error: 'Webhook deduplication store unavailable.' }, { status: 503 });
+    }
+    if (dedup.duplicate) {
+      return NextResponse.json({ ok: true, duplicate: true, event, deliveryId }, { status: 200 });
+    }
+  }
+
   if (event === 'installation' || event === 'installation_repositories') {
     const inst = (payload.installation || {}) as { id?: number; account?: { login?: string } };
-    await recordAuditLog({
-      actorUserId: null,
-      action: `GITHUB_APP_${event.toUpperCase()}`,
-      targetType: 'github_installation',
-      targetId: String(inst.id || 'unknown'),
-      metadata: {
-        action: payload.action || null,
-        account: inst.account?.login || null,
-        deliveryId,
-      },
-    });
+    try {
+      await writeDurableAuditLog({
+        actorUserId: null,
+        action: `GITHUB_APP_${event.toUpperCase()}`,
+        targetType: 'github_installation',
+        targetId: String(inst.id || 'unknown'),
+        requestId,
+        metadata: {
+          action: payload.action || null,
+          account: inst.account?.login || null,
+          deliveryId,
+        },
+      });
+    } catch (err) {
+      if (err instanceof SecurityError) return securityErrorResponse(err, requestId);
+      return NextResponse.json({ error: 'Failed to persist audit record.' }, { status: 503 });
+    }
     return NextResponse.json({ ok: true, event, action: payload.action || null, deliveryId });
   }
 

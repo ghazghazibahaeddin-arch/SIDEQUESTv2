@@ -644,7 +644,7 @@ window.addEventListener('message', function(event) {
     const cats = Array.isArray(data.categories) && data.categories.length
       ? data.categories
       : ['Gameplay bugs', 'UI / NUI', 'Crashes', 'Economy / Inventory', 'Vehicle / Map', 'Other issues'];
-    catSelect.innerHTML = '';
+    catSelect.replaceChildren();
     cats.forEach(function(c) {
       const opt = document.createElement('option');
       opt.value = c;

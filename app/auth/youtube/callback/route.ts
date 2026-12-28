@@ -5,7 +5,7 @@ import { recordAuditLog } from '@/src/lib/auth.ts';
 import { encryptSecret } from '@/src/lib/crypto-vault.ts';
 import {
   buildOAuthNonceCookieOptions,
-  consumeOAuthNonceOnce,
+  consumeOAuthNonceOnceDb,
   OAUTH_NONCE_COOKIE_NAME,
   renderOAuthCallbackHtml,
   verifyOAuthNonceMatch,
@@ -82,16 +82,16 @@ export async function GET(req: NextRequest) {
   }
 
   const cookieNonce = req.cookies.get(OAUTH_NONCE_COOKIE_NAME)?.value;
-  if (cookieNonce && !verifyOAuthNonceMatch(state.nonce, cookieNonce)) {
+  if (!cookieNonce || !verifyOAuthNonceMatch(state.nonce, cookieNonce)) {
     return clearNonceCookie(
       htmlResp({
         ok: false,
-        error: 'YouTube OAuth browser session verification failed (state nonce mismatch). Please retry.',
+        error: 'YouTube OAuth browser session verification failed (missing or mismatched state nonce cookie). Please retry.',
         targetOrigin: state.origin,
       })
     );
   }
-  if (!consumeOAuthNonceOnce(state.nonce)) {
+  if (!(await consumeOAuthNonceOnceDb(state.nonce))) {
     return clearNonceCookie(
       htmlResp({
         ok: false,

@@ -139,8 +139,13 @@ export async function GET(req: NextRequest) {
         callerForManifest
           ? { id: callerForManifest.id, roles: callerForManifest.roles, accountStatus: callerForManifest.accountStatus }
           : null,
-        manifestScope.orgIds,
-        new Set()
+        manifestScope.manageableOrgIds,
+        manifestScope.manageableOrgIds
+      );
+      const canManageManifestOrg = Boolean(
+        callerForManifest &&
+          resRow.organizationId &&
+          (await canUserActInOrg(callerForManifest.id, resRow.organizationId, 'manage_resources'))
       );
       const manifestDecision = evaluateResourceDownloadAccess({
         resource: resRow,
@@ -149,7 +154,7 @@ export async function GET(req: NextRequest) {
               id: callerForManifest.id,
               roles: callerForManifest.roles,
               accountStatus: callerForManifest.accountStatus,
-              isOrgMember: Boolean(resRow.organizationId && manifestScope.orgIds.has(resRow.organizationId)),
+              isOrgMember: canManageManifestOrg,
             }
           : null,
         entitlements: manifestCtx.entitlementsByResourceId.get(resRow.id) || [],
@@ -323,8 +328,11 @@ export async function POST(req: NextRequest) {
         const scope = await resolveUserAccessScope(user.id);
         const ctx = await buildCallerResourceScopeContext(
           { id: user.id, roles: user.roles, accountStatus: user.accountStatus },
-          scope.orgIds,
-          new Set()
+          scope.manageableOrgIds,
+          scope.manageableOrgIds
+        );
+        const canManageBenchOrg = Boolean(
+          resRow.organizationId && (await canUserActInOrg(user.id, resRow.organizationId, 'manage_resources'))
         );
         const access = evaluateResourceDownloadAccess({
           resource: resRow,
@@ -332,7 +340,7 @@ export async function POST(req: NextRequest) {
             id: user.id,
             roles: user.roles,
             accountStatus: user.accountStatus,
-            isOrgMember: Boolean(resRow.organizationId && scope.orgIds.has(resRow.organizationId)),
+            isOrgMember: canManageBenchOrg,
           },
           entitlements: ctx.entitlementsByResourceId.get(resRow.id) || [],
           activePlanTier: ctx.activePlanTier,
@@ -877,8 +885,11 @@ export async function POST(req: NextRequest) {
         const scope = await resolveUserAccessScope(user.id);
         const ctx = await buildCallerResourceScopeContext(
           { id: user.id, roles: user.roles, accountStatus: user.accountStatus },
-          scope.orgIds,
-          new Set()
+          scope.manageableOrgIds,
+          scope.manageableOrgIds
+        );
+        const canManageCompatOrg = Boolean(
+          resCheck.organizationId && (await canUserActInOrg(user.id, resCheck.organizationId, 'manage_resources'))
         );
         const access = evaluateResourceDownloadAccess({
           resource: resCheck,
@@ -886,7 +897,7 @@ export async function POST(req: NextRequest) {
             id: user.id,
             roles: user.roles,
             accountStatus: user.accountStatus,
-            isOrgMember: Boolean(resCheck.organizationId && scope.orgIds.has(resCheck.organizationId)),
+            isOrgMember: canManageCompatOrg,
           },
           entitlements: ctx.entitlementsByResourceId.get(resCheck.id) || [],
           activePlanTier: ctx.activePlanTier,

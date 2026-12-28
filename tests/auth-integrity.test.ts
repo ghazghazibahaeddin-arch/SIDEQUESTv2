@@ -95,7 +95,9 @@ test('Callback and logout routes share cookie clearing helpers and nonce replay 
 
   for (const src of [providerCb, ytCb]) {
     assert.ok(src.includes('verifyOAuthNonceMatch('));
-    assert.ok(src.includes('consumeOAuthNonceOnce('));
+    assert.ok(
+      src.includes('consumeOAuthNonceOnce(') || src.includes('consumeOAuthNonceOnceDb(')
+    );
     assert.ok(src.includes('clearNonceCookie('));
   }
   assert.ok(providerCb.includes('buildSessionCookieOptions('));

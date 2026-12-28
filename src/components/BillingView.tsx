@@ -1079,6 +1079,7 @@ export function BillingView() {
                     <div className="space-y-1.5 pt-2 border-t border-slate-800">
                       <p className="text-[10px] text-slate-500">
                         Seats included: {plan.quotas.team_seats} · Monthly USD billing
+                        {plan.quotasProvisional ? ' · Provisional launch quotas' : ''}
                       </p>
                       {authed && account ? (
                         <button
@@ -1098,10 +1099,23 @@ export function BillingView() {
                             : busyPlanId === plan.planId
                             ? 'Preparing checkout...'
                             : plan.isFree
-                            ? 'Activate Free'
+                            ? account.currentPlan.planId !== 'free'
+                              ? 'Schedule Downgrade to Free'
+                              : 'Activate Free'
                             : checkoutBlocked
                             ? 'Whop Setup Pending'
-                            : `Upgrade to ${plan.name}`}
+                            : (() => {
+                                if (account.currentPlan.monthlyPriceMinor > plan.monthlyPriceMinor) {
+                                  return `Downgrade to ${plan.name}`;
+                                }
+                                if (
+                                  account.currentPlan.planId !== 'free' &&
+                                  account.currentPlan.monthlyPriceMinor === plan.monthlyPriceMinor
+                                ) {
+                                  return `Switch to ${plan.name}`;
+                                }
+                                return `Upgrade to ${plan.name}`;
+                              })()}
                         </button>
                       ) : authed ? (
                         <button

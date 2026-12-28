@@ -164,7 +164,7 @@ export function resolveResourceVisibilityAndAccess<T extends ResourceAccessCandi
 
   for (const res of allResources) {
     const vis = normalizeResourceVisibility(res.visibility);
-    const isOrgMember = Boolean(res.organizationId && ctx.orgIds.has(res.organizationId));
+    const isOrgMember = Boolean(res.organizationId && ctx.managerOrgIds.has(res.organizationId));
     const decision = evaluateResourceDownloadAccess({
       resource: res,
       caller: ctx.caller

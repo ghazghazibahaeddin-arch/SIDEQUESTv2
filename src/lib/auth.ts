@@ -6,7 +6,8 @@ import { decodeSessionCookie } from './oauth.ts';
 import { logRouteError } from './safe-log.ts';
 import { createSupabaseServerClient, verifySupabaseAccessToken } from './supabase/server.ts';
 import crypto from 'node:crypto';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { writeDurableAuditLog } from './security/audit.ts';
 
 export type DbUser = typeof users.$inferSelect;
 
@@ -18,7 +19,7 @@ function slugifyHandle(input: string, uid: string): string {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '')
       .slice(0, 14) || 'player';
-  const uidHash = crypto.createHash('sha1').update(uid).digest('hex').slice(0, 6);
+  const uidHash = crypto.createHash('sha256').update(uid).digest('hex').slice(0, 6);
   return `${base}_${uidHash}`;
 }
 
@@ -158,7 +159,7 @@ export async function getOrCreateUserFromSupabase(authUser: SupabaseUser): Promi
       .from(users)
       .where(sql`lower(${users.email}) = ${email.toLowerCase()}`)
       .limit(1);
-    if (byEmail.length > 0 && !byEmail[0].supabaseUserId) {
+    if (byEmail.length > 0 && !byEmail[0].supabaseUserId && byEmail[0].accountStatus === 'active') {
       const [linked] = await db
         .update(users)
         .set({
@@ -166,9 +167,9 @@ export async function getOrCreateUserFromSupabase(authUser: SupabaseUser): Promi
           emailVerified: true,
           updatedAt: new Date(),
         })
-        .where(eq(users.id, byEmail[0].id))
+        .where(and(eq(users.id, byEmail[0].id), isNull(users.supabaseUserId)))
         .returning();
-      return linked;
+      if (linked) return linked;
     }
   }
 
@@ -246,7 +247,7 @@ export async function revokeSessionFromRequest(req: NextRequest): Promise<boolea
     if (!session?.jti) continue;
     const expMs = session.exp > Date.now() ? session.exp : Date.now() + REVOKED_JTI_TTL_MS;
     setBoundedRevokedJti(getRevokedJtiCache(), session.jti, expMs);
-    await recordAuditLog({
+    await writeDurableAuditLog({
       actorUserId: session.userId,
       action: 'SESSION_REVOKED',
       targetType: 'oauth_session',

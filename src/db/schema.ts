@@ -1229,6 +1229,8 @@ export const billingOrders = pgTable('billing_orders', {
   provider: text('provider').default('whop').notNull(),
   providerPaymentRef: text('provider_payment_ref').unique(),
   status: text('status').default('pending').notNull(),
+  fulfillmentStatus: text('fulfillment_status').default('pending').notNull(),
+  idempotencyKey: text('idempotency_key'),
   failureReason: text('failure_reason'),
   verifiedAt: timestamp('verified_at'),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}).notNull(),
@@ -1243,6 +1245,11 @@ export const billingWebhookEvents = pgTable('billing_webhook_events', {
   paymentRef: text('payment_ref'),
   eventType: text('event_type').notNull(),
   processingStatus: text('processing_status').default('received').notNull(),
+  attemptCount: integer('attempt_count').default(0).notNull(),
+  leaseOwner: text('lease_owner'),
+  leaseExpiresAt: timestamp('lease_expires_at'),
+  nextRetryAt: timestamp('next_retry_at'),
+  lastErrorCode: text('last_error_code'),
   payload: jsonb('payload').$type<Record<string, unknown>>().default({}).notNull(),
   errorMessage: text('error_message'),
   receivedAt: timestamp('received_at').defaultNow().notNull(),
@@ -1638,6 +1645,70 @@ export const assetTasks = pgTable('asset_tasks', {
   assigneeLabel: text('assignee_label').default('').notNull(),
   status: text('status').default('todo').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const billingMembershipCancellations = pgTable('billing_membership_cancellations', {
+  id: serial('id').primaryKey(),
+  orderId: integer('order_id').references(() => billingOrders.id),
+  subscriptionId: integer('subscription_id').references(() => billingSubscriptions.id),
+  ownerUserId: integer('owner_user_id').references(() => users.id).notNull(),
+  workspaceType: text('workspace_type').notNull(),
+  workspaceId: integer('workspace_id').notNull(),
+  oldMembershipId: text('old_membership_id').notNull(),
+  newMembershipId: text('new_membership_id'),
+  status: text('status').default('pending').notNull(),
+  attemptCount: integer('attempt_count').default(0).notNull(),
+  leaseOwner: text('lease_owner'),
+  leaseExpiresAt: timestamp('lease_expires_at'),
+  nextRetryAt: timestamp('next_retry_at').defaultNow().notNull(),
+  lastError: text('last_error'),
+  completedAt: timestamp('completed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const workspaceUpgradeRequests = pgTable('workspace_upgrade_requests', {
+  id: serial('id').primaryKey(),
+  workspaceType: text('workspace_type').notNull(),
+  workspaceId: integer('workspace_id').notNull(),
+  requesterUserId: integer('requester_user_id').references(() => users.id).notNull(),
+  ownerUserId: integer('owner_user_id').references(() => users.id).notNull(),
+  targetPlanId: text('target_plan_id').notNull(),
+  reason: text('reason').default('').notNull(),
+  status: text('status').default('pending').notNull(),
+  decidedByUserId: integer('decided_by_user_id').references(() => users.id),
+  decidedAt: timestamp('decided_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const policyConsents = pgTable('policy_consents', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  policyVersion: text('policy_version').notNull(),
+  privacyAccepted: boolean('privacy_accepted').default(true).notNull(),
+  termsAccepted: boolean('terms_accepted').default(true).notNull(),
+  acceptedAt: timestamp('accepted_at').defaultNow().notNull(),
+});
+
+export const accountDeletionJobs = pgTable('account_deletion_jobs', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull(),
+  supabaseUserId: text('supabase_user_id'),
+  status: text('status').default('requested').notNull(),
+  currentStep: text('current_step').default('requested').notNull(),
+  preflightSummary: jsonb('preflight_summary').$type<Record<string, unknown>>().default({}).notNull(),
+  errorMessage: text('error_message'),
+  requestedAt: timestamp('requested_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  completedAt: timestamp('completed_at'),
+});
+
+export const webhookDeliveries = pgTable('webhook_deliveries', {
+  deliveryHash: text('delivery_hash').primaryKey(),
+  provider: text('provider').notNull(),
+  eventType: text('event_type').default('unknown').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  receivedAt: timestamp('received_at').defaultNow().notNull(),
 });
 
 

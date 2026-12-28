@@ -24,7 +24,7 @@ import {
   isPublicActiveCampaign,
   isPublicCommunity,
 } from '@/src/lib/resource-access-scope.ts';
-import { desc } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +56,6 @@ export async function GET(req: NextRequest) {
     const limit = Math.min(80, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 30));
 
     const [
-      allUsers,
       allServers,
       allResources,
       allReleases,
@@ -69,13 +68,8 @@ export async function GET(req: NextRequest) {
       allCampaigns,
       allCommunities,
     ] = await Promise.all([
-      db.select({
-        id: users.id,
-        displayName: users.displayName,
-        handle: users.handle,
-      }).from(users),
       db.select().from(servers).orderBy(desc(servers.createdAt)).limit(20),
-      db.select().from(resources),
+      db.select().from(resources).where(eq(resources.visibility, 'public')).limit(150),
       db.select().from(resourceReleases).orderBy(desc(resourceReleases.createdAt)).limit(25),
       db.select().from(compatibilityTests).orderBy(desc(compatibilityTests.testedAt)).limit(25),
       db.select().from(issues).orderBy(desc(issues.createdAt)).limit(40),
@@ -84,10 +78,39 @@ export async function GET(req: NextRequest) {
       db.select().from(posts).orderBy(desc(posts.createdAt)).limit(30),
       db.select().from(communityEvents).orderBy(desc(communityEvents.createdAt)).limit(20),
       db.select().from(campaigns).orderBy(desc(campaigns.createdAt)).limit(20),
-      db.select({ id: communities.id, visibility: communities.visibility }).from(communities),
+      db
+        .select({ id: communities.id, visibility: communities.visibility })
+        .from(communities)
+        .where(eq(communities.visibility, 'public'))
+        .limit(200),
     ]);
 
-    const userMap = new Map(allUsers.map((u) => [u.id, u]));
+    const referencedUserIds = Array.from(
+      new Set(
+        [
+          ...allReleases.map((r) => r.publishedByUserId),
+          ...allTests.map((t) => t.testedByUserId),
+          ...allPosts.map((p) => p.authorId),
+          ...allEvents.map((e) => e.creatorId),
+          ...allServers.map((s) => s.ownerId),
+          ...allCampaigns.map((c) => c.creatorId),
+        ].filter((id): id is number => typeof id === 'number' && id > 0)
+      )
+    );
+    const neededUsers =
+      referencedUserIds.length > 0
+        ? await db
+            .select({
+              id: users.id,
+              displayName: users.displayName,
+              handle: users.handle,
+            })
+            .from(users)
+            .where(inArray(users.id, referencedUserIds))
+            .limit(250)
+        : [];
+
+    const userMap = new Map(neededUsers.map((u) => [u.id, u]));
     const serverMap = new Map(allServers.map((s) => [s.id, s]));
     const resourceMap = new Map(allResources.map((r) => [r.id, r]));
     const publicResourceIds = new Set(

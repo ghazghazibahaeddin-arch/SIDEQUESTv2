@@ -739,7 +739,7 @@ test('STAGE-INFRA-06: Supabase SQL migrations enforce RLS on all 55 schema table
     .join('\n');
 
   const tableNames = Array.from(schemaSrc.matchAll(/pgTable\(\s*'([a-z0-9_]+)'/g)).map((m) => m[1]);
-  assert.equal(tableNames.length, 94, `Expected 94 pgTable definitions, found ${tableNames.length}`);
+  assert.equal(tableNames.length, 99, `Expected 99 pgTable definitions, found ${tableNames.length}`);
   for (const tbl of tableNames) {
     assert.ok(
       combinedRlsSql.includes(`public.${tbl} ENABLE ROW LEVEL SECURITY`),

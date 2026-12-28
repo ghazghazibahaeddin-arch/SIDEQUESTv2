@@ -154,9 +154,12 @@ export function FiveMStudioView() {
     loading: boolean;
     setupRequired: boolean;
     orders: Array<{ id: number; order_ref: string; product_id: string; product_slug: string; amount_minor: number; currency: string; status: string }>;
-    licenses: Array<{ id: number; product_id: string; key_prefix: string; status: string; max_devices: number }>;
+    licenses: Array<{ id: number; product_id: string; key_prefix: string; status: string; max_devices: number; has_pending_key_reveal?: boolean; key_version?: number }>;
     devices: Array<{ id: number; license_id: number; device_label: string; os_platform: string; is_active: boolean }>;
   }>({ loading: false, setupRequired: false, orders: [], licenses: [], devices: [] });
+  const [deviceResetFeedback, setDeviceResetFeedback] = useState<{ kind: 'error' | 'ok'; message: string } | null>(null);
+  const [revealedKeyInfo, setRevealedKeyInfo] = useState<{ licenseId: number; productId: string; licenseKey: string; keyVersion: number } | null>(null);
+  const [licenseActionBusyId, setLicenseActionBusyId] = useState<number | null>(null);
 
   // DB-backed Studio projects status
   const [dbProjectsStatus, setDbProjectsStatus] = useState<'idle' | 'ready' | 'setup_required' | 'unauth'>('idle');
@@ -1238,6 +1241,140 @@ node packages/sidequest-desktop-agent/src/cli.mjs detect-fxserver`}
                   <p className="text-slate-500">
                     Orders: {purchasesState.orders.length} · Licenses: {purchasesState.licenses.length} · Bound Devices: {purchasesState.devices.length}
                   </p>
+                  {deviceResetFeedback && (
+                    <p
+                      className={`rounded-lg border p-2.5 text-xs ${
+                        deviceResetFeedback.kind === 'error'
+                          ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-200'
+                          : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200'
+                      }`}
+                    >
+                      {deviceResetFeedback.message}
+                    </p>
+                  )}
+                  {revealedKeyInfo && (
+                    <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 space-y-2 text-xs">
+                      <p className="font-semibold text-emerald-700 dark:text-emerald-200">
+                        One-Time License Key ({revealedKeyInfo.productId} · v{revealedKeyInfo.keyVersion}) — Copy now, it will not be shown again:
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="px-2 py-1 rounded bg-slate-900 text-emerald-300 font-mono break-all select-all">
+                          {revealedKeyInfo.licenseKey}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => navigator.clipboard?.writeText(revealedKeyInfo.licenseKey).catch(() => {})}
+                          className="px-2.5 py-1 rounded bg-emerald-600 text-white font-medium"
+                        >
+                          Copy Key
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRevealedKeyInfo(null)}
+                          className="px-2.5 py-1 rounded border border-emerald-500/40 text-emerald-700 dark:text-emerald-200"
+                        >
+                          Hide
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {section === 'licenses' && purchasesState.licenses.map((lic) => (
+                    <div key={lic.id} className="flex flex-wrap items-center justify-between gap-2 border border-slate-200 dark:border-slate-800 rounded-lg p-3">
+                      <div className="space-y-0.5">
+                        <div className="font-semibold">{lic.product_id} · <span className="font-mono">{lic.key_prefix}…</span> (v{lic.key_version || 1})</div>
+                        <div className="text-slate-500">Status: {lic.status.toUpperCase()} · Max devices: {lic.max_devices}</div>
+                      </div>
+                      {lic.status === 'active' && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {lic.has_pending_key_reveal && (
+                            <button
+                              type="button"
+                              disabled={licenseActionBusyId === lic.id}
+                              onClick={async () => {
+                                setDeviceResetFeedback(null);
+                                setLicenseActionBusyId(lic.id);
+                                try {
+                                  const res = await apiFetch('/api/dev-products/licenses/reveal', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ licenseId: lic.id }),
+                                  });
+                                  const payload = (await res.json().catch(() => ({}))) as { error?: string; licenseKey?: string; keyVersion?: number; productId?: string };
+                                  if (!res.ok || !payload.licenseKey) {
+                                    setDeviceResetFeedback({ kind: 'error', message: payload.error || `Failed to reveal key (HTTP ${res.status}).` });
+                                    return;
+                                  }
+                                  setRevealedKeyInfo({
+                                    licenseId: lic.id,
+                                    productId: payload.productId || lic.product_id,
+                                    licenseKey: payload.licenseKey,
+                                    keyVersion: payload.keyVersion || lic.key_version || 1,
+                                  });
+                                  setPurchasesState((prev) => ({
+                                    ...prev,
+                                    licenses: prev.licenses.map((x) => (x.id === lic.id ? { ...x, has_pending_key_reveal: false } : x)),
+                                  }));
+                                } catch {
+                                  setDeviceResetFeedback({ kind: 'error', message: 'Network error while revealing license key.' });
+                                } finally {
+                                  setLicenseActionBusyId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded bg-emerald-600 text-white font-medium disabled:opacity-50"
+                            >
+                              Reveal Key (Once)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={licenseActionBusyId === lic.id}
+                            onClick={async () => {
+                              setDeviceResetFeedback(null);
+                              setLicenseActionBusyId(lic.id);
+                              try {
+                                const res = await apiFetch('/api/dev-products/licenses/rotate', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ licenseId: lic.id }),
+                                });
+                                const payload = (await res.json().catch(() => ({}))) as { error?: string; licenseKey?: string; keyPrefix?: string; keyVersion?: number; devicesRevoked?: number; productId?: string };
+                                if (!res.ok || !payload.licenseKey) {
+                                  setDeviceResetFeedback({ kind: 'error', message: payload.error || `Failed to rotate key (HTTP ${res.status}).` });
+                                  return;
+                                }
+                                setRevealedKeyInfo({
+                                  licenseId: lic.id,
+                                  productId: payload.productId || lic.product_id,
+                                  licenseKey: payload.licenseKey,
+                                  keyVersion: payload.keyVersion || (lic.key_version || 1) + 1,
+                                });
+                                setPurchasesState((prev) => ({
+                                  ...prev,
+                                  licenses: prev.licenses.map((x) =>
+                                    x.id === lic.id
+                                      ? { ...x, key_prefix: payload.keyPrefix || x.key_prefix, key_version: payload.keyVersion || (x.key_version || 1) + 1, has_pending_key_reveal: false }
+                                      : x
+                                  ),
+                                  devices: prev.devices.map((d) => (d.license_id === lic.id ? { ...d, is_active: false } : d)),
+                                }));
+                                setDeviceResetFeedback({
+                                  kind: 'ok',
+                                  message: `Rotated license key to v${payload.keyVersion || (lic.key_version || 1) + 1}. Deactivated ${payload.devicesRevoked ?? 0} bound device(s).`,
+                                });
+                              } catch {
+                                setDeviceResetFeedback({ kind: 'error', message: 'Network error while rotating license key.' });
+                              } finally {
+                                setLicenseActionBusyId(null);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded border border-amber-500/40 text-amber-600 dark:text-amber-300 font-medium disabled:opacity-50"
+                          >
+                            Rotate Key
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                   {section === 'licenses' && purchasesState.devices.map((d) => (
                     <div key={d.id} className="flex items-center justify-between border border-slate-200 dark:border-slate-800 rounded-lg p-3">
                       <span>{d.device_label} ({d.os_platform}) — {d.is_active ? 'ACTIVE' : 'RESET'}</span>
@@ -1245,15 +1382,35 @@ node packages/sidequest-desktop-agent/src/cli.mjs detect-fxserver`}
                         <button
                           type="button"
                           onClick={async () => {
-                            await apiFetch('/api/dev-products/devices/reset', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ deviceId: d.id }),
-                            });
-                            setPurchasesState((prev) => ({
-                              ...prev,
-                              devices: prev.devices.map((x) => (x.id === d.id ? { ...x, is_active: false } : x)),
-                            }));
+                            setDeviceResetFeedback(null);
+                            try {
+                              const res = await apiFetch('/api/dev-products/devices/reset', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ deviceId: d.id }),
+                              });
+                              const payload = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+                              if (!res.ok) {
+                                setDeviceResetFeedback({
+                                  kind: 'error',
+                                  message: payload.error || `Failed to reset device (HTTP ${res.status}).`,
+                                });
+                                return;
+                              }
+                              setPurchasesState((prev) => ({
+                                ...prev,
+                                devices: prev.devices.map((x) => (x.id === d.id ? { ...x, is_active: false } : x)),
+                              }));
+                              setDeviceResetFeedback({
+                                kind: 'ok',
+                                message: payload.message || 'Device unbound cleanly.',
+                              });
+                            } catch {
+                              setDeviceResetFeedback({
+                                kind: 'error',
+                                message: 'Network error while resetting device. Please retry.',
+                              });
+                            }
                           }}
                           className="px-2.5 py-1 rounded border border-rose-500/40 text-rose-500"
                         >
