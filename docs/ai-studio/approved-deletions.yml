@@ -1,0 +1,15 @@
+# SIDEQUESTv2 — Explicit Deletion Allowlist for scripts/sync-safety-check.mjs
+#
+# CRITICAL RULE:
+# Only a human owner may add entries here after reviewing diffs and creating a
+# verified backup. Automated AI model approvals do NOT count as valid approvers
+# and are rejected by sync-safety-check.mjs.
+#
+# Entry format:
+# approved_deletions:
+#   - path: "path/to/file.ts"
+#     reason: "Why this file is intentionally removed"
+#     approver: "human-owner-handle"
+#     date: "YYYY-MM-DD"
+
+approved_deletions: []

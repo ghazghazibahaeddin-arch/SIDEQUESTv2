@@ -60,6 +60,12 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
+  // Skip Supabase Auth roundtrips on anonymous requests (e.g., health probes and initial pre-warming).
+  const hasSupabaseCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'));
+  if (!hasSupabaseCookie) {
+    return response;
+  }
+
   const proto =
     request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase() ||
     request.nextUrl.protocol.replace(':', '').toLowerCase();

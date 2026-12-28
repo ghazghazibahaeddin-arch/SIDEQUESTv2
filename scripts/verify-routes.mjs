@@ -172,8 +172,53 @@ async function main() {
       name: 'Billing Catalog API (/api/billing/catalog)',
       path: '/api/billing/catalog',
       validate: ({ json }) =>
-        Boolean(json && json.ok === true && Array.isArray(json.pricingMatrix) && json.pricingMatrix.length === 15) ||
-        'Billing catalog must return all 15 user types',
+        Boolean(
+          json &&
+            json.ok === true &&
+            Array.isArray(json.plans) &&
+            json.plans.length === 7 &&
+            Array.isArray(json.roleMappings) &&
+            json.roleMappings.length === 15
+        ) || 'Billing catalog must return 7 canonical plans and 15 roleMappings',
+    },
+    {
+      name: 'Version Fingerprint API (/api/version)',
+      path: '/api/version',
+      validate: ({ json }) =>
+        Boolean(json && json.ok === true && typeof json.buildId === 'string' && typeof json.version === 'string') ||
+        '/api/version missing buildId or version',
+    },
+    {
+      name: 'Liveness Probe API (/api/health/live)',
+      path: '/api/health/live',
+      validate: ({ json }) =>
+        Boolean(json && json.ok === true && json.status === 'live' && typeof json.buildId === 'string') ||
+        '/api/health/live missing live status or buildId',
+    },
+    {
+      name: 'Dependencies Probe API (/api/health/dependencies)',
+      path: '/api/health/dependencies',
+      validate: ({ json }) =>
+        Boolean(
+          json &&
+            json.ok === true &&
+            json.dependencies?.migration0021?.ready === true &&
+            json.dependencies?.migration0022?.ready === true
+        ) || '/api/health/dependencies missing ready migrations 0021/0022',
+    },
+    {
+      name: 'Discord Interactions Metadata (/api/integrations/discord/interactions)',
+      path: '/api/integrations/discord/interactions',
+      validate: ({ json }) =>
+        Boolean(json && json.ok === true && typeof json.interactionsConfigured === 'boolean') ||
+        '/api/integrations/discord/interactions missing interactionsConfigured flag',
+    },
+    {
+      name: 'Twitch EventSub Metadata (/api/integrations/twitch/eventsub)',
+      path: '/api/integrations/twitch/eventsub',
+      validate: ({ json }) =>
+        Boolean(json && typeof json === 'object') ||
+        '/api/integrations/twitch/eventsub did not return JSON metadata',
     },
     {
       name: 'Billing Account Unauth Guard (GET /api/billing -> 401)',

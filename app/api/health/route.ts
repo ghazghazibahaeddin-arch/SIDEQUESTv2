@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createPool, diagnoseDatabaseUrl, extractSafeDatabaseErrorInfo, getDatabaseUrl, isDatabaseConfigured } from '@/src/db/index.ts';
 import { getAssetStorageBackendMode } from '@/src/lib/asset-storage.ts';
 import { validateWhopPricesJsonEnv } from '@/src/lib/billing/catalog.ts';
+import { getBuildFingerprint } from '@/src/lib/build-fingerprint.ts';
 import { getLiveDevProductBundles } from '@/src/lib/dev-products/catalog.ts';
 import { getRateLimitBackendStatus } from '@/src/lib/rate-limit.ts';
 import { getSecretConfigurationStatus } from '@/src/lib/secrets.ts';
@@ -350,6 +351,7 @@ export async function GET(req?: Request) {
         service: 'sidequest-network',
         provider: 'supabase',
         environment: secrets.mode,
+        buildFingerprint: getBuildFingerprint(),
         sidequestEnvValid: true,
         database: 'connected',
         schemaReady,

@@ -1,0 +1,57 @@
+name: SIDEQUEST Sync Safety & Integrity Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main, staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify core source tree, deletion allowlist, and zero-byte files
+        run: node scripts/sync-safety-check.mjs --ci
+
+      - name: Generate ephemeral integrity manifest (non-destructive)
+        run: node scripts/project-integrity.mjs --write-manifest /tmp/sidequest-ci-manifest.json --deterministic
+
+      - name: Detect accidental deletions in last commit diff
+        if: github.event_name == 'push'
+        run: |
+          DELETED=$(git diff --name-only --diff-filter=D HEAD~1 HEAD 2>/dev/null || true)
+          if [ -n "$DELETED" ]; then
+            echo "Deleted files in commit:"
+            echo "$DELETED"
+            node scripts/sync-safety-check.mjs --ci --max-deletions 2
+          fi
+
+      - name: Check package.json and bun.lock consistency
+        run: bun install --frozen-lockfile
+
+      - name: Run sync safety unit & fault-injection tests
+        run: node --test --test-reporter=spec tests/sync-safety.test.mjs
+
+      - name: Upload CI manifest checksum artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidequest-integrity-manifest
+          path: /tmp/sidequest-ci-manifest.json
+          retention-days: 30

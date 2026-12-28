@@ -61,6 +61,9 @@ jobs:
             echo "::warning::STAGING_DATABASE_URL secret is not configured on fork PR; DB tests will skip."
           fi
 
+      - name: Run sync safety & source tree integrity check
+        run: node scripts/sync-safety-check.mjs --ci
+
       - name: TypeScript & ESLint verification
         run: |
           npx tsc --noEmit

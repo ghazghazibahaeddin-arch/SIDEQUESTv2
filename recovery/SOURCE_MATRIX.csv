@@ -1,0 +1,8 @@
+source_name,status,capture_timestamp_utc,identity,file_count,total_bytes,missing_in_source_vs_local,extra_in_source_vs_local,modified_vs_local,notes
+source_local,AVAILABLE,2026-12-28T11:57:50Z,workspace:/app/applet (no .git),495,7826805,0,0,0,Baseline ZIP: backups/SIDEQUEST_LOCAL_BASELINE_20261228-1157.zip (SHA256 d03170ba4478e623f75ac5a19ae705b835a171c0c29ec6a9622afc88d751e9c8)
+source_aistudio_export,BLOCKED_UI_ONLY,N/A,AI Studio Build Code Tab ZIP export,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,Requires user to click Export/Download as ZIP in AI Studio UI
+source_github,BLOCKED_NO_ACCESS,N/A,No .git directory; no remote clone/token in container,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,User must verify GitHub App binding and download branch ZIP or clone
+source_published,PARTIAL_LIVE_PROBE,2026-12-28T11:41:00Z,https://networkofgta.ai.studio buildId=oS27_mqugPCIlJAqpjETM,N/A (no source artifact),N/A,7+ pages & 7+ APIs return 404,UNKNOWN,Stale build,"/api/health 503 (env=development, db=unconfigured, 6 missing secrets); 0/6 security headers"
+source_archive_v1_2,AVAILABLE_LOCAL_ZIP,Historical (mtime 2026-12-28T11:21Z),SIDEQUEST_REPAIRED_v1_2.zip (sha256:7f18dc13dfb1e3b31cc9dc64c340776c5ec288742b9f67d3a69689bd36a3ad1a),434,6999492,61,0,41,Clean historical snapshot prior to Go-Fix/Security Master/Discord Interactions
+source_archive_v1_1,AVAILABLE_LOCAL_ZIP,Historical (mtime 2026-12-28T11:21Z),SIDEQUEST_REPAIRED_v1_1.zip (sha256:6f5fb78308888589c8081514df4f8f8121f81b859d11e86354a9446f28e7a759),434,6997892,61,0,48,Excluded 32 .aistudio/ artifact entries; older than v1.2
+source_manifest_audit,AVAILABLE_LOCAL_FILE,Historical (mtime 2026-12-28T11:21Z),audit/SHA256SUMS.txt,399,N/A,96,0,18,Pre-Go-Fix audit checksum manifest

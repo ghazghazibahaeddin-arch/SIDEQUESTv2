@@ -72,6 +72,10 @@ const nextConfig = (phase) => {
     },
     ...(isDevServer
       ? {
+          onDemandEntries: {
+            maxInactiveAge: 15 * 1000,
+            pagesBufferLength: 2,
+          },
           webpack: (config) => {
             // Disable persistent PackFileCacheStrategy on container overlay FS in dev
             // to prevent ENOENT pack rename, stale chunks, and memory/I/O stalls.
