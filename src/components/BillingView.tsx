@@ -14,7 +14,11 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { getWorkspaceDef } from '../lib/workspaces';
+import {
+  getWorkspaceDef,
+  parseTenantContextFromParams,
+  resolveExplicitTenantSelection,
+} from '../lib/workspaces';
 import { UpgradeModal, type UpgradeModalContext } from './UpgradeModal';
 
 type WorkspaceScope = 'personal' | 'server' | 'organization' | 'community';
@@ -82,6 +86,8 @@ interface RoleAwarePricingPayload {
 
 interface BillingAccountState {
   activeWorkspace: WorkspaceOption & { isSeatMember?: boolean };
+  workspaceSelectionRequired?: boolean;
+  workspaceSelectionOptions?: WorkspaceOption[];
   userRoles?: string[];
   workspaces: WorkspaceOption[];
   currentPlan: {
@@ -155,7 +161,7 @@ const METRIC_LABELS: Record<string, string> = {
   community_events: 'Events / mo',
   tickets: 'FIXLOOP Tickets / mo',
   managed_ops: 'Managed Agent Ops / mo',
-  api_calls: 'API Calls / mo',
+  api_calls: 'API Calls / mo (planned — not yet metered)',
 };
 
 function formatUsd(minor: number) {
@@ -228,6 +234,7 @@ export function BillingView() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [requestedWsId, setRequestedWsId] = useState<string | null>(null);
+  const [explicitTenantId, setExplicitTenantId] = useState<number | null>(null);
   const [appliedInitialWs, setAppliedInitialWs] = useState<boolean>(false);
   const [returnOrderRef, setReturnOrderRef] = useState<string | null>(null);
   const [returnedFromWhop, setReturnedFromWhop] = useState<boolean>(false);
@@ -296,27 +303,38 @@ export function BillingView() {
     const ord = sp.get('order')?.trim() || null;
     const ret = sp.get('returned') === '1';
     const wsParam = sp.get('workspace')?.trim() || null;
-    if (!ord && !ret && !wsParam) return;
+    const parsedTenant = parseTenantContextFromParams(sp);
+    if (!ord && !ret && !wsParam && !parsedTenant) return;
     const id = window.setTimeout(() => {
       if (ord) setReturnOrderRef(ord);
       if (ret) setReturnedFromWhop(true);
+      if (parsedTenant) {
+        setSelectedWs({
+          workspaceType: parsedTenant.type,
+          workspaceId: parsedTenant.type === 'personal' ? 0 : parsedTenant.id ?? 0,
+        });
+        if (parsedTenant.type !== 'personal' && parsedTenant.id && parsedTenant.id > 0) {
+          setExplicitTenantId(parsedTenant.id);
+          setAppliedInitialWs(true);
+        }
+      }
       if (wsParam) {
         setRequestedWsId(wsParam);
         const def = getWorkspaceDef(wsParam);
-        if (def) {
+        if (def && !parsedTenant) {
           setSelectedWs({ workspaceType: def.billingScope, workspaceId: 0 });
-          const defaultRoleByWs: Record<string, string> = {
-            player: 'Player',
-            server_os: 'Server Owner',
-            creator_hub: 'Creator',
-            developer_workbench: 'Developer',
-            community_os: 'Community Owner',
-            asset_studio: '3D Artist',
-            managed_ops: 'Managed Provider',
-          };
-          if (defaultRoleByWs[wsParam]) {
-            setPreviewRole(defaultRoleByWs[wsParam]);
-          }
+        }
+        const defaultRoleByWs: Record<string, string> = {
+          player: 'Player',
+          server_os: 'Server Owner',
+          creator_hub: 'Creator',
+          developer_workbench: 'Developer',
+          community_os: 'Community Owner',
+          asset_studio: '3D Artist',
+          managed_ops: 'Managed Provider',
+        };
+        if (defaultRoleByWs[wsParam]) {
+          setPreviewRole(defaultRoleByWs[wsParam]);
         }
       }
     }, 0);
@@ -326,14 +344,24 @@ export function BillingView() {
   useEffect(() => {
     if (!requestedWsId || appliedInitialWs || !account || account.workspaces.length === 0) return;
     const def = getWorkspaceDef(requestedWsId);
-    const matched = account.workspaces.find((w) => w.workspaceType === def.billingScope);
-    if (!matched) return;
+    const targetScope = selectedWs.workspaceType || def.billingScope;
+    const resolution = resolveExplicitTenantSelection(
+      account.workspaces,
+      targetScope,
+      explicitTenantId
+    );
     const id = window.setTimeout(() => {
       setAppliedInitialWs(true);
-      setSelectedWs({ workspaceType: matched.workspaceType, workspaceId: matched.workspaceId });
+      // Only auto-bind when unambiguous (single match or exact ID). Never silently pick first of many!
+      if (resolution.status === 'resolved' && resolution.tenant) {
+        setSelectedWs({
+          workspaceType: resolution.tenant.workspaceType,
+          workspaceId: resolution.tenant.workspaceId,
+        });
+      }
     }, 0);
     return () => window.clearTimeout(id);
-  }, [requestedWsId, appliedInitialWs, account]);
+  }, [requestedWsId, appliedInitialWs, account, selectedWs.workspaceType, explicitTenantId]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -375,9 +403,17 @@ export function BillingView() {
       const targetWorkspaceId =
         targetScope === 'personal'
           ? undefined
-          : account?.activeWorkspace.workspaceType === targetScope
+          : account?.activeWorkspace.workspaceType === targetScope && account.activeWorkspace.workspaceId > 0
           ? account.activeWorkspace.workspaceId
           : undefined;
+
+      if (targetScope !== 'personal' && !targetWorkspaceId) {
+        setErrorMsg(
+          `Select a specific ${SCOPE_LABELS[targetScope] || targetScope} entity before starting checkout.`
+        );
+        setBusyPlanId(null);
+        return;
+      }
 
       const res = await apiFetch('/api/billing', {
         method: 'POST',
@@ -406,10 +442,12 @@ export function BillingView() {
         setUpgradeModal(null);
         void loadBilling();
       } else if (typeof json.checkoutUrl === 'string' && /^https?:\/\//i.test(json.checkoutUrl.trim())) {
-        window.location.href = json.checkoutUrl.trim();
+        window.location.assign(json.checkoutUrl.trim());
       } else {
         setErrorMsg('Received an invalid checkout redirect URL from the server.');
       }
+    } catch {
+      setErrorMsg('Network error while starting checkout. Please check your connection and retry.');
     } finally {
       setBusyPlanId(null);
     }
@@ -418,18 +456,22 @@ export function BillingView() {
   const handleCancelRenewal = async (subscriptionId: number) => {
     setErrorMsg(null);
     setFeedback(null);
-    const res = await apiFetch('/api/billing', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'cancel_subscription', subscriptionId }),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setErrorMsg(json.error || 'Could not cancel renewal.');
-      return;
+    try {
+      const res = await apiFetch('/api/billing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel_subscription', subscriptionId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(json.error || 'Could not cancel renewal.');
+        return;
+      }
+      setFeedback('Auto-renewal canceled. Your paid access remains active until the end of the current paid period.');
+      void loadBilling();
+    } catch {
+      setErrorMsg('Network error while canceling renewal. Please retry.');
     }
-    setFeedback('Auto-renewal canceled. Your paid access remains active until the end of the current paid period.');
-    void loadBilling();
   };
 
   const handleVerifyWhopCatalog = async () => {
@@ -452,6 +494,8 @@ export function BillingView() {
       } else {
         setErrorMsg(json.error || 'Whop verification failed.');
       }
+    } catch {
+      setErrorMsg('Network error while verifying Whop catalog. Please retry.');
     } finally {
       setVerifyingWhop(false);
     }
@@ -803,13 +847,23 @@ export function BillingView() {
                 {account.workspaces.length > 1 && (
                   <select
                     aria-label="Select billing workspace"
-                    value={`${account.activeWorkspace.workspaceType}:${account.activeWorkspace.workspaceId}`}
+                    value={
+                      account.workspaceSelectionRequired
+                        ? ''
+                        : `${account.activeWorkspace.workspaceType}:${account.activeWorkspace.workspaceId}`
+                    }
                     onChange={(e) => {
+                      if (!e.target.value) return;
                       const [wsType, wsId] = e.target.value.split(':');
-                      setSelectedWs({ workspaceType: wsType as WorkspaceScope, workspaceId: Number(wsId) || 0 });
+                      const nextId = Number(wsId) || 0;
+                      setExplicitTenantId(nextId > 0 ? nextId : null);
+                      setSelectedWs({ workspaceType: wsType as WorkspaceScope, workspaceId: nextId });
                     }}
                     className="px-3 py-1.5 rounded-lg border border-slate-700 bg-[#0B1120] text-xs text-slate-100"
                   >
+                    {account.workspaceSelectionRequired && (
+                      <option value="">Choose an entity to manage billing...</option>
+                    )}
                     {account.workspaces.map((ws) => (
                       <option key={`${ws.workspaceType}:${ws.workspaceId}`} value={`${ws.workspaceType}:${ws.workspaceId}`}>
                         {ws.name} — {SCOPE_LABELS[ws.workspaceType] || ws.workspaceType}
@@ -818,6 +872,15 @@ export function BillingView() {
                   </select>
                 )}
               </div>
+
+              {account.workspaceSelectionRequired && (
+                <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                  <p>
+                    Multiple entities match this billing scope. Select the exact organization, server, or community above before viewing quotas or starting checkout.
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="rounded-lg border border-slate-800 bg-[#0B1120]/60 p-3">
@@ -1033,6 +1096,10 @@ export function BillingView() {
               </div>
             </div>
           )}
+
+          <div className="rounded-lg border border-slate-700/70 bg-slate-900/50 px-3.5 py-2.5 text-[11px] text-slate-300 leading-relaxed">
+            Personal plans (Player Plus, Creator) cover your personal account only and do not unlock organization/server workspaces. Workspace plans (Community, Developer, Server, Business) cover the single selected entity only and do not automatically grant personal Clip Studio outside that entity.
+          </div>
 
           {loading ? (
             <p className="text-xs text-slate-400 py-4">Loading your role pricing...</p>

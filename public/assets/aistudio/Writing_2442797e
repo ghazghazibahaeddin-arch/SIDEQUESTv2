@@ -1,0 +1,227 @@
+أنت مهندس Product Engineering وIntegrations وFrontend وQA، ومسؤول عن إنهاء الوظائف الحقيقية لكل ميزة في SIDEQUEST.
+
+نفّذ هذه المرحلة بعد نجاح Prompt 1 وPrompt 2.
+
+الهدف: كل زر ينفذ ما يعد به، وكل تكامل يرسل ويستقبل البيانات الصحيحة، وكل حالة اتصال تمثل الواقع، وكل مستخدم يرى ميزاته وفق دوره وخطته ومساحته.
+
+A. مركز التكاملات
+
+راجع:
+
+- "src/components/connect/IntegrationsCenterView.tsx"
+- "src/lib/integrations-hub.ts"
+- "app/api/integrations/status/route.ts"
+
+أصلح:
+
+1. زر Re-verify Live يجب أن ينفذ تحققًا حقيقيًا، لا مجرد قراءة الحالة المخزنة.
+2. فصل جهاز OBS واحد لا يجب أن يفصل جميع أجهزة المستخدم.
+3. فصل قناة YouTube واحدة لا يجب أن يفصل باقي القنوات.
+4. إدارة عدة اتصالات يجب أن تكون لكل Connection ID مستقل.
+5. ميّز بين OAuth Authorized وAPI Reachable وLive وStale وDisconnected.
+
+B. OBS Studio
+
+راجع:
+
+- "app/api/integrations/obs/sync/route.ts"
+- "packages/sidequest-obs-bridge/src/main.js"
+- "src/components/ObsStudioPanel.tsx"
+
+أصلح:
+
+- UUID فريد لكل جلسة بث.
+- متوسط FPS وBitrate بطريقة إحصائية صحيحة.
+- حفظ نتائج الأوامر المحلية إلى أن يؤكد الخادم استلامها.
+- عدم فقدان ACK بعد نجاح تنفيذ الأمر.
+- عدم إظهار بيانات Twitch القديمة كأنها Live.
+- عدم إعلان نجاح أمر OBS قبل التحقق من التنفيذ.
+
+C. Blender Studio
+
+راجع:
+
+- "packages/sidequest-blender-extension/api_client.py"
+- "app/api/integrations/blender/route.ts"
+- "app/api/integrations/blender/upload/route.ts"
+- "app/api/ecosystem/route.ts"
+- مسارات Blender OAuth.
+
+أصلح:
+
+- تطابق صلاحيات OAuth scopes مع كل عملية API.
+- فرض حصص وملكية المشاريع من الإضافة والويب بالتساوي.
+- حفظ المشاريع داخل المؤسسة المحددة.
+- عدم قبول Client-reported QA على أنه Verified تلقائيًا.
+- حماية ZIP من CRC errors وZip Bomb وPath Traversal.
+- عدم فقدان ملفات الأصول بعد COMMIT.
+- فصل Local QA وUpload وReview وApproved وPublished.
+
+D. FiveM وFXServer وScripts
+
+راجع:
+
+- "src/components/fivem-studio/FiveMStudioView.tsx"
+- "app/api/fivem-studio/analyze/route.ts"
+- "src/lib/fivem-parser.ts"
+- "src/components/ServersView.tsx"
+- "src/components/FixloopView.tsx"
+- "app/api/integrations/fivem/route.ts"
+- "packages/sidequest/server.lua"
+- جميع موارد "sq_*".
+
+أصلح:
+
+1. بعد رفع ZIP يجب أن تستخدم Test Lab وAI والمحرر الملفات نفسها التي تم تحليلها.
+2. لا تعلن Applied إذا لم يتم تطبيق diff وتغيير الملف فعليًا.
+3. لا ترسل أول 8 ملفات فقط للـAI دون توضيح السياق الناقص.
+4. لا يعتبر parser النص العشوائي سجل خطأ ناجحًا.
+5. روابط FIXLOOP يجب أن تفتح البلاغ الصحيح دون fallback لبلاغ آخر.
+6. لا تربط البلاغ تلقائيًا بأول سيرفر.
+7. Owner Diagnostic Ping لا يتحول إلى FXServer Live Heartbeat.
+8. عرض العدد الإجمالي للموارد مع Pagination.
+9. منع تكرار "/sqreport" عند انقطاع الشبكة بعد نجاح الإرسال.
+10. توضيح أن "sq_event_guard" مكتبة مساعدة وليست حماية تلقائية لكل الأحداث.
+11. توضيح أن "sq_inventory_audit" ليس سجلًا دائمًا إن كان يحتفظ بسجلات الذاكرة فقط.
+12. عدم وصف "sq_startup_planner" كمدير تلقائي لترتيب تشغيل الموارد إن كان مجرد أداة تشخيص.
+
+E. Discord
+
+راجع:
+
+- "src/lib/integrations.ts"
+- "src/lib/discord-commands.ts"
+- "app/api/integrations/discord/interactions/route.ts"
+- "app/api/integrations/discord/bot/route.ts"
+
+أصلح:
+
+- توجيه كل Webhook إلى السيرفر والقناة الصحيحين.
+- الربط الصريح بين Guild وFiveM Server.
+- جعل "/sq status" و"/sq report" يستخدمان السيرفر المرتبط بالمجتمع.
+- تنفيذ الوصف الفعلي لـ"/sq fixloop" و"/sq event".
+- عدم الادعاء بأن "/sq connect" أو "/sq creator" ينفذان وظائف داخل Discord إذا كانا مجرد روابط.
+- عدم طلب MANAGE_ROLES دون Role Sync فعلي.
+- رفض إرسال الرسائل لقناة خارج Guild المربوط.
+
+F. Twitch
+
+أصلح:
+
+- عدم إعلان LIVE دون التحقق من البث أو توضيح أنه إعلان يدوي.
+- عرض UNKNOWN عند فشل التحقق مع بيانات Stale.
+- حماية EventSub من معالجة الحدث نفسه بواسطة عاملين.
+- ربط القناة المختارة مع OBS وCreator Profile.
+- إظهار صلاحيات OAuth وانتهاء صلاحية الاتصال.
+
+G. YouTube
+
+أصلح:
+
+- تسجيل الاستهلاك الحقيقي لحصة YouTube API.
+- دعم اختيار عدة قنوات دون اختيار أول قناة عشوائيًا.
+- فصل Connected Read-only عن Upload/Publish.
+- عدم عرض مسودة Clip Studio على أنها منشورة.
+- فصل قناة واحدة دون إلغاء جميع اتصالات المستخدم.
+- ربط OBS Overlay بالقناة التي يختارها المستخدم.
+
+H. GitHub وFIXLOOP
+
+أصلح:
+
+- عدم تحويل كل Issue مغلق إلى Fix Released.
+- التمييز بين completed وnot_planned وduplicate.
+- استعادة معالجة Webhook بعد الفشل الجزئي.
+- فصل Fix Released عن Installed وUser Verified.
+- ربط المستودع بالمورد والمؤسسة الصحيحين.
+- عدم تكرار الإشعارات أو البلاغات عند إعادة المحاولة.
+
+I. الميزات وتجربة المستخدم
+
+أصلح أيضًا:
+
+- فصل Watchers عن Me Too في FIXLOOP.
+- حفظ جميع روابط Link-in-Bio وعدم مسح القديمة.
+- إكمال رحلة الإحالات من الرابط إلى التسجيل والتحويل الموثق.
+- إظهار صفحة Private/Not Found بشكل صحيح.
+- تحسين رسائل Distribution Center عندما تحتاج العملية إلى تدخل المستخدم.
+- عدم الادعاء بأن SRT تمت مراجعته أو التحقق منه دون تحقق.
+- منع نجاح العمليات الوهمية أو الحالات المضللة.
+- عرض أسباب الفشل وإتاحة Retry.
+- إصلاح أخطاء الشبكة الصامتة في Billing وIntegrations وGrowth وSmart Links.
+- استكمال العربية وRTL في جميع أهم الشاشات.
+- إضافة Pagination حتى لا تختفي البيانات الأقدم بسبب حدود Bootstrap.
+
+J. تنظيم التسعير والكتالوج والواجهة
+
+وحّد مصدر الحقيقة بين:
+
+- Free Resources.
+- Commerce Store.
+- FiveM Studio Collection.
+- Product Details API.
+- Tebex والتوزيعات الفعلية.
+
+لا تعرض كل الموارد كـFREE وMIT إذا كان بعضها مدفوعًا أو غير معتمد.
+
+افصل:
+
+- Concept.
+- In Development.
+- Built.
+- Tested.
+- Approved.
+- Published.
+
+لا تعرض منتجًا للتنزيل إذا لم توجد حزمة فعلية ونسخة وترخيص وChecksum وتعليمات واضحة.
+
+نظّم الواجهة حسب:
+
+1. Home.
+2. Workspace & Team.
+3. Billing & Usage.
+4. Integrations.
+5. Feature Areas.
+6. Products & Scripts.
+7. Activity & Audit.
+
+اجعل كل ميزة تعرض:
+
+- ما تفعله.
+- من يستطيع استخدامها.
+- الخطة المطلوبة.
+- هل تحتاج اتصالًا خارجيًا.
+- ما الذي تنفذه فعليًا.
+- ما الذي لا تستطيع تنفيذه.
+- نتيجة العملية وتاريخ آخر تحقق.
+
+K. الاختبارات النهائية
+
+أنشئ اختبارات E2E تغطي جميع الخدمات السبع وجميع أنواع المستخدمين.
+
+اختبر حالات الفشل وإعادة المحاولة والتزامن وانقطاع الشبكة والاتصال المنتهي والبيانات القديمة والملفات التالفة وتعدد المساحات.
+
+اختبر خصوصًا:
+
+- OBS: تنفيذ أمر ثم فقدان ACK.
+- Blender: رفع ناجح يتبعه فشل إشعار.
+- FiveM: رفع مشروع ثم اختبار المشروع نفسه.
+- Discord: مجتمعان وسيرفران مختلفان.
+- Twitch: Offline وStale وLive.
+- YouTube: قناتان وOAuth Read-only.
+- GitHub: Issue مغلق بسبب not_planned.
+- FIXLOOP: متابعة دون تصويت.
+- Store: السعر والترخيص والملفات متطابقة.
+
+شروط التسليم النهائية:
+
+- تعديل الملفات فعليًا.
+- إضافة اختبارات Regression وE2E.
+- تشغيل Build وTypecheck وLint.
+- عدم إخفاء الاختبارات الفاشلة.
+- توثيق كل ميزة لم تُختبر إلا عبر Mock.
+- ذكر ما يحتاج حسابات Sandbox أو خدمات حية.
+- لا تعلن Published أو Verified أو Applied أو Live إلا بدليل.
+- لا تعتبر المشروع جاهزًا للإطلاق حتى تنجح جميع اختبارات P0 وP1.
+
+أريد في النهاية منتجًا متماسكًا فعليًا، لا واجهة توحي بأن الميزات تعمل بينما ينقصها التنفيذ.

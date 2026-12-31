@@ -6,10 +6,6 @@ const CSRF_EXEMPT_PREFIXES = [
   '/api/billing/webhook/',
   '/api/integrations/github/webhook',
   '/api/integrations/twitch/eventsub',
-  '/api/integrations/discord/webhook',
-  '/api/integrations/fivem',
-  '/api/integrations/obs/sync',
-  '/api/integrations/blender/upload',
 ];
 
 function isCrossOriginMutation(request: NextRequest): boolean {
@@ -18,7 +14,14 @@ function isCrossOriginMutation(request: NextRequest): boolean {
   const pathname = request.nextUrl.pathname;
   if (!pathname.startsWith('/api/')) return false;
   if (CSRF_EXEMPT_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return false;
-  // Exempt explicit non-cookie Bearer/API-key callers only when no cookie-based ambient auth is relied upon
+  // Signed Blender upload grant strictly ignores session cookies on the route handler.
+  if (
+    pathname === '/api/integrations/blender/upload' &&
+    Boolean(request.nextUrl.searchParams.get('token')?.trim())
+  ) {
+    return false;
+  }
+  // Exempt explicit non-cookie Bearer/API-key callers; route auth refuses cookie fallback when present.
   const authHeader = request.headers.get('authorization') || '';
   if (
     authHeader.startsWith('Bearer sq_') ||

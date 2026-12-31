@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   Bell,
+  Bookmark,
   Calendar,
   Check,
   Copy,
@@ -48,8 +49,9 @@ import {
 } from '../lib/obs-streaming';
 
 import { ObsProductionStudioExtras } from './studio/ObsProductionStudioExtras';
+import { ObsMomentDeskPanel } from './obs/ObsMomentDeskPanel';
 
-type ObsSubTab = 'bridge' | 'studio' | 'alerts' | 'production' | 'analytics';
+type ObsSubTab = 'bridge' | 'studio' | 'alerts' | 'moments' | 'production' | 'analytics';
 type WidgetKey = keyof ObsOverlayElementsConfig;
 
 const ALERT_EVENT_LABELS: Record<ObsAlertEventType, string> = {
@@ -565,6 +567,7 @@ export function ObsStudioPanel({
               { id: 'bridge', label: 'OBS Bridge & Scene Controls', icon: Tv },
               { id: 'studio', label: 'Creator Overlay Studio', icon: Layers },
               { id: 'alerts', label: 'Alerts Studio', icon: Bell },
+              { id: 'moments', label: 'Moment Desk', icon: Bookmark },
               { id: 'production', label: 'Production Studio', icon: Sliders },
               { id: 'analytics', label: 'Streaming Analytics', icon: BarChart3 },
             ] as const
@@ -1010,10 +1013,11 @@ export function ObsStudioPanel({
                 </div>
                 <div>
                   <span className="text-slate-500 block">Helix Broadcast State</span>
-                  <span className={`font-mono font-semibold ${twitchIntg.config?.streamLive === 'true' ? 'text-rose-500' : 'text-slate-600 dark:text-slate-300'}`}>
+                  <span className={`font-mono font-semibold ${twitchIntg.config?.stale === 'true' ? 'text-amber-500' : twitchIntg.config?.streamLive === 'true' ? 'text-rose-500' : 'text-slate-600 dark:text-slate-300'}`}>
                     {twitchIntg.config?.streamLive === 'true'
                       ? `LIVE · ${twitchIntg.config?.viewerCount || 0} viewers`
                       : 'Offline / Standby'}
+                    {twitchIntg.config?.stale === 'true' ? ' (Stale — refresh failed)' : ''}
                   </span>
                 </div>
                 <div>
@@ -2087,6 +2091,7 @@ export function ObsStudioPanel({
         </div>
       )}
 
+      {subTab === 'moments' && <ObsMomentDeskPanel pushToast={pushToast} />}
       {subTab === 'production' && <ObsProductionStudioExtras />}
     </div>
   );

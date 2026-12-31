@@ -202,27 +202,9 @@ export async function consumeWorkspaceQuotaAtomicWithTx(
     }
   }
 
-  // Ensure buyers of Server ($29) or Community ($15) receive paid limits across servers, seats, communities, and tickets (#7)
-  if (
-    params.actorUserId &&
-    (params.metric === 'servers' ||
-      params.metric === 'team_seats' ||
-      params.metric === 'communities' ||
-      params.metric === 'community_members' ||
-      params.metric === 'tickets')
-  ) {
-    const ownedSubs = await tx
-      .select()
-      .from(billingSubscriptions)
-      .where(eq(billingSubscriptions.ownerUserId, params.actorUserId));
-    for (const candidate of ownedSubs) {
-      if (!hasActiveEntitlementPeriod(candidate, now.getTime()) || !isValidPlanId(candidate.catalogPriceId)) continue;
-      if (getQuotaLimitForPlan(candidate.catalogPriceId, params.metric) > getQuotaLimitForPlan(effectivePlanId, params.metric)) {
-        effectivePlanId = candidate.catalogPriceId;
-        effectiveSub = candidate;
-      }
-    }
-  }
+  // Strict per-tenant quota policy: limits, usage, and renewal cycle come ONLY from the target
+  // tenant's active subscription (with explicit server->parentOrg inheritance for linked servers).
+  // Unrelated organizations, servers, or communities owned by the same user never pool or boost quotas.
 
   // Derive stable cycle: permanent epoch window for stock metrics (#17/#18), billing cycle for monthly metrics
   const { cycleStart, cycleEnd } = resolveMetricCycleWindow(params.metric, effectiveSub, now);

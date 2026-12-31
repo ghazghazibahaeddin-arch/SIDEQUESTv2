@@ -93,6 +93,9 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || 'test');
 
     if (action === 'disconnect') {
+      const connectionId = Number.isInteger(Number(body.connectionId)) && Number(body.connectionId) > 0
+        ? Number(body.connectionId)
+        : null;
       if (key === 'discord_oauth' || key === 'discord_webhook' || key === 'github_oauth' || key === 'twitch_oauth') {
         const providerNameMap: Record<string, string> = {
           discord_oauth: 'Discord OAuth2',
@@ -105,12 +108,16 @@ export async function POST(req: NextRequest) {
           github_oauth: 'github',
           twitch_oauth: 'twitch',
         };
+        const matchWhere = connectionId
+          ? and(
+              eq(integrations.id, connectionId),
+              eq(integrations.userId, user.id),
+              eq(integrations.provider, providerNameMap[key])
+            )
+          : and(eq(integrations.userId, user.id), eq(integrations.provider, providerNameMap[key]));
         const oauthProvider = oauthKeyMap[key];
         if (oauthProvider) {
-          const existingRows = await db
-            .select()
-            .from(integrations)
-            .where(and(eq(integrations.userId, user.id), eq(integrations.provider, providerNameMap[key])));
+          const existingRows = await db.select().from(integrations).where(matchWhere);
           for (const row of existingRows) {
             await revokeOAuthProviderToken(oauthProvider, row.accessToken, true);
             if (row.refreshToken) {
@@ -126,16 +133,22 @@ export async function POST(req: NextRequest) {
             refreshToken: null,
             lastError: null,
           })
-          .where(and(eq(integrations.userId, user.id), eq(integrations.provider, providerNameMap[key])));
+          .where(matchWhere);
       } else if (key === 'fivem_resource') {
         await db
           .update(fivemServerKeys)
           .set({ status: 'revoked', revokedAt: new Date() })
-          .where(and(eq(fivemServerKeys.createdByUserId, user.id), eq(fivemServerKeys.status, 'active')));
-        await db
-          .update(integrations)
-          .set({ status: 'disconnected', lastError: null })
-          .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'FiveM Server Resource')));
+          .where(
+            connectionId
+              ? and(eq(fivemServerKeys.id, connectionId), eq(fivemServerKeys.createdByUserId, user.id))
+              : and(eq(fivemServerKeys.createdByUserId, user.id), eq(fivemServerKeys.status, 'active'))
+          );
+        if (!connectionId) {
+          await db
+            .update(integrations)
+            .set({ status: 'disconnected', lastError: null })
+            .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'FiveM Server Resource')));
+        }
       } else if (key === 'obs_bridge') {
         await db
           .update(obsConnections)
@@ -147,18 +160,31 @@ export async function POST(req: NextRequest) {
             tokenRevokedAt: new Date(),
             updatedAt: new Date(),
           })
-          .where(eq(obsConnections.userId, user.id));
-        await db
-          .update(integrations)
-          .set({ status: 'disconnected', lastError: null })
-          .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'OBS Studio Bridge')));
+          .where(
+            connectionId
+              ? and(eq(obsConnections.id, connectionId), eq(obsConnections.userId, user.id))
+              : eq(obsConnections.userId, user.id)
+          );
+        if (!connectionId) {
+          await db
+            .update(integrations)
+            .set({ status: 'disconnected', lastError: null })
+            .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'OBS Studio Bridge')));
+        }
       } else if (key === 'blender_connect') {
         await db
           .update(blenderSessions)
           .set({ status: 'revoked' })
-          .where(and(eq(blenderSessions.userId, user.id), eq(blenderSessions.status, 'active')));
+          .where(
+            connectionId
+              ? and(eq(blenderSessions.id, connectionId), eq(blenderSessions.userId, user.id))
+              : and(eq(blenderSessions.userId, user.id), eq(blenderSessions.status, 'active'))
+          );
       } else if (key === 'youtube_oauth') {
-        const rows = await db.select().from(youtubeConnections).where(eq(youtubeConnections.userId, user.id));
+        const ytWhere = connectionId
+          ? and(eq(youtubeConnections.id, connectionId), eq(youtubeConnections.userId, user.id))
+          : eq(youtubeConnections.userId, user.id);
+        const rows = await db.select().from(youtubeConnections).where(ytWhere);
         for (const r of rows) {
           await revokeGoogleToken(r.encryptedRefreshToken || r.encryptedAccessToken);
         }
@@ -171,11 +197,13 @@ export async function POST(req: NextRequest) {
             lastError: null,
             updatedAt: new Date(),
           })
-          .where(eq(youtubeConnections.userId, user.id));
-        await db
-          .update(integrations)
-          .set({ status: 'disconnected', accessToken: null, refreshToken: null, lastError: null })
-          .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'YouTube OAuth')));
+          .where(ytWhere);
+        if (!connectionId) {
+          await db
+            .update(integrations)
+            .set({ status: 'disconnected', accessToken: null, refreshToken: null, lastError: null })
+            .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'YouTube OAuth')));
+        }
       } else {
         return NextResponse.json({ error: 'Unknown integration key' }, { status: 400 });
       }

@@ -30,6 +30,7 @@ export function DistributionCenterView() {
   const [shareUrl, setShareUrl] = useState('/resources/collection');
   const [targets, setTargets] = useState<DistributionPlatform[]>(['sidequest_feed', 'youtube_checklist']);
   const [results, setResults] = useState<DistributionDeliveryResult[] | null>(null);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
   const [overallStatus, setOverallStatus] = useState<string | null>(null);
   const [history, setHistory] = useState<Array<{ id: number; title: string; overallStatus: string; createdAt: string; deliveries: DistributionDeliveryResult[] }>>([]);
   const [busy, setBusy] = useState(false);
@@ -62,6 +63,7 @@ export function DistributionCenterView() {
     }
     setBusy(true);
     setResults(null);
+    setDispatchError(null);
     try {
       const res = await apiFetch('/api/distribution', {
         method: 'POST',
@@ -76,10 +78,21 @@ export function DistributionCenterView() {
         setResults(json.deliveries);
         setOverallStatus(json.overallStatus || 'partial');
         await loadHistory();
-      } else if (json.error) {
-        setResults([{ platform: 'sidequest_feed', status: 'Failed', message: json.error }]);
+      } else if (!res.ok || json.error) {
+        setDispatchError(
+          json.error || (isAr ? 'فشل إرسال طلب النشر متعدد المنصات.' : 'Failed to dispatch cross-platform post.')
+        );
         setOverallStatus('failed');
       }
+    } catch (err) {
+      setDispatchError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذّر الاتصال بخادم النشر.'
+            : 'Unable to reach distribution service.'
+      );
+      setOverallStatus('failed');
     } finally {
       setBusy(false);
     }
@@ -103,6 +116,12 @@ export function DistributionCenterView() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {dispatchError && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+            <XCircle className="w-4 h-4 shrink-0" />
+            <span>{dispatchError}</span>
+          </div>
+        )}
         <form onSubmit={handleDispatch} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-4 text-xs">
           <div>
             <h2 className="font-display text-base font-bold">{isAr ? 'مؤلف نشر واحد بنتائج مستقلة لكل منصة' : 'Single Composer, Independent Per-Target Results'}</h2>

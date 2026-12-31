@@ -274,6 +274,7 @@ export async function POST(req: NextRequest) {
       html_url?: string;
       number?: number;
       state?: string;
+      state_reason?: string | null;
       title?: string;
     };
     const htmlUrl = String(ghIssue.html_url || '').trim();
@@ -284,11 +285,16 @@ export async function POST(req: NextRequest) {
         .select()
         .from(issues)
         .where(sql`lower(${issues.githubIssueUrl}) = ${htmlUrl.toLowerCase()}`);
+      const closedReason = String(ghIssue.state_reason || '').toLowerCase();
       for (const iss of linked) {
         const nextStatus =
           ghIssue.state === 'closed' &&
           !['Resolved', "Won't Fix", 'Duplicate', 'Fix Released'].includes(iss.status)
-            ? 'Fix Released'
+            ? closedReason === 'not_planned'
+              ? "Won't Fix"
+              : closedReason === 'duplicate'
+                ? 'Duplicate'
+                : 'Fix Released'
             : ghIssue.state === 'open' && iss.status === 'Fix Released'
             ? 'Investigating'
             : iss.status;
@@ -303,7 +309,7 @@ export async function POST(req: NextRequest) {
             actorLabel: 'GitHub Webhook',
             fromStatus: iss.status,
             toStatus: nextStatus,
-            note: `GitHub issue #${ghIssue.number || ''} ${String(payload.action || ghIssue.state || 'updated')}.`,
+            note: `GitHub issue #${ghIssue.number || ''} ${String(payload.action || ghIssue.state || 'updated')}${closedReason ? ` (${closedReason})` : ''}. ${nextStatus === 'Fix Released' ? 'Pending reporter confirmation (User Verified).' : ''}`.trim(),
           });
           updatedCount += 1;
         }

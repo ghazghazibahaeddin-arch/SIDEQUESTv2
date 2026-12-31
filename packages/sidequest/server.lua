@@ -93,7 +93,7 @@ end
 local function collectInstalledResources()
     local list = {}
     if type(GetNumResources) ~= 'function' or type(GetResourceByFindIndex) ~= 'function' then
-        return list
+        return list, 0, false
     end
     local total = GetNumResources() or 0
     local cap = math.min(total - 1, 119)
@@ -109,7 +109,7 @@ local function collectInstalledResources()
             }
         end
     end
-    return list
+    return list, total, (total > 120)
 end
 
 local function sendHeartbeat(statusOverride, errorMsg)
@@ -118,7 +118,7 @@ local function sendHeartbeat(statusOverride, errorMsg)
     local maxClients = GetConvarInt('sv_maxclients', 64)
     local fxVersion = GetConvar('version', '')
     local fw = SidequestAdapters and SidequestAdapters.DetectFramework and SidequestAdapters.DetectFramework() or 'Standalone'
-    local installed = collectInstalledResources()
+    local installed, totalResources, resourcesTruncated = collectInstalledResources()
 
     postWithRetry({
         action = 'heartbeat',
@@ -134,7 +134,9 @@ local function sendHeartbeat(statusOverride, errorMsg)
         errorMessage = errorMsg or nil,
         metadata = {
             installedResources = installed,
-            totalResourceCount = #installed
+            reportedResourceCount = #installed,
+            totalResourceCount = totalResources,
+            truncated = resourcesTruncated
         }
     }, 0, function(statusCode, responseText)
         if statusCode ~= 200 and statusCode ~= 201 then
@@ -176,8 +178,13 @@ RegisterNetEvent('sidequest:submitIssue', function(payload)
     local reporterLabel = Config.AllowAnonymous and 'In-Game Reporter' or (GetPlayerName(src) or 'Player')
     local fw = SidequestAdapters and SidequestAdapters.DetectFramework and SidequestAdapters.DetectFramework() or 'Standalone'
 
+    local reportRequestId = (type(payload) == 'table' and type(payload.reportRequestId) == 'string' and payload.reportRequestId ~= '')
+        and string.sub(payload.reportRequestId, 1, 80)
+        or string.format('sq-%d-%d-%d', src, now, math.random(100000, 999999))
+
     postWithRetry({
         action = 'report',
+        reportRequestId = reportRequestId,
         serverId = getServerId(),
         title = '[In-Game] ' .. string.sub(description, 1, 72),
         description = description,
@@ -231,6 +238,119 @@ AddEventHandler('onResourceStop', function(stoppedName)
     if stoppedName ~= resourceName then return end
     isShuttingDown = true
 end)
+
+local function safeResourceState(name)
+    local clean = tostring(name or '')
+    if clean == '' or #clean > 80 or clean:find('[^%w_%-]') then
+        return 'invalid'
+    end
+    local ok, state = pcall(GetResourceState, clean)
+    if not ok then return 'unknown' end
+    return tostring(state or 'unknown')
+end
+
+local function buildOpsSnapshot()
+    local ops = Config and Config.OpsReadiness or {}
+    local required = type(ops.RequiredResources) == 'table' and ops.RequiredResources or {}
+    local optional = type(ops.OptionalResources) == 'table' and ops.OptionalResources or {}
+    local requiredConvars = type(ops.RequiredConvars) == 'table' and ops.RequiredConvars or {}
+    local maxChecks = math.min(tonumber(ops.MaxSnapshotResources) or 120, 120)
+    local checks = {}
+    local blockers, warnings = 0, 0
+
+    for _, name in ipairs(required) do
+        if #checks >= maxChecks then break end
+        local state = safeResourceState(name)
+        local ok = state == 'started'
+        checks[#checks + 1] = {
+            kind = 'resource',
+            name = tostring(name):sub(1, 80),
+            required = true,
+            state = state,
+            passed = ok
+        }
+        if not ok then blockers = blockers + 1 end
+    end
+
+    for _, name in ipairs(optional) do
+        if #checks >= maxChecks then break end
+        local state = safeResourceState(name)
+        local ok = state == 'started'
+        checks[#checks + 1] = {
+            kind = 'resource',
+            name = tostring(name):sub(1, 80),
+            required = false,
+            state = state,
+            passed = ok
+        }
+        if not ok then warnings = warnings + 1 end
+    end
+
+    for _, name in ipairs(requiredConvars) do
+        if #checks >= 160 then break end
+        local key = tostring(name or ''):sub(1, 80)
+        local value = key ~= '' and GetConvar(key, '') or ''
+        local ok = value ~= nil and tostring(value) ~= ''
+        checks[#checks + 1] = {
+            kind = 'convar_presence',
+            name = key,
+            required = true,
+            passed = ok
+            -- Never transmit convar values.
+        }
+        if not ok then blockers = blockers + 1 end
+    end
+
+    local status = blockers > 0 and 'blocked' or (warnings > 0 and 'warning' or 'ready')
+    return {
+        status = status,
+        blockers = blockers,
+        warnings = warnings,
+        checks = checks,
+        resourceVersion = GetResourceMetadata(GetCurrentResourceName(), 'version', 0) or 'unknown',
+        fxServerVersion = GetConvar('version', ''):sub(1, 80),
+        framework = SidequestAdapters and SidequestAdapters.DetectFramework
+            and SidequestAdapters.DetectFramework() or 'Standalone',
+        playerCount = #GetPlayers(),
+        maxPlayers = GetConvarInt('sv_maxclients', 64),
+        createdAt = os.time()
+    }
+end
+
+local readyCommand = (Config.OpsReadiness and type(Config.OpsReadiness.Command) == 'string' and Config.OpsReadiness.Command ~= '')
+    and Config.OpsReadiness.Command
+    or 'sqready'
+
+RegisterCommand(readyCommand, function(source)
+    if source ~= 0 and not IsPlayerAceAllowed(source, 'sidequest.ops') then
+        if source > 0 then
+            TriggerClientEvent('chat:addMessage', source, {
+                args = { 'SIDEQUEST', 'You are not allowed to run readiness checks.' }
+            })
+        end
+        return
+    end
+    if not Config.OpsReadiness or Config.OpsReadiness.Enabled ~= true then
+        print('[SIDEQUEST] Ops Readiness is disabled in config.lua.')
+        return
+    end
+    local snapshot = buildOpsSnapshot()
+    local requestId = ('ops-%s-%s-%s'):format(os.time(), math.random(100000, 999999), GetCurrentResourceName())
+    postWithRetry({
+        action = 'ops_snapshot',
+        serverId = getServerId(),
+        requestId = requestId,
+        snapshot = snapshot
+    }, 0, function(statusCode, responseText)
+        if statusCode >= 200 and statusCode < 300 then
+            print(('[SIDEQUEST] Readiness: %s (%s blockers, %s warnings)'):format(
+                snapshot.status, snapshot.blockers, snapshot.warnings
+            ))
+        else
+            print(('[SIDEQUEST] Readiness upload failed (HTTP %s). Snapshot was not confirmed.'):format(statusCode))
+        end
+    end)
+end, false)
 
 CreateThread(function()
     local interval = math.max(15000, Config.HeartbeatIntervalMs or 60000)

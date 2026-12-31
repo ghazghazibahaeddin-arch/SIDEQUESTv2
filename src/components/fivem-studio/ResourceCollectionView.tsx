@@ -341,11 +341,11 @@ export function ResourceCollectionView({ embedded = false }: { embedded?: boolea
                 </div>
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-4 py-2.5 text-center">
                   <p className="font-mono text-xl font-bold text-emerald-600 dark:text-emerald-400">{data.summary.built}</p>
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300">{isAr ? 'مبني (Wave 1)' : 'Built (Wave 1)'}</p>
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300">{isAr ? 'مبني (Wave 1 — غير مختبر على FXServer)' : 'Built (Wave 1 — FXServer NOT TESTED)'}</p>
                 </div>
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 px-4 py-2.5 text-center">
                   <p className="font-mono text-xl font-bold text-sky-600 dark:text-sky-400">{data.summary.concepts}</p>
-                  <p className="text-[11px] text-slate-500">{isAr ? 'مفاهيم مدروسة' : 'Concepts'}</p>
+                  <p className="text-[11px] text-slate-500">{isAr ? 'مفاهيم فقط (غير متاحة للشراء)' : 'Concepts Only (Not For Sale)'}</p>
                 </div>
               </div>
             )}

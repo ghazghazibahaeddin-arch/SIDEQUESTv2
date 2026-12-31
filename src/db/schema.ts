@@ -1,13 +1,18 @@
 import {
   pgTable,
   serial,
+  bigserial,
+  bigint,
+  smallint,
   text,
+  char,
   integer,
   boolean,
   timestamp,
   jsonb,
   uuid,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 // 1. Identity & Organizations
@@ -101,7 +106,7 @@ export const organizations = pgTable('organizations', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
-  type: text('type').notNull(), // 'server_network' | 'dev_studio' | 'creator_team' | 'managed_provider' | 'community_org'
+  type: text('type').notNull(), // 'server_network' | 'dev_studio' | 'asset_studio' | 'creator_team' | 'managed_provider' | 'community_org'
   ownerId: integer('owner_id').references(() => users.id).notNull(),
   description: text('description').default(''),
   brandColor: text('brand_color').default('#0EA5E9'),
@@ -412,6 +417,9 @@ export const communities = pgTable('communities', {
     roles?: { id: string; name: string }[];
     memberCount?: number | null;
     lastBotSyncAt?: string | null;
+    linkedServerId?: number | null;
+    boardEnabled?: boolean;
+    boardUpdatedAt?: string | null;
   }>().default({}).notNull(),
   memberCount: integer('member_count').default(1).notNull(),
   isDemoData: boolean('is_demo_data').default(false).notNull(),
@@ -616,6 +624,8 @@ export const assetProjects = pgTable('asset_projects', {
   qaSource: text('qa_source').default('none').notNull(), // 'none' | 'blender_bpy' | 'metadata_check'
   lastQaReport: jsonb('last_qa_report').$type<{
     qaSource: 'blender_bpy' | 'metadata_check' | 'none';
+    attestationLevel?: 'client_reported_unverified' | 'server_verified' | 'none';
+    artifactSha256?: string;
     passed: boolean;
     checkedAt: string | null;
     blenderVersion?: string;
@@ -1711,5 +1721,201 @@ export const webhookDeliveries = pgTable('webhook_deliveries', {
   receivedAt: timestamp('received_at').defaultNow().notNull(),
 });
 
+// 9. Universal & Organic Growth Features (Migrations 0025–0029)
+export const obsSessionMarkers = pgTable(
+  'obs_session_markers',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    sessionId: integer('session_id')
+      .references(() => obsStreamSessions.id, { onDelete: 'cascade' })
+      .notNull(),
+    connectionId: integer('connection_id')
+      .references(() => obsConnections.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    offsetSeconds: integer('offset_seconds').notNull(),
+    category: text('category').notNull(),
+    note: text('note').default('').notNull(),
+    sceneName: text('scene_name'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_obs_markers_connection_idempotency').on(table.connectionId, table.idempotencyKey),
+    index('idx_obs_markers_session_offset').on(table.sessionId, table.offsetSeconds),
+    index('idx_obs_markers_user_created').on(table.userId, table.createdAt),
+  ]
+);
 
+export const obsSessionShares = pgTable(
+  'obs_session_shares',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    sessionId: integer('session_id')
+      .references(() => obsStreamSessions.id, { onDelete: 'cascade' })
+      .notNull(),
+    ownerUserId: integer('owner_user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    includeSceneNames: boolean('include_scene_names').default(false).notNull(),
+    vodUrl: text('vod_url'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_obs_session_shares_session').on(table.sessionId)]
+);
 
+export const fivemOpsSnapshots = pgTable(
+  'fivem_ops_snapshots',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    serverId: integer('server_id')
+      .references(() => servers.id, { onDelete: 'cascade' })
+      .notNull(),
+    requestId: text('request_id').notNull(),
+    status: text('status').notNull(), // 'ready' | 'warning' | 'blocked'
+    blockerCount: integer('blocker_count').default(0).notNull(),
+    warningCount: integer('warning_count').default(0).notNull(),
+    checks: jsonb('checks')
+      .$type<
+        Array<{
+          kind: 'resource' | 'convar_presence';
+          name: string;
+          required: boolean;
+          passed: boolean;
+          state?: string;
+        }>
+      >()
+      .default([])
+      .notNull(),
+    resourceVersion: text('resource_version').default('unknown').notNull(),
+    fxServerVersion: text('fx_server_version').default('').notNull(),
+    framework: text('framework').default('').notNull(),
+    playerCount: integer('player_count').default(0).notNull(),
+    maxPlayers: integer('max_players').default(64).notNull(),
+    reportedAt: timestamp('reported_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_fivem_ops_snapshots_server_request').on(table.serverId, table.requestId),
+    index('idx_fivem_ops_snapshots_server_time').on(table.serverId, table.reportedAt),
+  ]
+);
+
+export const rallyBoards = pgTable(
+  'rally_boards',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    ownerUserId: integer('owner_user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    publicTokenHash: text('public_token_hash').notNull().unique(),
+    template: text('template').notNull(), // 'play' | 'test' | 'build' | 'watch' | 'help'
+    title: text('title').notNull(),
+    description: text('description').default('').notNull(),
+    actionLabel: text('action_label').default('Join').notNull(),
+    context: jsonb('context').$type<Record<string, unknown>>().default({}).notNull(),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    maxParticipants: integer('max_participants').default(12).notNull(),
+    status: text('status').default('open').notNull(), // 'open' | 'closed' | 'expired'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_rally_boards_owner_status').on(table.ownerUserId, table.status, table.createdAt),
+    index('idx_rally_boards_expiry').on(table.expiresAt),
+  ]
+);
+
+export const rallyParticipants = pgTable(
+  'rally_participants',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    boardId: bigint('board_id', { mode: 'number' })
+      .references(() => rallyBoards.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    guestTokenHash: text('guest_token_hash'),
+    displayName: text('display_name').notNull(),
+    roleKey: text('role_key').notNull(),
+    status: text('status').default('joined').notNull(), // 'joined' | 'waitlist' | 'left'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_rally_participants_board').on(table.boardId, table.status, table.createdAt)]
+);
+
+export const playerSquadInvites = pgTable(
+  'player_squad_invites',
+  {
+    id: serial('id').primaryKey(),
+    tokenHash: char('token_hash', { length: 64 }).notNull().unique(),
+    serverId: integer('server_id')
+      .references(() => servers.id, { onDelete: 'cascade' })
+      .notNull(),
+    hostUserId: integer('host_user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    title: text('title').notNull(),
+    maxMembers: smallint('max_members').default(4).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_player_squad_invites_server_expiry').on(table.serverId, table.expiresAt)]
+);
+
+export const playerSquadMembers = pgTable(
+  'player_squad_members',
+  {
+    id: serial('id').primaryKey(),
+    squadId: integer('squad_id')
+      .references(() => playerSquadInvites.id, { onDelete: 'cascade' })
+      .notNull(),
+    userId: integer('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_player_squad_members_squad_user').on(table.squadId, table.userId),
+    index('idx_player_squad_members_user').on(table.userId, table.joinedAt),
+  ]
+);
+
+export const creatorBuildStories = pgTable(
+  'creator_build_stories',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    slug: text('slug').notNull().unique(),
+    ownerUserId: integer('owner_user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    assetProjectId: integer('asset_project_id')
+      .references(() => assetProjects.id, { onDelete: 'cascade' })
+      .notNull(),
+    assetVersionId: integer('asset_version_id')
+      .references(() => blenderAssetVersions.id, { onDelete: 'cascade' })
+      .notNull(),
+    youtubeVideoId: text('youtube_video_id'),
+    youtubeVideoVerified: boolean('youtube_video_verified').default(false).notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').default('').notNull(),
+    chapters: jsonb('chapters')
+      .$type<Array<{ startSeconds: number; title: string }>>()
+      .default([])
+      .notNull(),
+    status: text('status').default('draft').notNull(), // 'draft' | 'published' | 'unpublished'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('uq_creator_build_stories_project_version').on(table.assetProjectId, table.assetVersionId),
+    index('idx_creator_build_stories_owner_updated').on(table.ownerUserId, table.updatedAt),
+  ]
+);

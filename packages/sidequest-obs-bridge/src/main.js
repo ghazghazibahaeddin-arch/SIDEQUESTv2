@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, clipboard, globalShortcut } = require('electron');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
@@ -11,6 +11,7 @@ let syncTimer = null;
 let heartbeatTick = 0;
 let isPushingSync = false;
 const processedCommandIds = new Set();
+const pendingCommandResults = new Map();
 const obsClient = new ObsWebSocketV5Client();
 
 const DEFAULT_TELEMETRY = {
@@ -52,6 +53,10 @@ const runtimeState = {
   lastCommandLog: '',
   lastSyncAt: null,
   lastError: null,
+  markerHotkey: '',
+  markerStatus: 'idle', // 'idle' | 'Queued locally' | 'Syncing' | 'Saved' | 'Failed'
+  markerOutboxCount: 0,
+  lastMarkerMessage: '',
 };
 
 function validateSidequestBaseUrl(rawUrl) {
@@ -91,8 +96,7 @@ async function processPendingCommands(pendingCommands) {
   const results = [];
 
   for (const cmd of pendingCommands) {
-    if (!cmd || !cmd.id || processedCommandIds.has(cmd.id)) continue;
-    rememberCommandId(cmd.id);
+    if (!cmd || !cmd.id || processedCommandIds.has(cmd.id) || pendingCommandResults.has(cmd.id)) continue;
 
     if (!obsClient.identified) {
       results.push({
@@ -129,10 +133,145 @@ async function processPendingCommands(pendingCommands) {
   return results;
 }
 
+const VALID_MARKER_CATEGORIES = new Set([
+  'highlight',
+  'funny',
+  'bug',
+  'question',
+  'sponsor',
+  'editor_note',
+]);
+let registeredMarkerHotkey = '';
+
+function unregisterMarkerHotkey() {
+  if (registeredMarkerHotkey) {
+    try {
+      globalShortcut.unregister(registeredMarkerHotkey);
+    } catch {}
+    registeredMarkerHotkey = '';
+  }
+}
+
+function registerMarkerHotkey(accelerator) {
+  unregisterMarkerHotkey();
+  const clean = String(accelerator || '').trim();
+  if (!clean) {
+    runtimeState.markerHotkey = '';
+    return { ok: true, enabled: false, hotkey: '' };
+  }
+  try {
+    const ok = globalShortcut.register(clean, () => {
+      void submitMarker({
+        category: 'highlight',
+        note: 'Marked via OBS Bridge hotkey',
+        sceneName: runtimeState.currentScene || undefined,
+      });
+    });
+    if (!ok) {
+      runtimeState.lastMarkerMessage = `Could not register hotkey "${clean}" (already in use).`;
+      emitState();
+      return { ok: false, error: runtimeState.lastMarkerMessage };
+    }
+    registeredMarkerHotkey = clean;
+    runtimeState.markerHotkey = clean;
+    emitState();
+    return { ok: true, enabled: true, hotkey: clean };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Invalid shortcut accelerator.' };
+  }
+}
+
+async function flushMarkerOutbox() {
+  const creds = store.load();
+  const outbox = Array.isArray(creds.markerOutbox) ? creds.markerOutbox : [];
+  if (outbox.length === 0 || !creds.bridgeToken || !creds.sidequestUrl) {
+    runtimeState.markerOutboxCount = outbox.length;
+    return { ok: true, sent: 0, remaining: outbox.length };
+  }
+  runtimeState.markerStatus = 'Syncing';
+  emitState();
+
+  const remaining = [];
+  let sent = 0;
+  let lastError = '';
+  const endpoint = `${creds.sidequestUrl.replace(/\/+$/, '')}/api/integrations/obs/markers`;
+
+  for (const marker of outbox) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${creds.bridgeToken}`,
+        },
+        body: JSON.stringify(marker),
+      });
+      if (res.ok) {
+        sent += 1;
+        continue;
+      }
+      if (res.status === 409) {
+        // Explicit policy: 409 means no active live session — do NOT save or silently retry as a valid timestamp.
+        lastError = 'No active OBS stream session — marker was rejected.';
+        continue;
+      }
+      if (res.status === 400 || res.status === 401) {
+        lastError = `Marker rejected (HTTP ${res.status}).`;
+        continue;
+      }
+      remaining.push(marker);
+    } catch {
+      remaining.push(marker);
+    }
+  }
+
+  store.save({ ...store.load(), markerOutbox: remaining.slice(-50) });
+  runtimeState.markerOutboxCount = remaining.length;
+  if (lastError && sent === 0) {
+    runtimeState.markerStatus = 'Failed';
+    runtimeState.lastMarkerMessage = lastError;
+  } else if (remaining.length > 0) {
+    runtimeState.markerStatus = 'Queued locally';
+    runtimeState.lastMarkerMessage = `${remaining.length} marker(s) queued locally awaiting connection.`;
+  } else if (sent > 0) {
+    runtimeState.markerStatus = 'Saved';
+    runtimeState.lastMarkerMessage = `Saved ${sent} marker(s) to SIDEQUEST.`;
+  }
+  emitState();
+  return { ok: remaining.length === 0 && !lastError, sent, remaining: remaining.length, error: lastError || null };
+}
+
+async function submitMarker(input = {}) {
+  const category = VALID_MARKER_CATEGORIES.has(String(input.category || 'highlight'))
+    ? String(input.category || 'highlight')
+    : 'highlight';
+  const note = String(input.note || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 240);
+  const sceneName = String(input.sceneName ?? runtimeState.currentScene ?? '').trim().slice(0, 120) || null;
+  const marker = {
+    idempotencyKey: `obs_${crypto.randomBytes(12).toString('base64url')}`,
+    category,
+    note,
+    sceneName,
+  };
+  const current = store.load();
+  const outbox = Array.isArray(current.markerOutbox) ? current.markerOutbox : [];
+  const queued = [...outbox, marker].slice(-50);
+  store.save({ ...current, markerOutbox: queued });
+  runtimeState.markerStatus = 'Queued locally';
+  runtimeState.markerOutboxCount = queued.length;
+  emitState();
+  return flushMarkerOutbox();
+}
+
 async function pushSyncToSidequest(commandResults = [], isFollowUpAck = false) {
   const creds = store.load();
   if (!creds.bridgeToken || !creds.sidequestUrl) return;
   if (isPushingSync && !isFollowUpAck) return;
+
+  const outboundResults = commandResults.length > 0
+    ? commandResults
+    : Array.from(pendingCommandResults.values()).slice(0, 10);
+  const ackedIds = outboundResults.map((r) => r && r.commandId).filter(Boolean);
 
   isPushingSync = true;
   try {
@@ -153,7 +292,7 @@ async function pushSyncToSidequest(commandResults = [], isFollowUpAck = false) {
         lastError: runtimeState.lastError,
         localRemoteControlsEnabled: runtimeState.allowRemoteControls,
         telemetry: runtimeState.telemetry,
-        commandResults,
+        commandResults: outboundResults,
       }),
     });
 
@@ -169,6 +308,10 @@ async function pushSyncToSidequest(commandResults = [], isFollowUpAck = false) {
 
     const json = await res.json().catch(() => ({}));
     if (res.ok) {
+      for (const id of ackedIds) {
+        pendingCommandResults.delete(id);
+        rememberCommandId(id);
+      }
       if (json.overlayUrl) runtimeState.overlayUrl = json.overlayUrl;
       if (json.controlPermissions && typeof json.controlPermissions === 'object') {
         runtimeState.serverPermissions = {
@@ -192,10 +335,18 @@ async function pushSyncToSidequest(commandResults = [], isFollowUpAck = false) {
         runtimeState.lastError = null;
       }
       emitState();
+      if (runtimeState.markerOutboxCount > 0) {
+        void flushMarkerOutbox();
+      }
 
       if (Array.isArray(json.pendingCommands) && json.pendingCommands.length > 0) {
         const execResults = await processPendingCommands(json.pendingCommands);
         if (execResults.length > 0) {
+          for (const item of execResults) {
+            if (item && item.commandId) {
+              pendingCommandResults.set(item.commandId, item);
+            }
+          }
           if (obsClient.identified) {
             const snap = await obsClient.fetchSnapshot().catch(() => null);
             if (snap) {
@@ -320,6 +471,11 @@ app.whenReady().then(() => {
   if (saved.overlayUrl) runtimeState.overlayUrl = saved.overlayUrl;
   if (saved.obsHost) runtimeState.obsHost = saved.obsHost;
   if (saved.obsPort) runtimeState.obsPort = saved.obsPort;
+  runtimeState.markerOutboxCount = Array.isArray(saved.markerOutbox) ? saved.markerOutbox.length : 0;
+  // Hotkey is DISABLED by default so it never conflicts with game bindings unless user explicitly enables it.
+  if (saved.markerHotkeyEnabled && saved.markerHotkey) {
+    registerMarkerHotkey(saved.markerHotkey);
+  }
 
   setupObsListeners();
   createWindow();
@@ -343,8 +499,13 @@ app.whenReady().then(() => {
   }, 5000);
 });
 
+app.on('will-quit', () => {
+  unregisterMarkerHotkey();
+});
+
 app.on('before-quit', () => {
   if (syncTimer) clearInterval(syncTimer);
+  unregisterMarkerHotkey();
   obsClient.disconnect();
 });
 
@@ -463,3 +624,24 @@ ipcMain.handle('bridge:copyOverlayUrl', () => {
   }
   return false;
 });
+
+ipcMain.handle('bridge:submitMarker', async (_evt, payload) => submitMarker(payload || {}));
+
+ipcMain.handle('bridge:setMarkerHotkey', async (_evt, { enabled, hotkey }) => {
+  const saved = store.load();
+  const useHotkey = Boolean(enabled) && String(hotkey || '').trim().length > 0;
+  if (!useHotkey) {
+    unregisterMarkerHotkey();
+    store.save({ ...saved, markerHotkeyEnabled: false, markerHotkey: '' });
+    runtimeState.markerHotkey = '';
+    emitState();
+    return { ok: true, enabled: false, hotkey: '' };
+  }
+  const result = registerMarkerHotkey(String(hotkey).trim());
+  if (result.ok) {
+    store.save({ ...saved, markerHotkeyEnabled: true, markerHotkey: result.hotkey });
+  }
+  return result;
+});
+
+ipcMain.handle('bridge:flushMarkerOutbox', async () => flushMarkerOutbox());

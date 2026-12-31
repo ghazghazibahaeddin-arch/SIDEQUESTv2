@@ -43,7 +43,8 @@ export async function POST(req: NextRequest) {
   const themeMode = body.themeMode === 'light' ? 'light' : 'dark';
   const isPublic = body.isPublic !== false;
 
-  const rawLinks = Array.isArray(body.links) ? body.links : [];
+  const linksProvided = Array.isArray(body.links);
+  const rawLinks = linksProvided ? body.links : [];
   const safeLinks: Array<{ label: string; url: string; kind: string }> = [];
   for (const item of rawLinks.slice(0, 12)) {
     if (!item || typeof item !== 'object') continue;
@@ -65,7 +66,16 @@ export async function POST(req: NextRequest) {
     if (existing) {
       const [updated] = await db
         .update(creatorLinkInBio)
-        .set({ slug, displayTitle, subtitle, accentColor, themeMode, isPublic, linksJson: safeLinks, updatedAt: new Date() })
+        .set({
+          slug,
+          displayTitle,
+          subtitle,
+          accentColor,
+          themeMode,
+          isPublic,
+          linksJson: linksProvided ? safeLinks : existing.linksJson,
+          updatedAt: new Date(),
+        })
         .where(eq(creatorLinkInBio.userId, user.id))
         .returning();
       saved = updated;

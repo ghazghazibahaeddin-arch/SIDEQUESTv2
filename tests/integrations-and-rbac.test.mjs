@@ -115,7 +115,8 @@ test('Clip Studio: sanitizeClipCues and formatSrtFromCues produce valid bilingua
 
   const cues = sanitizeClipCues([
     { start: '00:00', end: '00:04.250', text: 'Pursuit start\nline break test' },
-    { start: 'invalid', end: '00:08', text: 'لقطة المطاردة' },
+    { start: 'invalid', end: '00:08', text: 'drop invalid' },
+    { start: '00:04.500', end: '00:08', text: 'لقطة المطاردة' },
     { start: '00:09', end: '00:12', text: '   ' },
   ]);
 
@@ -123,7 +124,7 @@ test('Clip Studio: sanitizeClipCues and formatSrtFromCues produce valid bilingua
   assert.equal(cues[0].text, 'Pursuit start line break test');
   const srt = formatSrtFromCues(cues);
   assert.match(srt, /^1\n00:00:00,000 --> 00:00:04,250\nPursuit start line break test/);
-  assert.match(srt, /2\n00:00:00,000 --> 00:00:08,000\nلقطة المطاردة/);
+  assert.match(srt, /2\n00:00:04,500 --> 00:00:08,000\nلقطة المطاردة/);
 });
 
 test('FiveM Resource Bundle: public/anonymous zip never embeds plaintext key and separates client/server Lua scopes', async () => {

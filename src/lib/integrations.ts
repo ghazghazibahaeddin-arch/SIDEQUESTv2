@@ -147,11 +147,15 @@ export async function dispatchDiscordAutomationWebhook(params: {
           conditions.length === 1 ? conditions[0] : or(...conditions)
         )
       )
-      .limit(3);
+      .limit(10);
 
-    const hookRow =
-      candidates.find((c) => c.serverId === params.serverId && c.accessToken) ||
-      candidates.find((c) => c.accessToken);
+    const hookRow = params.serverId
+      ? candidates.find((c) => c.serverId === params.serverId && c.accessToken) ||
+        (params.userId
+          ? candidates.find((c) => c.serverId === null && c.userId === params.userId && c.accessToken)
+          : undefined)
+      : candidates.find((c) => c.userId === params.userId && c.serverId === null && c.accessToken) ||
+        candidates.find((c) => c.userId === params.userId && c.accessToken);
 
     const webhookUrl = hookRow?.accessToken ? decryptSecret(hookRow.accessToken) : '';
     if (!hookRow || !webhookUrl || !isValidDiscordWebhookUrl(webhookUrl)) {

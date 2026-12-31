@@ -91,6 +91,8 @@ export function deriveWorkspaceEligibilityRoles(input: {
         roleSet.add('Managed Provider');
       } else if (input.organizationType === 'dev_studio') {
         roleSet.add('Developer');
+      } else if (input.organizationType === 'asset_studio') {
+        roleSet.add('3D Artist');
       } else if (input.organizationType === 'creator_team') {
         roleSet.add('Creator');
       } else if (input.organizationType === 'community_org') {
@@ -376,19 +378,104 @@ export async function resolveWorkspaceEntitlement(input: {
 }
 
 /**
- * Resolves the highest verified active subscription plan covering a caller for
- * plan-gated resource downloads, including:
- * 1) The caller's own active subscriptions.
- * 2) Active subscriptions on organizations where the caller is an active owner/member.
- * 3) Active subscriptions on servers belonging to those organizations.
- * 4) Active subscriptions on communities where the caller is an active moderator/owner.
- * Strictly excludes removed/banned members, cross-workspace users, and expired subscriptions.
+ * Pure helper verifying per-resource download plan scope.
+ * Strictly prevents cross-organization entitlement leakage:
+ * - Org A's subscription NEVER unlocks Org B's resource or an unrelated resource.
+ * - Only the caller's personal subscription and (if caller belongs to the resource's OWN org)
+ *   that specific owning organization's active subscription are considered.
  */
-export async function resolveUserEffectiveDownloadPlan(
+export function pickScopedDownloadPlan(input: {
+  personalPlanId: PlanId;
+  resourceOrganizationId: number | null;
+  orgPlanByOrgId: ReadonlyMap<number, PlanId> | Record<number, PlanId>;
+  activeOrgIds: ReadonlyArray<number>;
+}): PlanId {
+  const activeOrgSet = new Set(input.activeOrgIds);
+  let best: PlanId = isValidPlanId(input.personalPlanId) ? input.personalPlanId : 'free';
+  if (input.resourceOrganizationId && activeOrgSet.has(input.resourceOrganizationId)) {
+    const orgMap = input.orgPlanByOrgId;
+    const orgPlan =
+      orgMap instanceof Map || typeof (orgMap as ReadonlyMap<number, PlanId>).get === 'function'
+        ? (orgMap as ReadonlyMap<number, PlanId>).get(input.resourceOrganizationId)
+        : (orgMap as Record<number, PlanId>)[input.resourceOrganizationId];
+    if (orgPlan && isValidPlanId(orgPlan) && getPlanRank(orgPlan) > getPlanRank(best)) {
+      best = orgPlan;
+    }
+  }
+  return best;
+}
+
+/**
+ * Resolves the caller's active plan strictly scoped to the resource being accessed.
+ * NEVER aggregates plans from unrelated organizations, servers, or communities.
+ */
+export async function resolveScopedDownloadPlan(input: {
+  callerId: number;
+  resourceOrganizationId: number | null;
+  activeOrgIds: ReadonlyArray<number>;
+}): Promise<{ planId: PlanId; source: 'personal' | 'resource_organization' | 'free'; coveringOrgId: number | null }> {
+  const [personalSub] = await db
+    .select({
+      catalogPriceId: billingSubscriptions.catalogPriceId,
+      tier: billingSubscriptions.tier,
+      status: billingSubscriptions.status,
+      currentPeriodEnd: billingSubscriptions.currentPeriodEnd,
+    })
+    .from(billingSubscriptions)
+    .where(
+      and(
+        eq(billingSubscriptions.workspaceType, 'personal'),
+        eq(billingSubscriptions.workspaceId, input.callerId)
+      )
+    )
+    .limit(1);
+
+  const personalPlanId = pickHighestActivePlan(personalSub ? [personalSub] : []);
+  const targetOrgId = input.resourceOrganizationId;
+  const isMemberOfResourceOrg = Boolean(targetOrgId && input.activeOrgIds.includes(targetOrgId));
+
+  let orgPlanId: PlanId = 'free';
+  if (targetOrgId && isMemberOfResourceOrg) {
+    const [orgSub] = await db
+      .select({
+        catalogPriceId: billingSubscriptions.catalogPriceId,
+        tier: billingSubscriptions.tier,
+        status: billingSubscriptions.status,
+        currentPeriodEnd: billingSubscriptions.currentPeriodEnd,
+      })
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.workspaceType, 'organization'),
+          eq(billingSubscriptions.workspaceId, targetOrgId)
+        )
+      )
+      .limit(1);
+    orgPlanId = pickHighestActivePlan(orgSub ? [orgSub] : []);
+  }
+
+  if (orgPlanId !== 'free' && getPlanRank(orgPlanId) > getPlanRank(personalPlanId)) {
+    return {
+      planId: orgPlanId,
+      source: 'resource_organization',
+      coveringOrgId: targetOrgId ?? null,
+    };
+  }
+  if (personalPlanId !== 'free') {
+    return { planId: personalPlanId, source: 'personal', coveringOrgId: null };
+  }
+  return { planId: 'free', source: 'free', coveringOrgId: null };
+}
+
+/**
+ * Loads personal plan and per-organization active plans keyed strictly by org ID (no global pooling).
+ */
+export async function resolveUserScopedPlansByTenant(
   callerId: number,
-  activeOrgIds: number[]
-): Promise<PlanId> {
-  const [ownedSubs, memberServerRows, activeModComms] = await Promise.all([
+  activeOrgIds: ReadonlyArray<number>
+): Promise<{ personalPlanId: PlanId; orgPlanById: Map<number, PlanId> }> {
+  const uniqueOrgIds = Array.from(new Set(activeOrgIds.filter((id) => Number.isInteger(id) && id > 0)));
+  const [personalRows, orgRows] = await Promise.all([
     db
       .select({
         catalogPriceId: billingSubscriptions.catalogPriceId,
@@ -397,32 +484,16 @@ export async function resolveUserEffectiveDownloadPlan(
         currentPeriodEnd: billingSubscriptions.currentPeriodEnd,
       })
       .from(billingSubscriptions)
-      .where(eq(billingSubscriptions.ownerUserId, callerId)),
-    activeOrgIds.length > 0
-      ? db
-          .select({ id: servers.id })
-          .from(servers)
-          .where(inArray(servers.organizationId, activeOrgIds))
-      : Promise.resolve([]),
-    db
-      .select({ communityId: communityMembers.communityId })
-      .from(communityMembers)
       .where(
         and(
-          eq(communityMembers.userId, callerId),
-          eq(communityMembers.status, 'active'),
-          eq(communityMembers.role, 'moderator')
+          eq(billingSubscriptions.workspaceType, 'personal'),
+          eq(billingSubscriptions.workspaceId, callerId)
         )
       ),
-  ]);
-
-  const memberServerIds = memberServerRows.map((s) => s.id);
-  const modCommIds = activeModComms.map((c) => c.communityId);
-
-  const [orgSubs, serverSubs, commSubs] = await Promise.all([
-    activeOrgIds.length > 0
+    uniqueOrgIds.length > 0
       ? db
           .select({
+            workspaceId: billingSubscriptions.workspaceId,
             catalogPriceId: billingSubscriptions.catalogPriceId,
             tier: billingSubscriptions.tier,
             status: billingSubscriptions.status,
@@ -432,45 +503,39 @@ export async function resolveUserEffectiveDownloadPlan(
           .where(
             and(
               eq(billingSubscriptions.workspaceType, 'organization'),
-              inArray(billingSubscriptions.workspaceId, activeOrgIds)
-            )
-          )
-      : Promise.resolve([]),
-    memberServerIds.length > 0
-      ? db
-          .select({
-            catalogPriceId: billingSubscriptions.catalogPriceId,
-            tier: billingSubscriptions.tier,
-            status: billingSubscriptions.status,
-            currentPeriodEnd: billingSubscriptions.currentPeriodEnd,
-          })
-          .from(billingSubscriptions)
-          .where(
-            and(
-              eq(billingSubscriptions.workspaceType, 'server'),
-              inArray(billingSubscriptions.workspaceId, memberServerIds)
-            )
-          )
-      : Promise.resolve([]),
-    modCommIds.length > 0
-      ? db
-          .select({
-            catalogPriceId: billingSubscriptions.catalogPriceId,
-            tier: billingSubscriptions.tier,
-            status: billingSubscriptions.status,
-            currentPeriodEnd: billingSubscriptions.currentPeriodEnd,
-          })
-          .from(billingSubscriptions)
-          .where(
-            and(
-              eq(billingSubscriptions.workspaceType, 'community'),
-              inArray(billingSubscriptions.workspaceId, modCommIds)
+              inArray(billingSubscriptions.workspaceId, uniqueOrgIds)
             )
           )
       : Promise.resolve([]),
   ]);
 
-  return pickHighestActivePlan([...ownedSubs, ...orgSubs, ...serverSubs, ...commSubs]);
+  const personalPlanId = pickHighestActivePlan(personalRows);
+  const orgPlanById = new Map<number, PlanId>();
+  for (const orgId of uniqueOrgIds) {
+    const rowsForOrg = orgRows.filter((r) => r.workspaceId === orgId);
+    if (rowsForOrg.length > 0) {
+      orgPlanById.set(orgId, pickHighestActivePlan(rowsForOrg));
+    }
+  }
+  return { personalPlanId, orgPlanById };
+}
+
+/**
+ * @deprecated Cross-organization global aggregation has been disabled to prevent tenant leakage.
+ * Use `resolveScopedDownloadPlan` or `resolveUserScopedPlansByTenant` instead.
+ * Resolves strictly the caller's personal subscription (or explicitly scoped single org when provided).
+ */
+export async function resolveUserEffectiveDownloadPlan(
+  callerId: number,
+  _activeOrgIds: number[],
+  resourceOrganizationId: number | null = null
+): Promise<PlanId> {
+  const scoped = await resolveScopedDownloadPlan({
+    callerId,
+    resourceOrganizationId,
+    activeOrgIds: _activeOrgIds,
+  });
+  return scoped.planId;
 }
 
 /**
@@ -543,31 +608,90 @@ export function evaluateCreatorStudioAccess(input: {
 }
 
 /**
- * Authoritative server-side Clip Studio entitlement check across personal and active org subscriptions.
+ * Authoritative server-side Clip Studio entitlement check.
+ * By default evaluates ONLY the caller's personal subscription (+ Creator/Streamer/Admin role).
+ * Unrelated organization subscriptions (e.g. an org Business plan) NEVER unlock personal Clip Studio.
+ * An organization subscription grants access ONLY when an explicit org tenantContext is supplied
+ * and verified for membership/ownership.
  */
-export async function hasCreatorStudioAccess(user: {
-  id: number;
-  roles: string[];
-  accountStatus?: string | null;
-}): Promise<{ allowed: boolean; reason: string; effectivePlanId: PlanId; accessSource: 'role' | 'plan' | 'denied' }> {
+export async function hasCreatorStudioAccess(
+  user: {
+    id: number;
+    roles: string[];
+    accountStatus?: string | null;
+  },
+  options?: {
+    tenantContext?: { type: 'personal' | 'organization' | 'server' | 'community'; id: number | null };
+  }
+): Promise<{ allowed: boolean; reason: string; effectivePlanId: PlanId; accessSource: 'role' | 'plan' | 'denied' }> {
   if (user.accountStatus && user.accountStatus !== 'active') {
     return { allowed: false, reason: 'Account is not active.', effectivePlanId: 'free', accessSource: 'denied' };
   }
   if (user.roles.some((r) => CREATOR_STUDIO_ROLES.has(r))) {
     return { allowed: true, reason: 'Authorized creator/streamer role.', effectivePlanId: 'free', accessSource: 'role' };
   }
-  const memberOrgs = await db
-    .select({ organizationId: organizationMembers.organizationId })
-    .from(organizationMembers)
-    .where(eq(organizationMembers.userId, user.id));
-  const ownedOrgs = await db
-    .select({ id: organizations.id })
-    .from(organizations)
-    .where(eq(organizations.ownerId, user.id));
-  const activeOrgIds = Array.from(
-    new Set([...memberOrgs.map((m) => m.organizationId), ...ownedOrgs.map((o) => o.id)])
-  );
-  const effectivePlanId = await resolveUserEffectiveDownloadPlan(user.id, activeOrgIds);
+
+  let effectivePlanId: PlanId = 'free';
+  const tenant = options?.tenantContext;
+  if (tenant && tenant.type === 'organization' && tenant.id && tenant.id > 0) {
+    const [org] = await db
+      .select({ id: organizations.id, ownerId: organizations.ownerId })
+      .from(organizations)
+      .where(eq(organizations.id, tenant.id))
+      .limit(1);
+    const isOwner = Boolean(org && org.ownerId === user.id);
+    let isMember = isOwner;
+    if (org && !isOwner) {
+      const [mem] = await db
+        .select({ id: organizationMembers.id })
+        .from(organizationMembers)
+        .where(
+          and(
+            eq(organizationMembers.organizationId, tenant.id),
+            eq(organizationMembers.userId, user.id)
+          )
+        )
+        .limit(1);
+      isMember = Boolean(mem);
+    }
+    if (isMember) {
+      const [orgSub] = await db
+        .select({
+          catalogPriceId: billingSubscriptions.catalogPriceId,
+          tier: billingSubscriptions.tier,
+          status: billingSubscriptions.status,
+          currentPeriodEnd: billingSubscriptions.currentPeriodEnd,
+        })
+        .from(billingSubscriptions)
+        .where(
+          and(
+            eq(billingSubscriptions.workspaceType, 'organization'),
+            eq(billingSubscriptions.workspaceId, tenant.id)
+          )
+        )
+        .limit(1);
+      effectivePlanId = pickHighestActivePlan(orgSub ? [orgSub] : []);
+    }
+  } else {
+    // Strictly personal subscription scope — never leak an unrelated organization's plan!
+    const [personalSub] = await db
+      .select({
+        catalogPriceId: billingSubscriptions.catalogPriceId,
+        tier: billingSubscriptions.tier,
+        status: billingSubscriptions.status,
+        currentPeriodEnd: billingSubscriptions.currentPeriodEnd,
+      })
+      .from(billingSubscriptions)
+      .where(
+        and(
+          eq(billingSubscriptions.workspaceType, 'personal'),
+          eq(billingSubscriptions.workspaceId, user.id)
+        )
+      )
+      .limit(1);
+    effectivePlanId = pickHighestActivePlan(personalSub ? [personalSub] : []);
+  }
+
   const decision = evaluateCreatorStudioAccess({
     accountStatus: user.accountStatus,
     roles: user.roles,

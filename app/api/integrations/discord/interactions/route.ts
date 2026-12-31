@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { db, isDatabaseConfigured } from '@/src/db/index.ts';
-import { communities, communityEvents, issues, servers } from '@/src/db/schema.ts';
+import { communities, communityEvents, fivemHeartbeats, fixVerifications, issues, servers } from '@/src/db/schema.ts';
+import { resolvePublicServerState } from '@/src/lib/community-board.ts';
 import {
   evaluateSlashCommandAuthorization,
   SIDEQUEST_DISCORD_COMMANDS,
@@ -19,7 +20,7 @@ import {
   SecurityError,
   securityErrorResponse,
 } from '@/src/lib/security/index.ts';
-import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, notInArray, sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 const MAX_INTERACTION_BYTES = 256_000;
@@ -45,6 +46,33 @@ function reply(content: string, ephemeral = true) {
       content: content.slice(0, 1900),
       allowed_mentions: { parse: [] },
       ...(ephemeral ? { flags: EPHEMERAL_FLAG } : {}),
+    },
+  });
+}
+
+function replyWithBoardEmbed(params: {
+  title: string;
+  description: string;
+  url: string;
+  fields: Array<{ name: string; value: string; inline?: boolean }>;
+}) {
+  return NextResponse.json({
+    type: 4,
+    data: {
+      content: '',
+      embeds: [
+        {
+          title: params.title.slice(0, 256),
+          description: params.description.slice(0, 3500),
+          url: params.url,
+          fields: params.fields.slice(0, 8).map((f) => ({
+            name: f.name.slice(0, 256),
+            value: f.value.slice(0, 900),
+            inline: Boolean(f.inline),
+          })),
+        },
+      ],
+      allowed_mentions: { parse: [] },
     },
   });
 }
@@ -190,17 +218,37 @@ export async function POST(req: NextRequest) {
         true
       );
     }
-    const [srv] = await db
-      .select({
-        id: servers.id,
-        name: servers.name,
-        availability: servers.availability,
-        framework: servers.framework,
-        artifactVersion: servers.artifactVersion,
-      })
-      .from(servers)
-      .where(eq(servers.ownerId, linkedCommunity.ownerId))
-      .limit(1);
+    const mappedServerId = Number((linkedCommunity.discordConfig as Record<string, unknown> | null)?.serverId || 0);
+    const srvRows = mappedServerId > 0
+      ? await db
+          .select({
+            id: servers.id,
+            name: servers.name,
+            availability: servers.availability,
+            framework: servers.framework,
+            artifactVersion: servers.artifactVersion,
+          })
+          .from(servers)
+          .where(and(eq(servers.id, mappedServerId), eq(servers.ownerId, linkedCommunity.ownerId)))
+          .limit(1)
+      : await db
+          .select({
+            id: servers.id,
+            name: servers.name,
+            availability: servers.availability,
+            framework: servers.framework,
+            artifactVersion: servers.artifactVersion,
+          })
+          .from(servers)
+          .where(eq(servers.ownerId, linkedCommunity.ownerId))
+          .limit(2);
+    if (mappedServerId <= 0 && srvRows.length > 1) {
+      return reply(
+        `Community **${linkedCommunity.name}** owner manages multiple FiveM servers. Set an explicit \`serverId\` in Discord settings at ${origin}/integrations to avoid showing the wrong server.`,
+        true
+      );
+    }
+    const srv = srvRows[0];
     if (!srv) {
       return reply(`Community **${linkedCommunity.name}** is linked. No FiveM server is attached yet.`, false);
     }
@@ -208,6 +256,117 @@ export async function POST(req: NextRequest) {
       `**${linkedCommunity.name}** · Server: **${srv.name}**\nAvailability: \`${srv.availability}\` · Framework: \`${srv.framework}\` · Artifact: \`${srv.artifactVersion}\``,
       false
     );
+  }
+
+  if (subcommand === 'board') {
+    if (!linkedCommunity || linkedCommunity.visibility !== 'public') {
+      return reply('This public Community Trust Board is not configured.', true);
+    }
+    const linkedServerId = Number(linkedCommunity.discordConfig?.linkedServerId || 0);
+    if (!linkedServerId) {
+      return reply(
+        'Choose the FiveM server linked to this Discord community in SIDEQUEST Integrations (never auto-selects your first server).',
+        true
+      );
+    }
+    const [srv] = await db
+      .select()
+      .from(servers)
+      .where(
+        and(
+          eq(servers.id, linkedServerId),
+          eq(servers.publicStatusEnabled, true),
+          eq(servers.isDemoData, false)
+        )
+      )
+      .limit(1);
+    if (!srv) {
+      return reply('The linked server is unavailable or private.', true);
+    }
+
+    const recentHeartbeats = await db
+      .select()
+      .from(fivemHeartbeats)
+      .where(eq(fivemHeartbeats.serverId, srv.id))
+      .orderBy(desc(fivemHeartbeats.receivedAt))
+      .limit(5);
+    const latestRealHeartbeat =
+      recentHeartbeats.find((hb) => {
+        const meta = hb.metadata && typeof hb.metadata === 'object' ? (hb.metadata as Record<string, unknown>) : {};
+        return meta.authSource !== 'owner_diagnostic' && meta.source !== 'owner_diagnostic';
+      }) || null;
+
+    const serverState = resolvePublicServerState(
+      latestRealHeartbeat
+        ? {
+            receivedAt: latestRealHeartbeat.receivedAt,
+            status: latestRealHeartbeat.status,
+            errorMessage: latestRealHeartbeat.errorMessage,
+            metadata: latestRealHeartbeat.metadata,
+          }
+        : null
+    );
+
+    const publicIssues = await db
+      .select({
+        referenceCode: issues.referenceCode,
+        title: issues.title,
+        status: issues.status,
+      })
+      .from(issues)
+      .where(
+        and(
+          eq(issues.serverId, srv.id),
+          eq(issues.isPublic, true),
+          notInArray(issues.status, ['Resolved', 'Duplicate', "Won't Fix"])
+        )
+      )
+      .orderBy(desc(issues.createdAt))
+      .limit(3);
+
+    const [{ verifiedCount }] = await db
+      .select({ verifiedCount: sql<number>`count(*)::int` })
+      .from(fixVerifications)
+      .where(
+        and(
+          eq(fixVerifications.serverId, srv.id),
+          eq(fixVerifications.verificationType, 'player_confirmed')
+        )
+      );
+
+    const boardUrl = `${origin}/community/${linkedCommunity.slug}/board`;
+    const fields: Array<{ name: string; value: string; inline?: boolean }> = [
+      { name: 'FXServer', value: serverState.state, inline: true },
+      {
+        name: 'Last heartbeat',
+        value: serverState.ageSeconds === null ? 'Unknown' : `${serverState.ageSeconds}s ago`,
+        inline: true,
+      },
+      { name: 'Player Verified Fixes', value: `${verifiedCount}`, inline: true },
+      {
+        name: 'FIXLOOP',
+        value:
+          publicIssues.length > 0
+            ? publicIssues.map((i) => `• ${i.referenceCode}: ${i.title.slice(0, 60)} (${i.status})`).join('\n')
+            : 'No open public reports.',
+      },
+      { name: 'Board', value: boardUrl },
+    ];
+
+    if (serverState.state === 'ONLINE' && latestRealHeartbeat) {
+      fields.splice(2, 0, {
+        name: 'Players (last sample)',
+        value: `${latestRealHeartbeat.playerCount}/${latestRealHeartbeat.maxPlayers}`,
+        inline: true,
+      });
+    }
+
+    return replyWithBoardEmbed({
+      title: `${linkedCommunity.name} — Community Trust Board`,
+      description: `${srv.name} · ${serverState.label}`,
+      url: boardUrl,
+      fields,
+    });
   }
 
   if (subcommand === 'issue') {
@@ -233,14 +392,19 @@ export async function POST(req: NextRequest) {
     const recent = await db
       .select({ referenceCode: issues.referenceCode, status: issues.status })
       .from(issues)
-      .where(eq(issues.isPublic, true))
+      .where(
+        and(
+          eq(issues.isPublic, true),
+          notInArray(issues.status, ['Resolved', 'Duplicate', "Won't Fix"])
+        )
+      )
       .orderBy(desc(issues.createdAt))
       .limit(5);
     if (recent.length === 0) {
-      return reply(`No public FIXLOOP issues yet. Visit ${origin}/fixloop`, false);
+      return reply(`No open public FIXLOOP issues right now. Browse all at ${origin}/fixloop`, false);
     }
     const lines = recent.map((r) => `• \`${r.referenceCode}\` — ${r.status}`).join('\n');
-    return reply(`**Recent Public FIXLOOP Issues**\n${lines}\n${origin}/fixloop`, false);
+    return reply(`**Open Public FIXLOOP Incidents**\n${lines}\n${origin}/fixloop`, false);
   }
 
   if (subcommand === 'event') {
@@ -251,7 +415,7 @@ export async function POST(req: NextRequest) {
       return reply(`Events for **${linkedCommunity.name}** are private. Manage them at ${origin}/communities`, true);
     }
     const upcoming = await db
-      .select({ title: communityEvents.title, startsAt: communityEvents.startsAt })
+      .select({ id: communityEvents.id, title: communityEvents.title, startsAt: communityEvents.startsAt })
       .from(communityEvents)
       .where(
         and(
@@ -265,13 +429,13 @@ export async function POST(req: NextRequest) {
       return reply(`No upcoming public events scheduled for **${linkedCommunity.name}**.`, true);
     }
     return reply(
-      `**Upcoming Event — ${linkedCommunity.name}**\n${upcoming[0].title}\nStarts: ${upcoming[0].startsAt.toISOString()}\n${origin}/communities`,
+      `**Upcoming Event — ${linkedCommunity.name}**\n${upcoming[0].title}\nStarts: ${upcoming[0].startsAt.toISOString()}\nRSVP: ${origin}/communities?community=${linkedCommunity.id}&event=${upcoming[0].id}`,
       false
     );
   }
 
   if (subcommand === 'creator') {
-    return reply(`Browse verified SIDEQUEST creators and live Twitch states at ${origin}/creators`, false);
+    return reply(`Creator directory shortcut (not live-filtered by guild): ${origin}/creators`, false);
   }
 
   if (subcommand === 'report') {
@@ -285,11 +449,19 @@ export async function POST(req: NextRequest) {
     if (summary.length < 6) {
       return reply('Provide a short bug summary (at least 6 characters).', true);
     }
-    const [srv] = await db
-      .select({ id: servers.id })
-      .from(servers)
-      .where(eq(servers.ownerId, linkedCommunity.ownerId))
-      .limit(1);
+    const mappedReportServerId = Number((linkedCommunity.discordConfig as Record<string, unknown> | null)?.serverId || 0);
+    const srvRows = mappedReportServerId > 0
+      ? await db
+          .select({ id: servers.id })
+          .from(servers)
+          .where(and(eq(servers.id, mappedReportServerId), eq(servers.ownerId, linkedCommunity.ownerId)))
+          .limit(1)
+      : await db
+          .select({ id: servers.id })
+          .from(servers)
+          .where(eq(servers.ownerId, linkedCommunity.ownerId))
+          .limit(1);
+    const srv = srvRows[0];
     const refCode = `SQ-${crypto.randomInt(100000, 999999)}`;
     const trackingToken = crypto.randomBytes(16).toString('hex');
     const reporterLabel = String(member.user?.username || 'Discord User').slice(0, 64);

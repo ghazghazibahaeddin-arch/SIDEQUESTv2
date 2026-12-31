@@ -1,5 +1,46 @@
 import type { BillingWorkspaceScope, PlanId } from './billing/catalog.ts';
-import type { NavSection, WorkspaceId } from '../types/platform.ts';
+import type {
+  NavSection,
+  OrganizationType,
+  TenantContext,
+  TenantOption,
+  TenantType,
+  WorkspaceId,
+} from '../types/platform.ts';
+
+export type { OrganizationType, TenantContext, TenantOption, TenantType };
+
+export const ALLOWED_ORGANIZATION_TYPES: ReadonlyArray<OrganizationType> = [
+  'server_network',
+  'dev_studio',
+  'asset_studio',
+  'creator_team',
+  'managed_provider',
+  'community_org',
+] as const;
+
+export const ORGANIZATION_OWNER_ROLE_MAP: Readonly<Record<OrganizationType, string>> = {
+  server_network: 'Server Owner',
+  dev_studio: 'Developer',
+  asset_studio: '3D Artist',
+  creator_team: 'Creator',
+  managed_provider: 'Managed Provider',
+  community_org: 'Community Owner',
+};
+
+export function isValidOrganizationType(value: unknown): value is OrganizationType {
+  return (
+    typeof value === 'string' &&
+    (ALLOWED_ORGANIZATION_TYPES as ReadonlyArray<string>).includes(value)
+  );
+}
+
+export function getOrganizationOwnerRole(orgType: string | null | undefined): string {
+  if (isValidOrganizationType(orgType)) {
+    return ORGANIZATION_OWNER_ROLE_MAP[orgType];
+  }
+  return 'Server Owner';
+}
 
 export interface WorkspaceDefinition {
   id: WorkspaceId;
@@ -11,6 +52,7 @@ export interface WorkspaceDefinition {
   userTypesAr: string;
   billingScope: BillingWorkspaceScope;
   primaryPlanId: PlanId;
+  /** Catalog reference label (NOT the caller's live subscribed plan). */
   planLabelEn: string;
   planLabelAr: string;
   /** Integration keys from `/api/integrations/status` belonging exclusively to this workspace context. */
@@ -196,7 +238,176 @@ export function getVisibleWorkspacesForRoles(roles: string[] | null | undefined)
   return WORKSPACE_REGISTRY.filter((w) => w.id !== 'admin' || isStaff);
 }
 
+export const WORKSPACE_REQUIRED_ROLES: Readonly<Record<WorkspaceId, ReadonlyArray<string>>> = {
+  player: [],
+  server_os: ['Server Owner', 'Server Admin', 'Server Staff'],
+  creator_hub: ['Creator', 'Streamer'],
+  developer_workbench: ['Developer', 'Developer Team Member'],
+  community_os: ['Community Owner', 'Community Moderator'],
+  asset_studio: ['3D Artist', 'Asset Team Member'],
+  managed_ops: ['Managed Provider', 'Support Agent', 'Enterprise Owner'],
+  admin: ['SIDEQUEST Moderator', 'SIDEQUEST Administrator'],
+};
+
+export interface WorkspaceEligibility {
+  eligible: boolean;
+  accessState: 'active' | 'preview_only' | 'restricted';
+  requiredRoles: ReadonlyArray<string>;
+  reasonEn: string | null;
+  reasonAr: string | null;
+}
+
+/**
+ * Evaluates whether the caller holds a role granting full entry into a workspace mode
+ * versus viewing it as preview-only (non-admin modes) or restricted (admin mode).
+ * Server-side API routes remain the authoritative permission boundary.
+ */
+export function getWorkspaceEligibility(
+  wsId: WorkspaceId,
+  roles: string[] | null | undefined,
+  options?: { isSignedIn?: boolean }
+): WorkspaceEligibility {
+  const normalizedRoles = Array.isArray(roles) ? roles : [];
+  const isStaff = normalizedRoles.some(
+    (r) => r === 'SIDEQUEST Moderator' || r === 'SIDEQUEST Administrator'
+  );
+  const requiredRoles = WORKSPACE_REQUIRED_ROLES[wsId] ?? [];
+
+  if (wsId === 'admin') {
+    if (isStaff) {
+      return { eligible: true, accessState: 'active', requiredRoles, reasonEn: null, reasonAr: null };
+    }
+    return {
+      eligible: false,
+      accessState: 'restricted',
+      requiredRoles,
+      reasonEn: 'Staff role required (Moderator or Administrator).',
+      reasonAr: 'يتطلب صلاحية طاقم المنصة (مشرف أو مدير).',
+    };
+  }
+
+  if (wsId === 'player' || isStaff) {
+    return { eligible: true, accessState: 'active', requiredRoles, reasonEn: null, reasonAr: null };
+  }
+
+  const hasMatchingRole = requiredRoles.some((role) => normalizedRoles.includes(role));
+  if (hasMatchingRole) {
+    return { eligible: true, accessState: 'active', requiredRoles, reasonEn: null, reasonAr: null };
+  }
+
+  const roleList = requiredRoles.slice(0, 2).join(' / ');
+  const signedIn = options?.isSignedIn ?? normalizedRoles.length > 0;
+  return {
+    eligible: false,
+    accessState: 'preview_only',
+    requiredRoles,
+    reasonEn: signedIn
+      ? `Preview only — requires ${roleList} role or owned entity.`
+      : `Preview only — sign in with ${roleList} access to manage.`,
+    reasonAr: signedIn
+      ? `معاينة فقط — يتطلب دور ${roleList} أو كياناً مملوكاً.`
+      : `معاينة فقط — سجّل الدخول بصلاحية ${roleList} للإدارة.`,
+  };
+}
+
+export function getWorkspacesWithEligibility(
+  roles: string[] | null | undefined,
+  options?: { isSignedIn?: boolean }
+): Array<{ definition: WorkspaceDefinition; eligibility: WorkspaceEligibility }> {
+  return getVisibleWorkspacesForRoles(roles).map((definition) => ({
+    definition,
+    eligibility: getWorkspaceEligibility(definition.id, roles, options),
+  }));
+}
+
 export function getWorkspaceDisplayName(ws: WorkspaceId, locale: 'en' | 'ar'): string {
   const def = getWorkspaceDef(ws);
   return locale === 'ar' ? def.labelAr : def.labelEn;
 }
+
+export const VALID_TENANT_TYPES: ReadonlyArray<TenantType> = [
+  'personal',
+  'organization',
+  'server',
+  'community',
+] as const;
+
+export function isValidTenantType(value: unknown): value is TenantType {
+  return typeof value === 'string' && (VALID_TENANT_TYPES as ReadonlyArray<string>).includes(value);
+}
+
+/**
+ * Parses an explicit tenant context from URLSearchParams (`tenantType`/`tenantId`,
+ * with backwards-compatible fallback to `workspaceType`/`workspaceId`).
+ * Never auto-selects an arbitrary organization/server/community when ID is missing.
+ */
+export function parseTenantContextFromParams(params: URLSearchParams): TenantContext | null {
+  const rawType = (params.get('tenantType') || params.get('workspaceType') || '').trim().toLowerCase();
+  if (!isValidTenantType(rawType)) return null;
+  if (rawType === 'personal') {
+    const rawId = Number(params.get('tenantId') || params.get('workspaceId') || '');
+    return { type: 'personal', id: Number.isInteger(rawId) && rawId > 0 ? rawId : null };
+  }
+  const rawId = Number(params.get('tenantId') || params.get('workspaceId') || '');
+  const id = Number.isInteger(rawId) && rawId > 0 ? rawId : null;
+  return { type: rawType, id };
+}
+
+/**
+ * Resolves a tenant selection against a user's verified tenant list WITHOUT ever picking the first
+ * entity automatically when multiple entities match a non-personal scope.
+ */
+export function resolveExplicitTenantSelection<
+  T extends { workspaceType: TenantType; workspaceId: number }
+>(
+  tenants: ReadonlyArray<T>,
+  requestedScope: TenantType,
+  requestedId: number | null
+): {
+  status: 'resolved' | 'selection_required' | 'not_found';
+  tenant: T | null;
+  options: T[];
+} {
+  const matching = tenants.filter((t) => t.workspaceType === requestedScope);
+  if (requestedScope === 'personal') {
+    const personal = matching[0] ?? null;
+    return personal
+      ? { status: 'resolved', tenant: personal, options: matching }
+      : { status: 'not_found', tenant: null, options: [] };
+  }
+
+  if (requestedId && requestedId > 0) {
+    const exact = matching.find((t) => t.workspaceId === requestedId) ?? null;
+    return exact
+      ? { status: 'resolved', tenant: exact, options: matching }
+      : { status: 'not_found', tenant: null, options: matching };
+  }
+
+  if (matching.length === 1) {
+    return { status: 'resolved', tenant: matching[0], options: matching };
+  }
+  if (matching.length > 1) {
+    return { status: 'selection_required', tenant: null, options: matching };
+  }
+  return { status: 'not_found', tenant: null, options: [] };
+}
+
+/**
+ * Builds a `/billing` href carrying BOTH `workspace` (UX mode) AND explicit `tenantType`/`tenantId`
+ * (when a specific tenant entity is selected) so Billing never guesses the tenant.
+ */
+export function buildBillingHref(
+  workspaceMode: WorkspaceId,
+  tenantContext?: TenantContext | null
+): string {
+  const params = new URLSearchParams();
+  params.set('workspace', workspaceMode);
+  if (tenantContext) {
+    params.set('tenantType', tenantContext.type);
+    if (tenantContext.type !== 'personal' && tenantContext.id && tenantContext.id > 0) {
+      params.set('tenantId', String(tenantContext.id));
+    }
+  }
+  return `/billing?${params.toString()}`;
+}
+

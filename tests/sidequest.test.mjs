@@ -242,13 +242,13 @@ test('Clip Studio SRT helper normalizes timestamps and formats dynamic bilingual
 
   assert.equal(normalizeSrtTimestamp('00:01:12'), '00:01:12,000');
   assert.equal(normalizeSrtTimestamp('01:12.500'), '00:01:12,500');
-  assert.equal(normalizeSrtTimestamp('invalid-ts'), '00:00:00,000');
+  assert.equal(normalizeSrtTimestamp('invalid-ts'), null);
   assert.equal(normalizeSrtTimestamp('00:01:12.500'), '00:01:12,500');
 
   const cues = defaultCaptionsForLanguage('Arabic & English Subtitles', 'Drift Run');
   assert.equal(cues.length, 2);
   const srt = formatSrtFromCues(cues);
-  assert.match(srt, /1\n00:00:00,000 --> 00:00:04,500\nDrift Run \| لحظة مميزة/);
+  assert.match(srt, /1\n00:00:00,000 --> 00:00:04,500\nDrift Run \| مسودة لقطة/);
   assert.match(srt, /2\n00:00:04,500 --> 00:00:09,000/);
 });
 

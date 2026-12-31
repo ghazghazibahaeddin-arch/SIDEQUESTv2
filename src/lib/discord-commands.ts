@@ -72,6 +72,14 @@ export const SIDEQUEST_DISCORD_COMMANDS: DiscordSlashCommandDef[] = [
     ephemeral: true,
     requiresManager: true,
   },
+  {
+    name: 'sq',
+    subcommand: 'board',
+    descriptionEn: 'Post the verified community and FiveM status board.',
+    descriptionAr: 'نشر لوحة حالة المجتمع وسيرفر FiveM الموثقة.',
+    ephemeral: false,
+    requiresManager: true,
+  },
 ];
 
 export const DISCORD_CHANNEL_PURPOSES = [
@@ -88,7 +96,6 @@ export const DISCORD_BOT_PERMISSION_DISCLOSURE = [
   { bit: 'VIEW_CHANNEL (0x400)', en: 'Read selected text channels', ar: 'قراءة القنوات النصية المختارة' },
   { bit: 'SEND_MESSAGES (0x800)', en: 'Post announcements & status replies', ar: 'نشر الإعلانات وردود الحالة' },
   { bit: 'EMBED_LINKS (0x4000)', en: 'Format rich FIXLOOP & event cards', ar: 'تنسيق بطاقات FIXLOOP والفعاليات' },
-  { bit: 'MANAGE_ROLES (0x10000000)', en: 'Optional opt-in role sync (never auto-grants admin)', ar: 'مزامنة أدوار اختيارية فقط (لا يمنح صلاحيات إدارة أبداً)' },
 ];
 
 export function evaluateSlashCommandAuthorization(params: {

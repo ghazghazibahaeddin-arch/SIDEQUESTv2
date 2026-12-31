@@ -23,10 +23,12 @@ export interface DistributionDeliveryResult {
 
 export function aggregateDistributionStatus(
   deliveries: DistributionDeliveryResult[]
-): 'published' | 'partial' | 'failed' {
+): 'published' | 'partial' | 'action_required' | 'failed' {
   if (deliveries.length === 0) return 'failed';
   const okCount = deliveries.filter((d) => d.status === 'Published').length;
+  const failCount = deliveries.filter((d) => d.status === 'Failed').length;
   if (okCount === deliveries.length) return 'published';
+  if (okCount === 0 && failCount === 0) return 'action_required';
   if (okCount === 0) return 'failed';
   return 'partial';
 }

@@ -267,6 +267,8 @@ export async function POST(req: NextRequest) {
           lastQaReport: hasRealBlenderQa
             ? {
                 qaSource: 'blender_bpy',
+                attestationLevel: 'client_reported_unverified',
+                artifactSha256: stored.sha256,
                 passed: qaErrors.length === 0,
                 checkedAt: new Date().toISOString(),
                 blenderVersion: typeof qaSummary.blenderVersion === 'string' ? qaSummary.blenderVersion : '4.2.0',
@@ -287,6 +289,10 @@ export async function POST(req: NextRequest) {
 
       return row;
     });
+    // Item #35: DB transaction committed! Never delete the stored blob if subsequent reviews/notifications fail.
+    if (!replayRejected && created) {
+      uploadedStoragePath = '';
+    }
 
     if (replayRejected || !created) {
       await removeStoredAsset(stored.storagePath).catch(() => {});
@@ -297,69 +303,73 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await db.insert(assetReviews).values({
-      assetProjectId: proj.id,
-      versionId: created.id,
-      authorId: userId,
-      decision: 'version_uploaded',
-      comment: releaseNotes || `Uploaded ${stored.safeFileName} (v${version}, SHA-256 ${stored.sha256.slice(0, 12)}...).`,
-      qaSnapshot: qaSummary,
-    });
+    try {
+      await db.insert(assetReviews).values({
+        assetProjectId: proj.id,
+        versionId: created.id,
+        authorId: userId,
+        decision: 'version_uploaded',
+        comment: releaseNotes || `Uploaded ${stored.safeFileName} (v${version}, SHA-256 ${stored.sha256.slice(0, 12)}...).`,
+        qaSnapshot: qaSummary,
+      });
 
-    // Notify collaborators & open FIXLOOP asset issue reporters
-    const collabs = await db
-      .select({ userId: assetCollaborators.userId })
-      .from(assetCollaborators)
-      .where(eq(assetCollaborators.assetProjectId, proj.id));
-    const notifyUsers = new Set<number>([proj.ownerId, ...collabs.map((c) => c.userId)]);
-    notifyUsers.delete(userId);
-    if (notifyUsers.size > 0) {
-      await db.insert(notifications).values(
-        Array.from(notifyUsers).map((uid) => ({
-          userId: uid,
-          type: 'asset_version_uploaded',
-          title: `New asset version uploaded: ${proj.name} v${version}`,
-          body: `${stored.safeFileName} stored privately (${stored.sha256.slice(0, 10)}...) — ready for review.`,
-          linkPath: '/workspace?tab=assets',
-        }))
-      );
-    }
-
-    const openAssetIssues = await db
-      .select({ id: issues.id, referenceCode: issues.referenceCode, reporterUserId: issues.reporterUserId })
-      .from(issues)
-      .where(and(eq(issues.assetProjectId, proj.id), ne(issues.status, 'Resolved')));
-    const reporterIds = new Set<number>();
-    for (const iss of openAssetIssues) {
-      if (iss.reporterUserId && iss.reporterUserId !== userId) {
-        reporterIds.add(iss.reporterUserId);
+      // Notify collaborators & open FIXLOOP asset issue reporters
+      const collabs = await db
+        .select({ userId: assetCollaborators.userId })
+        .from(assetCollaborators)
+        .where(eq(assetCollaborators.assetProjectId, proj.id));
+      const notifyUsers = new Set<number>([proj.ownerId, ...collabs.map((c) => c.userId)]);
+      notifyUsers.delete(userId);
+      if (notifyUsers.size > 0) {
+        await db.insert(notifications).values(
+          Array.from(notifyUsers).map((uid) => ({
+            userId: uid,
+            type: 'asset_version_uploaded',
+            title: `New asset version uploaded: ${proj.name} v${version}`,
+            body: `${stored.safeFileName} stored privately (${stored.sha256.slice(0, 10)}...) — ready for review.`,
+            linkPath: '/workspace?tab=assets',
+          }))
+        );
       }
-    }
-    if (reporterIds.size > 0) {
-      await db.insert(notifications).values(
-        Array.from(reporterIds).map((uid) => ({
-          userId: uid,
-          type: 'fixloop_asset_update',
-          title: `${proj.name} uploaded v${version} for open FIXLOOP issue`,
-          body: releaseNotes.slice(0, 140) || `New package ${stored.safeFileName} uploaded for verification.`,
-          linkPath: '/fixloop',
-        }))
-      );
-    }
 
-    await recordAuditLog({
-      actorUserId: userId,
-      action: 'BLENDER_ASSET_UPLOADED',
-      targetType: 'blender_asset_version',
-      targetId: String(created.id),
-      metadata: {
-        projectId: proj.id,
-        fileName: stored.safeFileName,
-        sha256: stored.sha256,
-        sizeBytes: stored.sizeBytes,
-        storageBackend: stored.backend,
-      },
-    });
+      const openAssetIssues = await db
+        .select({ id: issues.id, referenceCode: issues.referenceCode, reporterUserId: issues.reporterUserId })
+        .from(issues)
+        .where(and(eq(issues.assetProjectId, proj.id), ne(issues.status, 'Resolved')));
+      const reporterIds = new Set<number>();
+      for (const iss of openAssetIssues) {
+        if (iss.reporterUserId && iss.reporterUserId !== userId) {
+          reporterIds.add(iss.reporterUserId);
+        }
+      }
+      if (reporterIds.size > 0) {
+        await db.insert(notifications).values(
+          Array.from(reporterIds).map((uid) => ({
+            userId: uid,
+            type: 'fixloop_asset_update',
+            title: `${proj.name} uploaded v${version} for open FIXLOOP issue`,
+            body: releaseNotes.slice(0, 140) || `New package ${stored.safeFileName} uploaded for verification.`,
+            linkPath: '/fixloop',
+          }))
+        );
+      }
+
+      await recordAuditLog({
+        actorUserId: userId,
+        action: 'BLENDER_ASSET_UPLOADED',
+        targetType: 'blender_asset_version',
+        targetId: String(created.id),
+        metadata: {
+          projectId: proj.id,
+          fileName: stored.safeFileName,
+          sha256: stored.sha256,
+          sizeBytes: stored.sizeBytes,
+          storageBackend: stored.backend,
+        },
+      });
+    } catch (postCommitErr) {
+      console.error('Blender upload post-commit side effect error (version retained):', postCommitErr);
+    }
 
     const origin = resolveRequestOrigin(req);
     return NextResponse.json(

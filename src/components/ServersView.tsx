@@ -33,6 +33,8 @@ import { auditServerCfg, type ServerCfgAuditResult } from '../lib/fivem-parser';
 import { evaluateServerStackAdvisories } from '../lib/integration-utils';
 import { t } from '../lib/i18n';
 import { GroupedBarChart } from './AnalyticsCharts';
+import { RestartReadinessCard } from './fivem/RestartReadinessCard';
+import { SquadPassCreatorCard } from './player/SquadPassCreatorCard';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { isValidSemVer } from '../lib/semver';
 
@@ -1912,6 +1914,16 @@ export function ServersView({
                   <span className="text-slate-500">Last Heartbeat</span>
                   <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate">{lastHeartbeatDisplay}</span>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4">
+                <RestartReadinessCard serverId={activeServer.id} />
+                <SquadPassCreatorCard
+                  serverId={activeServer.id}
+                  serverName={activeServer.name}
+                  publicStatusEnabled={Boolean(activeServer.publicStatusEnabled)}
+                  isDemoData={Boolean(activeServer.isDemoData)}
+                />
               </div>
 
               {liveConnStatus && (

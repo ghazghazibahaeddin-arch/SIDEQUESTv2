@@ -2313,6 +2313,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
   key: string;
   name: string;
   category: string;
+  scopeLevel: 'account' | 'entity' | 'hybrid';
+  scopeDisclosure: string;
   scopes: string[];
   privacyNote: string;
 }[] = [
@@ -2320,6 +2322,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'youtube_oauth',
     name: 'YouTube Channel',
     category: 'Creator Hub',
+    scopeLevel: 'account',
+    scopeDisclosure: 'Account-level connection shared across all workspace modes.',
     scopes: ['Read-only channel & uploads'],
     privacyNote:
       'Connects your YouTube channel and uploads to Creator Hub. Upload your own .srt/.vtt subtitle files for timestamped search.',
@@ -2328,6 +2332,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'discord_oauth',
     name: 'Discord OAuth2',
     category: 'Identity & Guild Sync',
+    scopeLevel: 'account',
+    scopeDisclosure: 'Account-level connection shared across all workspace modes.',
     scopes: ['identify', 'email', 'guilds'],
     privacyNote: 'Reads Discord identity and guild membership. Never stores passwords or posts messages without explicit webhook configuration.',
   },
@@ -2335,6 +2341,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'github_oauth',
     name: 'GitHub OAuth',
     category: 'Developer Workbench',
+    scopeLevel: 'account',
+    scopeDisclosure: 'Account-level connection shared across all workspace modes.',
     scopes: ['read:user', 'user:email', 'public_repo'],
     privacyNote: 'Reads GitHub identity and syncs tagged releases and public issues for linked FiveM resources.',
   },
@@ -2342,6 +2350,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'twitch_oauth',
     name: 'Twitch OAuth',
     category: 'Creator Hub',
+    scopeLevel: 'account',
+    scopeDisclosure: 'Account-level connection shared across all workspace modes.',
     scopes: ['user:read:email'],
     privacyNote: 'Verifies Twitch creator profile, live stream state, and channel clips.',
   },
@@ -2349,6 +2359,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'discord_webhook',
     name: 'Discord Webhook Automation',
     category: 'Server & FIXLOOP Relay',
+    scopeLevel: 'hybrid',
+    scopeDisclosure: 'Stored on your account with optional server target configuration.',
     scopes: ['webhook.incoming'],
     privacyNote: 'Posts explicit embed alerts to your chosen Discord webhook URL for critical FIXLOOP issues and /sqreport events.',
   },
@@ -2356,6 +2368,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'fivem_resource',
     name: 'FiveM Server Resource (/sqreport)',
     category: 'FXServer Runtime',
+    scopeLevel: 'entity',
+    scopeDisclosure: 'Entity-scoped per FiveM server you own or belong to.',
     scopes: ['heartbeat', 'report.submit', 'case.lookup'],
     privacyNote: 'HMAC/API-key authenticated server-to-server resource integration running inside FXServer.',
   },
@@ -2363,6 +2377,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'obs_bridge',
     name: 'OBS Studio Bridge Desktop App',
     category: 'Streaming Telemetry',
+    scopeLevel: 'account',
+    scopeDisclosure: 'Account-level desktop pairing shared across workspace modes.',
     scopes: ['pairing.code', 'overlay.browser_source'],
     privacyNote: 'Local OBS Studio 28+ WebSocket companion pushing verified campaign standings and live overlays.',
   },
@@ -2370,6 +2386,8 @@ const SIGNED_OUT_INTEGRATION_CATALOG: {
     key: 'blender_connect',
     name: 'Blender 4.2+ Extension',
     category: '3D Asset Studio',
+    scopeLevel: 'account',
+    scopeDisclosure: 'Account-level PKCE session shared across workspace modes.',
     scopes: ['Device sign-in', 'Asset QA', 'Draft upload'],
     privacyNote: 'Pairs Blender 4.2+ to run mesh/LOD checks and upload private or approved 3D asset drafts.',
   },
@@ -3055,8 +3073,8 @@ export function SettingsView({
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {isAr
-                ? 'لكل دور مساحة عمل مستقلة بتكاملاتها وباقتها الخاصة. بدّل المساحة لعرض الربط المناسب لكل نشاط (مثلاً FiveM منفصلة عن YouTube Creator).'
-                : 'Each role runs in its own separate workspace with dedicated connections and billing. Switch workspaces anytime (e.g. FiveM Server OS separate from Creator Hub).'}
+                ? 'أوضاع المساحة تقوم بتصفية الواجهة فقط؛ معظم اتصالات OAuth وتطبيقات سطح المكتب تُحفظ على مستوى الحساب وتُشارك عبر الأوضاع، بينما مفاتيح FiveM والفوترة تُطبّق على مستوى الكيان (السيرفر/المؤسسة/المجتمع).'
+                : 'Workspace modes filter the interface; most OAuth and desktop pairings are account-level (shared across modes), while FiveM keys and billing apply per active entity (server/organization/community).'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -3171,12 +3189,20 @@ export function SettingsView({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-semibold text-slate-900 dark:text-white truncate">{item.name}</p>
-                      <p className="text-[11px] text-slate-500">{item.category}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {item.category} ·{' '}
+                        {item.scopeLevel === 'entity'
+                          ? isAr ? 'نطاق الكيان' : 'Entity-scoped'
+                          : item.scopeLevel === 'hybrid'
+                          ? isAr ? 'حساب + هدف سيرفر' : 'Account + Target'
+                          : isAr ? 'نطاق الحساب' : 'Account-level'}
+                      </p>
                     </div>
                     <span className="text-[11px] font-medium text-slate-500 shrink-0">
                       {isAr ? 'يتطلب تسجيل الدخول' : 'Sign-In Required'}
                     </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.scopeDisclosure}</p>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400">{item.privacyNote}</p>
                 </div>
               ))}
@@ -3208,7 +3234,18 @@ export function SettingsView({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-semibold text-slate-900 dark:text-white truncate">{item.name}</p>
-                      <p className="text-[11px] text-slate-500">{item.category}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {item.category}
+                        {item.scopeLevel
+                          ? ` · ${
+                              item.scopeLevel === 'entity'
+                                ? isAr ? 'نطاق الكيان' : 'Entity-scoped'
+                                : item.scopeLevel === 'hybrid'
+                                ? isAr ? 'حساب + هدف سيرفر' : 'Account + Target'
+                                : isAr ? 'نطاق الحساب' : 'Account-level'
+                            }`
+                          : ''}
+                      </p>
                     </div>
                     <span className={`inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase shrink-0 ${stateClass}`}>
                       {item.state === 'connected' ? (
@@ -3246,6 +3283,10 @@ export function SettingsView({
                     <p className="font-mono text-[11px] text-slate-500 truncate">
                       Scopes: {item.scopes.join(', ')}
                     </p>
+                  )}
+
+                  {item.scopeDisclosure && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.scopeDisclosure}</p>
                   )}
 
                   <p className="text-[11px] text-slate-600 dark:text-slate-400">{item.privacyNote}</p>

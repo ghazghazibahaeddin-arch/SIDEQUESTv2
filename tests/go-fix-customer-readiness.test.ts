@@ -425,7 +425,7 @@ describe('GO FIX — Deep Hardening Batch 1–3 Verification', () => {
 
     const billingSrc = readSource('app/api/billing/route.ts');
     assert.ok(billingSrc.includes('idempotencyKey'));
-    assert.ok(billingSrc.includes('verifyPlanVariantPrice('));
+    assert.ok(billingSrc.includes('verifyPlanVariantSnapshot(') || billingSrc.includes('verifyPlanVariantPrice('));
 
     const webhookSrc = readSource('app/api/billing/webhook/whop/route.ts');
     assert.ok(webhookSrc.includes('billingMembershipCancellations'));

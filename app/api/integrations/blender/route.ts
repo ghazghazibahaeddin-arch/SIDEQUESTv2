@@ -16,6 +16,7 @@ import { recordAuditLog } from '@/src/lib/auth.ts';
 import { authenticateBlenderOrWebUser } from '@/src/lib/blender-auth.ts';
 import { createSignedUploadToken } from '@/src/lib/crypto-vault.ts';
 import { resolveRequestOrigin } from '@/src/lib/oauth.ts';
+import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
 import {
   ASSET_COLLABORATOR_ROLES,
   canAdminAssetProject,
@@ -267,6 +268,20 @@ export async function POST(req: NextRequest) {
       }
       if (organizationId && !(await canUserActInOrg(user.id, organizationId))) {
         return NextResponse.json({ error: 'You are not a member of the selected organization.' }, { status: 403 });
+      }
+      const quotaRes = await enforceQuotaGate({
+        workspaceType: organizationId ? 'organization' : 'personal',
+        workspaceId: organizationId || user.id,
+        actorUserId: user.id,
+        metric: 'asset_projects',
+        delta: 1,
+        operationId: `blender_project_create:${organizationId ? `org:${organizationId}` : `usr:${user.id}`}:${crypto.randomUUID()}`,
+        reason: `Create 3D asset project ${name}`,
+        notifyUserId: user.id,
+        metadata: { organizationId, source: authResult.authMode },
+      });
+      if (!quotaRes.allowed) {
+        return NextResponse.json(quotaRes.body, { status: quotaRes.status });
       }
 
       const [created] = await db

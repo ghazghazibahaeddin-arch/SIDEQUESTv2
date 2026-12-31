@@ -25,6 +25,11 @@ import { parseJsonBody, parsePositiveInt, sanitizeHttpUrl, SEMVER_VALID_RE } fro
 import { resolveWorkspaceEntitlement } from '@/src/lib/billing/entitlements.ts';
 import { enforceQuotaGate, releaseWorkspaceQuotaAtomic } from '@/src/lib/billing/quota-store.ts';
 import { logRouteError } from '@/src/lib/safe-log.ts';
+import {
+  ALLOWED_ORGANIZATION_TYPES,
+  getOrganizationOwnerRole,
+  isValidOrganizationType,
+} from '@/src/lib/workspaces.ts';
 import { and, desc, eq } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
@@ -316,11 +321,19 @@ export async function PATCH(req: NextRequest) {
       if (orgName.length < 2) {
         return NextResponse.json({ error: 'Organization name must be at least 2 characters' }, { status: 400 });
       }
-      const orgType = ['server_network', 'dev_studio', 'creator_team', 'managed_provider', 'community_org'].includes(
-        String(body.type)
-      )
-        ? String(body.type)
-        : 'server_network';
+      const rawOrgType = body.type === undefined || body.type === null || body.type === ''
+        ? 'server_network'
+        : String(body.type).trim();
+      if (!isValidOrganizationType(rawOrgType)) {
+        return NextResponse.json(
+          {
+            error: `Invalid organization type "${rawOrgType}". Allowed types: ${ALLOWED_ORGANIZATION_TYPES.join(', ')}.`,
+          },
+          { status: 400 }
+        );
+      }
+      const orgType = rawOrgType;
+      const ownerRole = getOrganizationOwnerRole(orgType);
       const orgSlug = `${orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30) || 'org'}-${Date.now().toString().slice(-4)}`;
       const [createdOrg] = await db
         .insert(organizations)
@@ -335,7 +348,7 @@ export async function PATCH(req: NextRequest) {
       await db.insert(organizationMembers).values({
         organizationId: createdOrg.id,
         userId: user.id,
-        role: orgType === 'dev_studio' ? 'Developer' : orgType === 'managed_provider' ? 'Managed Provider' : 'Server Owner',
+        role: ownerRole,
         permissions: ['manage_servers', 'manage_issues', 'manage_team'],
       });
       await recordAuditLog({
@@ -344,8 +357,9 @@ export async function PATCH(req: NextRequest) {
         action: 'ORGANIZATION_CREATED',
         targetType: 'organization',
         targetId: String(createdOrg.id),
+        metadata: { organizationType: orgType, ownerRole },
       });
-      return NextResponse.json({ organization: createdOrg }, { status: 201 });
+      return NextResponse.json({ organization: createdOrg, ownerRole }, { status: 201 });
     }
 
     if (body.action === 'invite_org_member') {

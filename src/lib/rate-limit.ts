@@ -110,18 +110,61 @@ function logThrottledOutage(key: string, level: 'warn' | 'error', message: strin
   }
 }
 
+const VALID_IPV4_RE =
+  /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+const VALID_IPV6_RE = /^[0-9a-f:]{2,45}$/i;
+
+function normalizeValidatedIp(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^\[|\]$/g, '').replace(/^::ffff:/i, '').toLowerCase();
+  if (!cleaned || cleaned.length > 45) return null;
+  if (VALID_IPV4_RE.test(cleaned)) return cleaned;
+  if (cleaned.includes(':') && VALID_IPV6_RE.test(cleaned)) return cleaned;
+  return null;
+}
+
 /**
- * Extracts and normalizes the client IP address from proxy headers without storing plaintext IPs.
+ * Extracts and normalizes the client IP address from reverse-proxy headers without storing plaintext IPs.
+ *
+ * Proxy deployment expectation:
+ * - Behind Cloud Run / a single reverse proxy, set `TRUSTED_PROXY_HOPS=1` so the rightmost proxy-appended
+ *   address in `X-Forwarded-For` is selected (ignoring attacker-spoofed leftmost entries).
+ * - Behind a CDN + load balancer (e.g. Cloudflare -> Cloud Run), set `TRUSTED_PROXY_HOPS=2`.
+ * - When `TRUSTED_PROXY_HOPS` is unset in production (`NODE_ENV=production` or `K_SERVICE`), this helper
+ *   prefers a valid `X-Real-IP` header or the rightmost valid `X-Forwarded-For` hop rather than blindly
+ *   trusting the leftmost client-supplied header.
  */
 export function extractClientIp(
   req: Pick<NextRequest, 'headers'> | { headers: Headers }
 ): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  const candidate = forwarded
-    ? forwarded.split(',')[0].trim()
-    : (req.headers.get('x-real-ip') || '').trim();
-  if (!candidate) return 'unknown';
-  return candidate.replace(/^::ffff:/i, '').toLowerCase();
+  const rawForwarded = req.headers.get('x-forwarded-for');
+  const rawRealIp = req.headers.get('x-real-ip') || '';
+  const validRealIp = normalizeValidatedIp(rawRealIp);
+
+  const rawHopEnv = Number(process.env.TRUSTED_PROXY_HOPS || '');
+  const trustedProxyHops =
+    Number.isInteger(rawHopEnv) && rawHopEnv > 0 && rawHopEnv <= 10 ? rawHopEnv : null;
+
+  if (rawForwarded) {
+    const hops = rawForwarded
+      .split(',')
+      .map((part) => normalizeValidatedIp(part))
+      .filter((ip): ip is string => Boolean(ip));
+
+    if (hops.length > 0) {
+      if (trustedProxyHops !== null) {
+        const idx = Math.max(0, hops.length - trustedProxyHops);
+        return hops[idx];
+      }
+      if (validRealIp) {
+        return validRealIp;
+      }
+      const behindManagedProxy =
+        process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+      return behindManagedProxy ? hops[hops.length - 1] : hops[0];
+    }
+  }
+
+  return validRealIp ?? 'unknown';
 }
 
 export const getClientIp = extractClientIp;

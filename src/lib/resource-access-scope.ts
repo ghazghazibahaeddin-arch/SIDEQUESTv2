@@ -1,7 +1,8 @@
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { db } from '@/src/db/index.ts';
 import { resourceEntitlements } from '@/src/db/schema.ts';
-import { resolveUserEffectiveDownloadPlan } from '@/src/lib/billing/entitlements.ts';
+import { pickScopedDownloadPlan, resolveUserScopedPlansByTenant } from '@/src/lib/billing/entitlements.ts';
+import type { PlanId } from '@/src/lib/billing/catalog.ts';
 import {
   evaluateResourceDownloadAccess,
   isPlatformAdminOnly,
@@ -20,7 +21,10 @@ export interface ResourceScopeContext {
   caller: ResourceScopeCaller | null;
   orgIds: Set<number>;
   managerOrgIds: Set<number>;
+  /** Strictly caller's personal subscription plan (never aggregated across orgs). */
   activePlanTier: string | null;
+  /** Per-organization active subscription plans keyed by organizationId. */
+  orgPlanById?: Map<number, PlanId>;
   entitlementsByResourceId: Map<number, ResourceEntitlementRecord[]>;
 }
 
@@ -111,7 +115,7 @@ export async function buildCallerResourceScopeContext(
       ? or(eq(resourceEntitlements.userId, caller.id), inArray(resourceEntitlements.organizationId, orgIdArr))
       : eq(resourceEntitlements.userId, caller.id);
 
-  const [entRows, activePlanTier] = await Promise.all([
+  const [entRows, scopedPlans] = await Promise.all([
     db
       .select({
         resourceId: resourceEntitlements.resourceId,
@@ -122,7 +126,7 @@ export async function buildCallerResourceScopeContext(
       })
       .from(resourceEntitlements)
       .where(and(eq(resourceEntitlements.status, 'active'), entCond)),
-    resolveUserEffectiveDownloadPlan(caller.id, orgIdArr),
+    resolveUserScopedPlansByTenant(caller.id, orgIdArr),
   ]);
 
   for (const row of entRows) {
@@ -140,7 +144,8 @@ export async function buildCallerResourceScopeContext(
     caller,
     orgIds,
     managerOrgIds,
-    activePlanTier,
+    activePlanTier: scopedPlans.personalPlanId,
+    orgPlanById: scopedPlans.orgPlanById,
     entitlementsByResourceId,
   };
 }
@@ -165,6 +170,12 @@ export function resolveResourceVisibilityAndAccess<T extends ResourceAccessCandi
   for (const res of allResources) {
     const vis = normalizeResourceVisibility(res.visibility);
     const isOrgMember = Boolean(res.organizationId && ctx.managerOrgIds.has(res.organizationId));
+    const perResourcePlanTier = pickScopedDownloadPlan({
+      personalPlanId: (ctx.activePlanTier || 'free') as PlanId,
+      resourceOrganizationId: res.organizationId,
+      orgPlanByOrgId: ctx.orgPlanById ?? new Map<number, PlanId>(),
+      activeOrgIds: Array.from(ctx.orgIds),
+    });
     const decision = evaluateResourceDownloadAccess({
       resource: res,
       caller: ctx.caller
@@ -176,7 +187,7 @@ export function resolveResourceVisibilityAndAccess<T extends ResourceAccessCandi
           }
         : null,
       entitlements: ctx.entitlementsByResourceId.get(res.id) || [],
-      activePlanTier: ctx.activePlanTier,
+      activePlanTier: perResourcePlanTier,
       nowMs,
     });
 

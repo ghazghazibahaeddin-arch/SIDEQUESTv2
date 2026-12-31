@@ -91,7 +91,7 @@ test('Distribution aggregator NEVER marks partial failure as published', () => {
     aggregateDistributionStatus([
       { platform: 'discord_webhook', status: 'Permission Missing', message: 'no hook' },
     ]),
-    'failed'
+    'action_required'
   );
 });
 

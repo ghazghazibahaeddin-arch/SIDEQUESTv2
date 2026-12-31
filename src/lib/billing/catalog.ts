@@ -173,7 +173,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
       'Separate personal plan (coexists with workspace plans)',
       '30 FIXLOOP reports/mo & 300 downloads/mo',
       '1 GB personal storage',
-      '5,000 API calls/mo',
+      '5,000 API calls/mo (planned metering)',
     ],
   },
   {
@@ -212,7 +212,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
       'Creator Hub & 15 active campaigns/mo',
       '60 OBS Bridge sessions/mo',
       'Clip Studio framing guides & .srt export (no server MP4 render)',
-      '5 GB storage & 25,000 API calls/mo',
+      '5 GB storage & 25,000 API calls/mo (planned metering)',
     ],
   },
   {
@@ -251,7 +251,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
       'Up to 3 communities & 1,000 members',
       '8 included team seats (Moderators do not pay separately)',
       '40 events/mo & 200 FIXLOOP tickets/mo',
-      '5 GB storage & 40,000 API calls/mo',
+      '5 GB storage & 40,000 API calls/mo (planned metering)',
     ],
   },
   {
@@ -329,7 +329,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
       'Server OS: up to 5 servers',
       '12 included seats (Staff & Server Admins free inside server)',
       '400 FIXLOOP tickets/mo & 50 Managed Agent ops/mo',
-      '20 GB storage & 100,000 API calls/mo',
+      '20 GB storage & 100,000 API calls/mo (planned metering)',
     ],
   },
   {
@@ -368,7 +368,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
       'Managed Hosting: 25 servers & 500 Managed Agent ops/mo',
       'Organizations & Teams: 30 included seats',
       '100 resources, 100 3D projects, 10 communities',
-      '100 GB storage & 500,000 API calls/mo',
+      '100 GB storage & 500,000 API calls/mo (planned metering)',
     ],
   },
 ];
@@ -890,11 +890,13 @@ export function evaluateWorkspaceBillingDedup(input: {
   targetPlanId: PlanId;
 }): {
   allowed: boolean;
-  orderType: 'subscription' | 'upgrade' | 'none';
+  orderType: 'subscription' | 'upgrade' | 'downgrade' | 'lateral' | 'none';
   changeKind: 'new' | 'same_plan' | 'upgrade' | 'downgrade' | 'lateral' | 'blocked';
   reason:
     | 'new_subscription'
     | 'upgrade_existing'
+    | 'downgrade_scheduled'
+    | 'lateral_change'
     | 'covered_by_workspace_owner'
     | 'already_active_same_plan';
 } {
@@ -925,9 +927,14 @@ export function evaluateWorkspaceBillingDedup(input: {
       targetRank > existingRank ? 'upgrade' : targetRank < existingRank ? 'downgrade' : 'lateral';
     return {
       allowed: true,
-      orderType: 'upgrade',
+      orderType: changeKind,
       changeKind,
-      reason: 'upgrade_existing',
+      reason:
+        changeKind === 'upgrade'
+          ? 'upgrade_existing'
+          : changeKind === 'downgrade'
+          ? 'downgrade_scheduled'
+          : 'lateral_change',
     };
   }
   return {

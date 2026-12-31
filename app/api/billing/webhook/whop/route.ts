@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
   }
 
   let claimedEvtId: number | null = null;
+  let claimedLeaseOwner: string | null = null;
   try {
     const event = unwrapped.event;
     const eventType = String(event.type || event.action || 'unknown').toLowerCase();
@@ -167,6 +168,7 @@ export async function POST(req: NextRequest) {
           and(
             eq(billingWebhookEvents.id, existingEvt.id),
             eq(billingWebhookEvents.processingStatus, existingEvt.processingStatus),
+            eq(billingWebhookEvents.attemptCount, existingEvt.attemptCount),
             sql`(${billingWebhookEvents.leaseExpiresAt} IS NULL OR ${billingWebhookEvents.leaseExpiresAt} <= NOW() OR ${billingWebhookEvents.processingStatus} IN ('failed', 'retryable'))`
           )
         )
@@ -178,6 +180,7 @@ export async function POST(req: NextRequest) {
     }
 
     claimedEvtId = evtRow.id;
+    claimedLeaseOwner = leaseOwner;
     const markEvent = async (
       status: 'processed' | 'ignored' | 'failed' | 'retryable' | 'dead_letter',
       errorMessage?: string,
@@ -187,6 +190,7 @@ export async function POST(req: NextRequest) {
         status === 'retryable'
           ? new Date(Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** Math.min(Number(evtRow.attemptCount || 1), 6)))
           : null;
+      // Item #24: Fence final event status updates by leaseOwner so a stale worker cannot overwrite a new claimant.
       await db
         .update(billingWebhookEvents)
         .set({
@@ -198,7 +202,12 @@ export async function POST(req: NextRequest) {
           lastErrorCode: errorCode ?? null,
           processedAt: new Date(),
         })
-        .where(eq(billingWebhookEvents.id, evtRow.id));
+        .where(
+          and(
+            eq(billingWebhookEvents.id, evtRow.id),
+            eq(billingWebhookEvents.leaseOwner, leaseOwner)
+          )
+        );
     };
 
     // 2. Payment lifecycle events (`payment.succeeded`, `payment.failed`, `payment.canceled`, `payment.refunded`, `refund.created`, `dispute.*`)
@@ -287,15 +296,34 @@ export async function POST(req: NextRequest) {
           const currencyMismatch =
             typeof verifiedPayment.currency === 'string' &&
             verifiedPayment.currency.toUpperCase() !== String(devOrder.currency).toUpperCase();
+          // Item #22: Verify Whop variant ID matches the expected bundle env mapping (prevent cross-variant fulfillment)
+          const bundleEnvVar = `WHOP_DEV_BUNDLE_${String(devOrder.product_id || '').replace(/^SQB-/i, '')}`;
+          const expectedBundleVariant = process.env[bundleEnvVar]?.trim() || null;
+          const variantMismatch = Boolean(
+            expectedBundleVariant &&
+              verifiedPayment.variantId &&
+              verifiedPayment.variantId !== expectedBundleVariant
+          );
+          const missingVariantWithExpected = Boolean(
+            expectedBundleVariant && !verifiedPayment.variantId
+          );
 
-          if (amountMismatch || currencyMismatch) {
+          if (amountMismatch || currencyMismatch || variantMismatch || missingVariantWithExpected) {
             await db.execute(sql`
               UPDATE public.dev_product_orders
               SET status = 'failed', whop_payment_id = COALESCE(whop_payment_id, ${paymentId}), updated_at = NOW()
               WHERE id = ${devOrder.id} AND status NOT IN ('refunded', 'disputed')
             `);
-            await markEvent('failed', 'Verified Whop amount/currency mismatch for developer bundle');
-            return NextResponse.json({ ok: true, outcome: 'amount_mismatch' });
+            await markEvent(
+              'failed',
+              variantMismatch || missingVariantWithExpected
+                ? 'Verified Whop variant mismatch for developer bundle'
+                : 'Verified Whop amount/currency mismatch for developer bundle'
+            );
+            return NextResponse.json({
+              ok: true,
+              outcome: variantMismatch || missingVariantWithExpected ? 'variant_mismatch' : 'amount_mismatch',
+            });
           }
 
           await db.transaction(async (tx) => {
@@ -316,11 +344,10 @@ export async function POST(req: NextRequest) {
               const rawKey = `SQDEV-${devOrder.product_id}-${crypto.randomBytes(12).toString('hex').toUpperCase()}`;
               const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
               const keyPrefix = rawKey.slice(0, 14);
-              let encryptedKeyOnce: string | null = null;
-              try {
-                encryptedKeyOnce = encryptSecret(rawKey);
-              } catch {
-                encryptedKeyOnce = null;
+              // Item #32: Never swallow encryption failure and issue an active license without encrypted_key_once
+              const encryptedKeyOnce = encryptSecret(rawKey);
+              if (!encryptedKeyOnce) {
+                throw new Error('Failed to encrypt generated developer bundle license key.');
               }
               const keyExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
               const ins = await tx.execute(sql`
@@ -339,26 +366,50 @@ export async function POST(req: NextRequest) {
               }
             }
 
+            // Item #40: Align notification deep link with actual Licenses UI inside FiveM Studio
             await tx.insert(notifications).values({
               userId: devOrder.buyer_user_id,
               type: 'billing_paid',
               title: `Developer Bundle Activated: ${devOrder.product_id}`,
               body: issuedRawKey
-                ? `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). License prefix: ${issuedRawKey.slice(0, 14)}…. Reveal your key once or rotate it anytime inside Developer Products → Licenses.`
+                ? `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). License prefix: ${issuedRawKey.slice(0, 14)}…. Reveal or rotate your key inside FiveM Studio → Licenses.`
                 : `Your Whop payment (${paymentId}) activated bundle ${devOrder.product_id} (${devOrder.product_slug} — $100 USD / 6 months). Separate from SaaS plans.`,
-              linkPath: '/developer-products',
+              linkPath: '/fivem-studio?section=licenses',
             });
+
+            // Item #27: Handle partial refunds consistently for standalone developer bundles
+            if (verifiedPayment.partiallyRefunded) {
+              await tx.insert(notifications).values({
+                userId: devOrder.buyer_user_id,
+                type: 'billing_warning',
+                title: `Partial Refund Recorded: ${devOrder.product_id}`,
+                body: `Whop reported a partial refund on payment ${paymentId}. Your license remains active pending review; contact support for adjustment details.`,
+                linkPath: '/fivem-studio?section=purchases',
+              });
+            }
           });
 
           await recordAuditLog({
             actorUserId: devOrder.buyer_user_id,
-            action: 'DEV_BUNDLE_WHOP_COMPLETED',
+            action: verifiedPayment.partiallyRefunded
+              ? 'DEV_BUNDLE_WHOP_PARTIALLY_REFUNDED'
+              : 'DEV_BUNDLE_WHOP_COMPLETED',
             targetType: 'dev_product_order',
             targetId: String(devOrder.id),
-            metadata: { webhookId, paymentId, bundleId: devOrder.product_id, amountMinor: devOrder.amount_minor },
+            metadata: {
+              webhookId,
+              paymentId,
+              bundleId: devOrder.product_id,
+              amountMinor: devOrder.amount_minor,
+              partiallyRefunded: Boolean(verifiedPayment.partiallyRefunded),
+            },
           });
           await markEvent('processed');
-          return NextResponse.json({ ok: true, productLine: 'standalone_developer_bundle', outcome: 'completed' });
+          return NextResponse.json({
+            ok: true,
+            productLine: 'standalone_developer_bundle',
+            outcome: verifiedPayment.partiallyRefunded ? 'completed_partially_refunded' : 'completed',
+          });
         }
 
         if (
@@ -480,10 +531,20 @@ export async function POST(req: NextRequest) {
               .onConflictDoNothing({ target: billingOrders.orderRef })
               .returning();
             if (!renewalOrder) {
-              await markEvent('ignored', 'Duplicate renewal cycle key already processed');
-              return NextResponse.json({ ok: true, duplicateRenewal: true });
+              // Item #23: Resume incomplete renewal fulfillment instead of silently ignoring conflict!
+              const [existingRenewal] = await db
+                .select()
+                .from(billingOrders)
+                .where(eq(billingOrders.orderRef, renewalKey))
+                .limit(1);
+              if (!existingRenewal || existingRenewal.fulfillmentStatus === 'completed') {
+                await markEvent('ignored', 'Duplicate renewal cycle key already fulfilled');
+                return NextResponse.json({ ok: true, duplicateRenewal: true });
+              }
+              order = existingRenewal;
+            } else {
+              order = renewalOrder;
             }
-            order = renewalOrder;
           } else if (verifiedPayment.status === 'failed') {
             // Keep existing access during a 3-day payment-retry grace window before hard downgrade
             const graceUntil = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
@@ -615,7 +676,8 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        const isMidCyclePlanChange = order.orderType === 'upgrade';
+        const isMidCyclePlanChange =
+          order.orderType === 'upgrade' || order.orderType === 'downgrade' || order.orderType === 'lateral';
         let previousMembershipToCancel: string | null = null;
         let savedSubId: number | null = null;
         let savedSubMetadata: Record<string, unknown> = {};
@@ -785,7 +847,7 @@ export async function POST(req: NextRequest) {
         if (previousMembershipToCancel) {
           const cancelOldRes = await adapter.cancelMembershipAtPeriodEnd(
             previousMembershipToCancel,
-            `Superseded by upgrade order ${order.orderRef}.`
+            `Superseded by ${order.orderType} order ${order.orderRef}.`
           );
           if (!cancelOldRes.ok) {
             if (savedSubId !== null) {
@@ -1047,7 +1109,7 @@ export async function POST(req: NextRequest) {
     await markEvent('ignored', `Unhandled event type: ${eventType}`);
     return NextResponse.json({ ok: true, ignored: true });
   } catch (err) {
-    if (claimedEvtId !== null) {
+    if (claimedEvtId !== null && claimedLeaseOwner !== null) {
       await db
         .update(billingWebhookEvents)
         .set({
@@ -1059,7 +1121,12 @@ export async function POST(req: NextRequest) {
           errorMessage: err instanceof Error ? err.message.slice(0, 500) : 'Unhandled webhook error',
           processedAt: new Date(),
         })
-        .where(eq(billingWebhookEvents.id, claimedEvtId))
+        .where(
+          and(
+            eq(billingWebhookEvents.id, claimedEvtId),
+            eq(billingWebhookEvents.leaseOwner, claimedLeaseOwner)
+          )
+        )
         .catch(() => {});
     }
     logRouteError('Whop webhook processing error', err);

@@ -658,13 +658,29 @@ export class WhopPaymentAdapter {
   }
 
   /**
-   * Verifies a single Whop variant's renewal price matches the server-computed expected price
-   * (used to prevent WHOP_PRICES_JSON drift where the buyer would pay one price and fail webhook amount verification).
+   * Verifies a single Whop variant's full commercial snapshot (product ID, currency, billing type,
+   * billing period, and renewal price) before creating a checkout session.
    */
-  async verifyPlanVariantPrice(
+  async verifyPlanVariantSnapshot(
     planId: PlanId,
     expectedPriceMinor: number
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
+  ): Promise<
+    | {
+        ok: true;
+        snapshot: {
+          planId: PlanId;
+          whopPlanId: string;
+          productId: string | null;
+          currency: string;
+          billingType: string | null;
+          billingPeriodDays: number | null;
+          priceMinor: number;
+          verifiedAt: string;
+        };
+      }
+    | { ok: false; error: string }
+  > {
+    const cfg = getWhopEnvConfig();
     const whopPlanId = getWhopPlanIdForPlan(planId);
     if (!whopPlanId) {
       return { ok: false, error: `No Whop variant mapped for plan "${planId}".` };
@@ -672,20 +688,87 @@ export class WhopPaymentAdapter {
     try {
       const client = this.getClient();
       const variant = await client.variants.retrieve({ id: whopPlanId });
-      const actualMinor = parseDecimalMoneyToMinor(String(variant.renewal_price ?? 0), 2);
+      const rawVar = variant as unknown as {
+        product_id?: string | null;
+        product?: { id?: string } | null;
+        currency?: string | null;
+        billing_type?: string | null;
+        billing_period?: number | null;
+        renewal_price?: number | string | null;
+      };
+      const actualMinor = parseDecimalMoneyToMinor(String(rawVar.renewal_price ?? 0), 2);
       if (actualMinor !== Math.trunc(expectedPriceMinor)) {
         return {
           ok: false,
           error: `Price drift detected: server expects ${expectedPriceMinor} cents but Whop variant charges ${actualMinor} cents. Sync WHOP_PRICES_JSON with Whop before taking payment.`,
         };
       }
-      return { ok: true };
+      const productId =
+        typeof rawVar.product_id === 'string'
+          ? rawVar.product_id
+          : typeof rawVar.product?.id === 'string'
+          ? rawVar.product.id
+          : null;
+      if (cfg.productId && productId && productId !== cfg.productId) {
+        return {
+          ok: false,
+          error: `Product mismatch: Whop variant "${whopPlanId}" belongs to "${productId}", expected "${cfg.productId}".`,
+        };
+      }
+      const currency = String(rawVar.currency || 'usd').toUpperCase();
+      if (currency !== 'USD') {
+        return {
+          ok: false,
+          error: `Currency mismatch: Whop variant "${whopPlanId}" uses "${currency}", expected USD.`,
+        };
+      }
+      const billingType = rawVar.billing_type ? String(rawVar.billing_type).toLowerCase() : null;
+      if (billingType && billingType !== 'renewal' && billingType !== 'recurring') {
+        return {
+          ok: false,
+          error: `Billing type mismatch: Whop variant "${whopPlanId}" is "${billingType}", expected recurring renewal.`,
+        };
+      }
+      const billingPeriodDays =
+        typeof rawVar.billing_period === 'number' && Number.isFinite(rawVar.billing_period)
+          ? rawVar.billing_period
+          : null;
+      if (billingPeriodDays !== null && (billingPeriodDays < 28 || billingPeriodDays > 32)) {
+        return {
+          ok: false,
+          error: `Billing period mismatch: Whop variant "${whopPlanId}" bills every ${billingPeriodDays} days, expected monthly (28–32 days).`,
+        };
+      }
+      return {
+        ok: true,
+        snapshot: {
+          planId,
+          whopPlanId,
+          productId,
+          currency,
+          billingType,
+          billingPeriodDays,
+          priceMinor: actualMinor,
+          verifiedAt: new Date().toISOString(),
+        },
+      };
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Failed to verify Whop variant price.',
+        error: err instanceof Error ? err.message : 'Failed to verify Whop variant snapshot.',
       };
     }
+  }
+
+  /**
+   * Verifies a single Whop variant's renewal price & snapshot match the server-computed expected values.
+   */
+  async verifyPlanVariantPrice(
+    planId: PlanId,
+    expectedPriceMinor: number
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    const res = await this.verifyPlanVariantSnapshot(planId, expectedPriceMinor);
+    return res.ok ? { ok: true } : res;
   }
 
   /**

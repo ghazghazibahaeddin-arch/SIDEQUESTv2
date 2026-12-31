@@ -5,7 +5,8 @@ import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/i
 import { verifyBearerUser } from '@/src/lib/auth';
 import { getPaymentProviderAdapter } from '@/src/lib/billing/provider';
 import { resolveRequestOrigin } from '@/src/lib/oauth';
-import { checkEndpointRateLimit } from '@/src/lib/rate-limit';
+import { checkEndpointRateLimit, extractClientIp } from '@/src/lib/rate-limit';
+import { readCleanSecretEnv } from '@/src/lib/secrets';
 import { parseJsonBody } from '@/src/lib/validation';
 import {
   DEVELOPER_PRODUCTS,
@@ -24,10 +25,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
   }
 
-  const ip =
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('x-real-ip')?.trim() ||
-    'unknown';
+  const ip = extractClientIp(req);
   const rl = await checkEndpointRateLimit({
     operation: 'dev_product_checkout',
     ip,
@@ -122,6 +120,25 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Item #31: Fail closed before creating any paid order if license signing or encryption secret is missing
+  const missingLicenseSecrets: string[] = [];
+  if (readCleanSecretEnv('DEV_LICENSE_SIGNING_SECRET').length < 16) {
+    missingLicenseSecrets.push('DEV_LICENSE_SIGNING_SECRET');
+  }
+  if (readCleanSecretEnv('INTEGRATION_ENCRYPTION_KEY').length < 16) {
+    missingLicenseSecrets.push('INTEGRATION_ENCRYPTION_KEY');
+  }
+  if (missingLicenseSecrets.length > 0) {
+    return NextResponse.json(
+      {
+        ok: false,
+        setupRequired: true,
+        error: 'Developer bundle checkout is temporarily unavailable while license signing security is being configured.',
+      },
+      { status: 503 }
+    );
+  }
+
   const orderRef = `SQDEV-${bundle.bundleId}-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
   try {
@@ -137,6 +154,28 @@ export async function POST(req: NextRequest) {
         {
           ok: false,
           error: `You already own an active license for ${bundle.bundleId} (${bundle.name}). Duplicate purchase blocked.`,
+          bundleId: bundle.bundleId,
+        },
+        { status: 409 }
+      );
+    }
+
+    // Item #25: Block duplicate pending checkout orders for the same buyer + bundle
+    const existingPending = await db.execute(sql`
+      SELECT id, order_ref FROM public.dev_product_orders
+      WHERE buyer_user_id = ${user.id}
+        AND product_id = ${bundle.bundleId}
+        AND status = 'pending'
+      LIMIT 1
+    `);
+    const pendingRow = existingPending.rows?.[0] as { id?: number; order_ref?: string } | undefined;
+    if (pendingRow?.order_ref) {
+      return NextResponse.json(
+        {
+          ok: false,
+          duplicate: true,
+          orderRef: pendingRow.order_ref,
+          error: `You already have a pending checkout (${pendingRow.order_ref}) for ${bundle.bundleId}. Complete or wait for it to expire before retrying.`,
           bundleId: bundle.bundleId,
         },
         { status: 409 }

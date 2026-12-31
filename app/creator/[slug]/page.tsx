@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import { creatorLinkInBio } from '@/src/db/schema.ts';
 import { eq } from 'drizzle-orm';
@@ -15,11 +16,16 @@ export default async function PublicCreatorPage({ params }: { params: Promise<{ 
   const { slug } = await params;
   let bio: typeof creatorLinkInBio.$inferSelect | null = null;
   if (isDatabaseConfigured()) {
+    let dbAvailable = true;
     try {
       const [row] = await db.select().from(creatorLinkInBio).where(eq(creatorLinkInBio.slug, slug)).limit(1);
       bio = row && row.isPublic ? row : null;
     } catch (err) {
       if (!classifyDatabaseSetupError(err)) throw err;
+      dbAvailable = false;
+    }
+    if (dbAvailable && !bio) {
+      notFound();
     }
   }
   return (

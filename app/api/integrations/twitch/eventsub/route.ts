@@ -128,8 +128,14 @@ export async function POST(req: NextRequest) {
       }
       const [reclaimed] = await db
         .update(twitchEventSubEvents)
-        .set({ status: 'received' })
-        .where(and(eq(twitchEventSubEvents.id, existing.id), eq(twitchEventSubEvents.status, existing.status)))
+        .set({ status: 'received', receivedAt: new Date() })
+        .where(
+          and(
+            eq(twitchEventSubEvents.id, existing.id),
+            eq(twitchEventSubEvents.status, existing.status),
+            eq(twitchEventSubEvents.receivedAt, existing.receivedAt)
+          )
+        )
         .returning({ id: twitchEventSubEvents.id });
       if (!reclaimed) {
         return NextResponse.json({ ok: true, duplicate: true });

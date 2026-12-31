@@ -282,6 +282,17 @@ export async function POST(req: NextRequest) {
         .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'Twitch OAuth')))
         .limit(1);
 
+      const isConfirmedLive = twitchInt?.status === 'connected' && twitchInt.config?.streamLive === 'true';
+      if (!isConfirmedLive && body.manualOverride !== true) {
+        return NextResponse.json(
+          {
+            error: 'Twitch channel is not currently verified as LIVE. Sync your stream state first or explicitly confirm a manual announcement.',
+            code: 'TWITCH_NOT_LIVE',
+          },
+          { status: 409 }
+        );
+      }
+
       const rawChannel = twitchInt?.providerUsername || String(body.channelLogin || user.handle);
       const channelLogin = rawChannel.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 40) || 'creator';
       const streamUrl = `https://twitch.tv/${channelLogin}`;

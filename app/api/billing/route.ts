@@ -43,7 +43,7 @@ import {
 import { PERSISTENT_STOCK_METRICS } from '@/src/lib/billing/quota-store.ts';
 import { isPlatformAdmin } from '@/src/lib/rbac.ts';
 import { resolveRequestOrigin } from '@/src/lib/oauth.ts';
-import { parseJsonBody, parsePositiveInt } from '@/src/lib/validation.ts';
+import { parseJsonBodyResult, parsePositiveInt } from '@/src/lib/validation.ts';
 import { logRouteError } from '@/src/lib/safe-log.ts';
 
 export const dynamic = 'force-dynamic';
@@ -161,11 +161,17 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const rawScope = String(req.nextUrl.searchParams.get('workspaceType') || 'personal').toLowerCase();
+    const rawScope = String(
+      req.nextUrl.searchParams.get('tenantType') ||
+        req.nextUrl.searchParams.get('workspaceType') ||
+        'personal'
+    ).toLowerCase();
     const workspaceType = (VALID_SCOPES.includes(rawScope as BillingWorkspaceScope)
       ? rawScope
       : 'personal') as BillingWorkspaceScope;
-    const requestedWsId = parsePositiveInt(req.nextUrl.searchParams.get('workspaceId'));
+    const requestedWsId = parsePositiveInt(
+      req.nextUrl.searchParams.get('tenantId') || req.nextUrl.searchParams.get('workspaceId')
+    );
     const workspaceId = workspaceType === 'personal' ? user.id : requestedWsId ?? 0;
 
     // Fetch owned AND seat-covered workspaces from DB so UI switches strictly by real membership
@@ -223,11 +229,14 @@ export async function GET(req: NextRequest) {
       ...seatCommRows.map((c) => ({ workspaceType: 'community' as const, workspaceId: c.id, name: `${c.name} (Mod Seat)`, isOwner: false })),
     ];
 
-    // If caller requested a non-personal workspace, verify ownership or membership strictly
+    // If caller requested a non-personal workspace, verify explicit selection and ownership/membership strictly.
+    // NEVER auto-pick the first organization/server/community when multiple entities match.
     let activeWorkspaceName = 'Personal Account';
     let activeOrgType: string | null = null;
     let isWorkspaceOwner = true;
     let isSeatMember = false;
+    let workspaceSelectionRequired = false;
+    let workspaceSelectionOptions: typeof workspaces = [];
     if (workspaceType !== 'personal' && workspaceId > 0) {
       const access = await resolveWorkspaceAccess({ userId: user.id, workspaceType, workspaceId });
       if (!access.exists || (!access.isOwner && !access.isMember && !isPlatformAdmin(user.roles))) {
@@ -240,6 +249,13 @@ export async function GET(req: NextRequest) {
       activeOrgType = access.organizationType ?? null;
       isWorkspaceOwner = access.isOwner;
       isSeatMember = access.isMember && !access.isOwner;
+    } else if (workspaceType !== 'personal' && workspaceId === 0) {
+      const matchingScopeTenants = workspaces.filter((w) => w.workspaceType === workspaceType);
+      workspaceSelectionRequired = true;
+      workspaceSelectionOptions = matchingScopeTenants;
+      activeWorkspaceName = `Select ${workspaceType}`;
+      isWorkspaceOwner = false;
+      isSeatMember = false;
     }
 
     const isAdmin = isPlatformAdmin(user.roles);
@@ -339,6 +355,8 @@ export async function GET(req: NextRequest) {
         isOwner: isWorkspaceOwner,
         isSeatMember,
       },
+      workspaceSelectionRequired,
+      workspaceSelectionOptions,
       userRoles: user.roles,
       workspaces,
       currentPlan: {
@@ -409,10 +427,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = await parseJsonBody<Record<string, unknown>>(req);
-    if (!body) {
-      return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
+    const parsedBody = await parseJsonBodyResult<Record<string, unknown>>(req, { maxBytes: 64 * 1024 });
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
     }
+    const body = parsedBody.data;
     const action = String(body.action || '').trim();
 
     // Explicitly block top-ups & auto top-up in v1 of the 7-Plan system
@@ -472,10 +491,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const workspaceId = workspaceType === 'personal' ? user.id : parsePositiveInt(body.workspaceId);
+      const workspaceId = workspaceType === 'personal' ? user.id : parsePositiveInt(body.workspaceId ?? body.tenantId);
       if (!workspaceId) {
         return NextResponse.json(
-          { error: 'A valid workspaceId is required for non-personal workspaces.' },
+          {
+            error: 'An explicit entity (workspaceId) must be selected before starting checkout for a non-personal scope.',
+            tenantSelectionRequired: true,
+          },
           { status: 400 }
         );
       }
@@ -732,13 +754,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // A9: Always verify Whop variant price matches authoritative catalog price before paid checkout
-      const priceCheck = await adapter.verifyPlanVariantPrice(plan.planId, plan.monthlyPriceMinor);
-      if (!priceCheck.ok) {
+      // A9 / Item #21: Always verify full Whop variant snapshot (product, currency, billing cycle, price) before paid checkout
+      const snapshotCheck = await adapter.verifyPlanVariantSnapshot(plan.planId, plan.monthlyPriceMinor);
+      if (!snapshotCheck.ok) {
         return NextResponse.json(
           {
             error: isPlatformAdmin(user.roles)
-              ? priceCheck.error
+              ? snapshotCheck.error
               : 'Plan pricing is currently being synchronized. Please try again shortly.',
             blocked: true,
           },
@@ -746,7 +768,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // A5: Enforce idempotency key & prevent concurrent duplicate pending orders per workspace+plan
+      // A5: Enforce idempotency key & prevent concurrent duplicate pending orders per workspace (even across different plans — Item #26)
       const rawIdemKey =
         req.headers.get('idempotency-key')?.trim() ||
         (typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '');
@@ -772,13 +794,16 @@ export async function POST(req: NextRequest) {
       }
 
       const [existingPending] = await db
-        .select({ id: billingOrders.id, orderRef: billingOrders.orderRef })
+        .select({
+          id: billingOrders.id,
+          orderRef: billingOrders.orderRef,
+          catalogPriceId: billingOrders.catalogPriceId,
+        })
         .from(billingOrders)
         .where(
           and(
             eq(billingOrders.workspaceType, workspaceType),
             eq(billingOrders.workspaceId, workspaceId),
-            eq(billingOrders.catalogPriceId, plan.planId),
             eq(billingOrders.status, 'pending')
           )
         )
@@ -786,8 +811,12 @@ export async function POST(req: NextRequest) {
       if (existingPending) {
         return NextResponse.json(
           {
-            error: 'A pending checkout already exists for this workspace and plan. Complete or wait for it to expire before retrying.',
+            error:
+              existingPending.catalogPriceId === plan.planId
+                ? 'A pending checkout already exists for this workspace and plan. Complete or wait for it to expire before retrying.'
+                : `A pending checkout (${existingPending.catalogPriceId}) already exists for this workspace. Complete or cancel it before starting a different plan change.`,
             orderRef: existingPending.orderRef,
+            pendingPlanId: existingPending.catalogPriceId,
             duplicate: true,
           },
           { status: 409 }
@@ -795,7 +824,10 @@ export async function POST(req: NextRequest) {
       }
 
       const whopPlanId = getWhopPlanIdForPlan(plan.planId)!;
-      const isUpgradeOrder = dedup.orderType === 'upgrade';
+      const isPlanChangeOrder =
+        dedup.orderType === 'upgrade' || dedup.orderType === 'downgrade' || dedup.orderType === 'lateral';
+      const persistedOrderType =
+        dedup.orderType === 'subscription' ? 'subscription' : 'upgrade';
       let order: typeof billingOrders.$inferSelect;
       try {
         [order] = await db
@@ -803,11 +835,11 @@ export async function POST(req: NextRequest) {
           .values({
             orderRef,
             ownerUserId: user.id,
-            // Never bind a pending upgrade order directly to an active subscription, so a failed/abandoned upgrade cannot revoke existing access.
-            subscriptionId: isUpgradeOrder ? null : (existingSub?.id ?? null),
+            // Never bind a pending plan-change order directly to an active subscription, so a failed/abandoned checkout cannot revoke existing access.
+            subscriptionId: isPlanChangeOrder ? null : (existingSub?.id ?? null),
             workspaceType,
             workspaceId,
-            orderType: isUpgradeOrder ? 'upgrade' : 'subscription',
+            orderType: persistedOrderType,
             catalogPriceId: plan.planId,
             priceVersion: plan.priceVersion,
             quantity: 1,
@@ -820,11 +852,14 @@ export async function POST(req: NextRequest) {
             metadata: {
               planId: plan.planId,
               whopPlanId,
+              variantSnapshot: snapshotCheck.snapshot,
               workspaceType,
               workspaceId,
               expectedPriceMinor: plan.monthlyPriceMinor,
               priceSnapshotMinor: plan.monthlyPriceMinor,
+              orderKind: dedup.orderType,
               planChangeKind: dedup.changeKind,
+              effectiveTiming: dedup.changeKind === 'downgrade' ? 'period_end_scheduled' : 'immediate',
               previousSubscriptionId: existingSub?.id ?? null,
               previousMembershipId: existingSub?.providerSubscriptionRef ?? null,
             },

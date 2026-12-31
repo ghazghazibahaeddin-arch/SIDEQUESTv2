@@ -2,7 +2,13 @@
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { motion } from 'motion/react';
-import type { BootstrapPayload, NavSection, WorkspaceId } from '../types/platform';
+import type {
+  BootstrapPayload,
+  NavSection,
+  TenantContext,
+  TenantOption,
+  WorkspaceId,
+} from '../types/platform';
 import { useAuth } from '../context/AuthContext';
 import { AppShell } from './AppShell';
 import { HomeView } from './HomeView';
@@ -25,7 +31,7 @@ import { PlatformLandingView } from './PlatformLandingView';
 import { applyIsolatedDemoWorkspace } from '../lib/demo-workspace';
 import { createSupabaseBrowserClient } from '../lib/supabase/client';
 import { safeReadJson } from '../lib/safe-json';
-import { getWorkspaceDef } from '../lib/workspaces';
+import { getWorkspaceDef, parseTenantContextFromParams } from '../lib/workspaces';
 
 const VALID_NAVS: NavSection[] = [
   'home',
@@ -75,6 +81,7 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
   const isAr = locale === 'ar';
   const [activeNav, setActiveNav] = useState<NavSection>(initialNav);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('player');
+  const [tenantContext, setTenantContext] = useState<TenantContext>({ type: 'personal', id: null });
   const [workspaceTabParam, setWorkspaceTabParam] = useState<'assets' | 'managed' | 'admin' | null>(null);
   const [fixloopInitialTab, setFixloopInitialTab] = useState<'inbox' | 'report'>('inbox');
   const [prefillServerId, setPrefillServerId] = useState<number | null>(null);
@@ -233,6 +240,10 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
       const campaignParam = params.get('campaign');
       const dmParam = params.get('dm');
       const demoParam = params.get('demo');
+      const parsedTenant = parseTenantContextFromParams(params);
+      if (parsedTenant) {
+        setTenantContext(parsedTenant);
+      }
 
       setDemoMode(demoParam === '1' || demoParam === 'true');
 
@@ -455,7 +466,59 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
     [data, demoMode]
   );
 
+  const tenantOptions = useMemo<TenantOption[]>(() => {
+    const user = viewData?.currentUser;
+    if (!user || !viewData) return [];
+    const memberOrgIds = new Set(
+      (viewData.organizationMembers || [])
+        .filter((m) => m.userId === user.id)
+        .map((m) => m.organizationId)
+    );
+    const list: TenantOption[] = [
+      { type: 'personal', id: user.id, name: user.displayName || 'Personal Account', isOwner: true },
+    ];
+    for (const org of viewData.organizations || []) {
+      const isOwner = org.ownerId === user.id;
+      if (isOwner || memberOrgIds.has(org.id)) {
+        list.push({
+          type: 'organization',
+          id: org.id,
+          name: org.name,
+          organizationType: org.type,
+          isOwner,
+        });
+      }
+    }
+    for (const srv of viewData.servers || []) {
+      if (srv.ownerId === user.id) {
+        list.push({ type: 'server', id: srv.id, name: srv.name, isOwner: true });
+      }
+    }
+    for (const comm of viewData.communities || []) {
+      if (comm.ownerId === user.id) {
+        list.push({ type: 'community', id: comm.id, name: comm.name, isOwner: true });
+      }
+    }
+    return list;
+  }, [viewData]);
+
+  const handleSelectTenantContext = useCallback((next: TenantContext) => {
+    setTenantContext(next);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tenantType', next.type);
+      if (next.type !== 'personal' && next.id && next.id > 0) {
+        url.searchParams.set('tenantId', String(next.id));
+      } else {
+        url.searchParams.delete('tenantId');
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
   const handleSelectWorkspace = async (ws: WorkspaceId) => {
+    const prevWs = activeWorkspace;
+    // Switching workspaceMode MUST NOT silently change the active tenantContext.
     setActiveWorkspace(ws);
     const wsDef = getWorkspaceDef(ws);
     navigateTo(
@@ -470,9 +533,11 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
           body: JSON.stringify({ activeWorkspace: ws }),
         });
         if (!res.ok) {
+          setActiveWorkspace(prevWs);
           pushToast('Could not save workspace preference.', 'error');
         }
       } catch {
+        setActiveWorkspace(prevWs);
         pushToast('Network error saving workspace preference.', 'error');
       }
     }
@@ -611,6 +676,9 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
       }}
       activeWorkspace={activeWorkspace}
       onSelectWorkspace={handleSelectWorkspace}
+      tenantContext={tenantContext}
+      tenantOptions={tenantOptions}
+      onSelectTenantContext={handleSelectTenantContext}
       currentUser={viewData.currentUser}
       unreadNotifications={unreadCount}
       unreadMessages={unreadMessagesCount}

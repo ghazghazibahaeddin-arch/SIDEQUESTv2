@@ -184,7 +184,7 @@ export function FixloopView({
       const matched = data.issues.find(
         (i) => i.referenceCode.toUpperCase() === initialIssueRef.toUpperCase()
       );
-      if (matched) return matched.id;
+      return matched ? matched.id : null;
     }
     return data.issues[0]?.id ?? null;
   });
@@ -215,7 +215,7 @@ export function FixloopView({
 
   // Player Report Form State (works anonymously without login + prefill + local draft recovery)
   const prefilledServer = prefillServerId
-    ? data.servers.find((s) => s.id === prefillServerId) || data.servers[0]
+    ? data.servers.find((s) => s.id === prefillServerId)
     : data.servers[0];
   const prefilledServerRes = prefilledServer
     ? data.serverResources.find((sr) => sr.serverId === prefilledServer.id)

@@ -114,21 +114,25 @@ def create_asset_project(
     license_name: str = "Custom / Source-Available",
     poly_count: int = 0,
     file_size_mb: float = 0.0,
+    organization_id: int | None = None,
 ) -> dict:
     safe_base = validate_sidequest_url(base_url).rstrip("/")
+    payload: dict = {
+        "action": "create_project",
+        "name": name,
+        "assetType": asset_type,
+        "description": description,
+        "license": license_name,
+        "polyCount": poly_count,
+        "fileSizeMb": file_size_mb,
+    }
+    if organization_id is not None and int(organization_id) > 0:
+        payload["organizationId"] = int(organization_id)
     return _json_request(
         f"{safe_base}/api/integrations/blender",
         access_token,
         "POST",
-        {
-            "action": "create_project",
-            "name": name,
-            "assetType": asset_type,
-            "description": description,
-            "license": license_name,
-            "polyCount": poly_count,
-            "fileSizeMb": file_size_mb,
-        },
+        payload,
     )
 
 
@@ -257,3 +261,30 @@ def download_asset_file(download_url: str, access_token: str, dest_dir: str, fal
                     break
                 out.write(chunk)
     return str(target)
+
+
+def create_build_story(
+    base_url: str,
+    access_token: str,
+    project_id: int,
+    version_id: int,
+    title: str,
+    youtube_video_id: str = "",
+) -> dict:
+    safe_base = validate_sidequest_url(base_url).rstrip("/")
+    if int(project_id) <= 0 or int(version_id) <= 0:
+        raise RuntimeError("A valid published project and version are required.")
+    video_id = str(youtube_video_id or "").strip()
+    if video_id and not __import__("re").fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise RuntimeError("Enter a valid 11-character YouTube video ID.")
+    return _json_request(
+        f"{safe_base}/api/build-stories",
+        access_token,
+        "POST",
+        {
+            "assetProjectId": int(project_id),
+            "assetVersionId": int(version_id),
+            "title": str(title or "").strip()[:140],
+            "youtubeVideoId": video_id or None,
+        },
+    )

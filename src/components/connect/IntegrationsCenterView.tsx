@@ -273,12 +273,18 @@ export function IntegrationsCenterView() {
                   <article key={item.key} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-[10px] font-mono uppercase text-slate-500">{item.category}</p>
+                        <p className="text-[10px] font-mono uppercase text-slate-500">
+                          {item.category}
+                          {item.scopeLevel ? ` · ${item.scopeLevel === 'entity' ? (isAr ? 'نطاق الكيان' : 'Entity-scoped') : item.scopeLevel === 'hybrid' ? (isAr ? 'حساب + هدف سيرفر' : 'Account + Target') : (isAr ? 'نطاق الحساب' : 'Account-level')}` : ''}
+                        </p>
                         <h3 className="font-display text-sm font-bold">{item.name}</h3>
                       </div>
                       <StatusBadge state={item.state} />
                     </div>
                     <p className="text-xs text-slate-600 dark:text-slate-400">{item.statusReason}</p>
+                    {item.scopeDisclosure && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.scopeDisclosure}</p>
+                    )}
                     {item.connectedAccount && (
                       <p className="text-[11px] font-mono text-blue-600 dark:text-blue-400 truncate">
                         {item.connectedAccount}
@@ -345,6 +351,16 @@ export function IntegrationsCenterView() {
                     <p className="text-slate-600 dark:text-slate-400">{isAr ? cmd.descriptionAr : cmd.descriptionEn}</p>
                   </div>
                 ))}
+              </div>
+              <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/5 p-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                <p className="font-semibold text-indigo-600 dark:text-indigo-300">
+                  {isAr ? 'لوحة الثقة للمجتمع (/sq board)' : 'Community Trust Board (/sq board)'}
+                </p>
+                <p>
+                  {isAr
+                    ? 'لعرض حالة السيرفر والبلاغات العامة والإصلاحات الموثقة، يجب ربط المجتمع بسيرفر محدد صراحة عبر POST /api/communities/board (linkedServerId). لا يختار النظام أول سيرفر يملكه المستخدم تلقائيًا. الرابط العام: /community/<slug>/board.'
+                    : 'To post verified server status, top public FIXLOOP reports, and player-verified fixes, link a specific FiveM server explicitly via POST /api/communities/board (linkedServerId). SIDEQUEST never falls back to the owner’s first server. Public board: /community/<slug>/board.'}
+                </p>
               </div>
             </section>
 

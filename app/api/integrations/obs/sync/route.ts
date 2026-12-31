@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import {
@@ -6,7 +7,7 @@ import {
   obsControlCommands,
   obsStreamSessions,
 } from '@/src/db/schema.ts';
-import { hashToken } from '@/src/lib/crypto-vault.ts';
+import { findBridgeByBearer } from '@/src/lib/obs-bridge-auth.ts';
 import { sanitizeObsTelemetry } from '@/src/lib/obs-streaming.ts';
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 import { resolveRequestOrigin } from '@/src/lib/oauth.ts';
@@ -15,21 +16,6 @@ import { parseJsonBody } from '@/src/lib/validation.ts';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
-
-async function findBridgeByBearer(req: NextRequest) {
-  const auth = req.headers.get('authorization') || '';
-  if (!auth.startsWith('Bearer ')) return null;
-  const rawToken = auth.slice('Bearer '.length).trim();
-  if (!rawToken.startsWith('sq_obs_')) return null;
-  const tokenHash = hashToken(rawToken);
-  const [conn] = await db
-    .select()
-    .from(obsConnections)
-    .where(eq(obsConnections.bridgeTokenHash, tokenHash))
-    .limit(1);
-  if (!conn || conn.status === 'disconnected') return null;
-  return conn;
-}
 
 export async function POST(req: NextRequest) {
   if (!isDatabaseConfigured()) {
@@ -133,21 +119,30 @@ export async function POST(req: NextRequest) {
         if (liveSession) {
           const scenesSet = new Set(liveSession.scenesUsed || []);
           if (currentScene) scenesSet.add(currentScene);
+          const sessionAny = liveSession as unknown as {
+            fpsSampleSum?: number;
+            fpsSampleCount?: number;
+            bitrateSampleSum?: number;
+            bitrateSampleCount?: number;
+          };
           const prevFps = Number(liveSession.avgFps || 0) || 0;
+          const prevFpsCount = Math.max(0, Number(sessionAny.fpsSampleCount || (prevFps > 0 ? 1 : 0)));
+          const prevFpsSum = Number(sessionAny.fpsSampleSum || (prevFps > 0 ? prevFps * prevFpsCount : 0));
+          const nextFpsCount = fpsSample !== null ? prevFpsCount + 1 : prevFpsCount;
+          const nextFpsSum = fpsSample !== null ? prevFpsSum + fpsSample : prevFpsSum;
           const nextFps =
-            fpsSample !== null
-              ? prevFps > 0
-                ? Math.round(((prevFps + fpsSample) / 2) * 10) / 10
-                : fpsSample
-              : prevFps;
+            nextFpsCount > 0 ? Math.round((nextFpsSum / nextFpsCount) * 10) / 10 : prevFps;
+
           const prevCpu = Number(liveSession.peakCpuUsage || 0) || 0;
           const nextCpu = cpuSample !== null ? Math.max(prevCpu, cpuSample) : prevCpu;
+
+          const prevBitrate = Number(liveSession.avgBitrateKbps || 0) || 0;
+          const prevBitrateCount = Math.max(0, Number(sessionAny.bitrateSampleCount || (prevBitrate > 0 ? 1 : 0)));
+          const prevBitrateSum = Number(sessionAny.bitrateSampleSum || (prevBitrate > 0 ? prevBitrate * prevBitrateCount : 0));
+          const nextBitrateCount = bitrateSample > 0 ? prevBitrateCount + 1 : prevBitrateCount;
+          const nextBitrateSum = bitrateSample > 0 ? prevBitrateSum + bitrateSample : prevBitrateSum;
           const nextBitrate =
-            bitrateSample > 0
-              ? liveSession.avgBitrateKbps > 0
-                ? Math.round((liveSession.avgBitrateKbps + bitrateSample) / 2)
-                : bitrateSample
-              : liveSession.avgBitrateKbps;
+            nextBitrateCount > 0 ? Math.round(nextBitrateSum / nextBitrateCount) : prevBitrate;
 
           const elapsedSec = Math.max(
             liveSession.durationSec,
@@ -167,18 +162,21 @@ export async function POST(req: NextRequest) {
             })
             .where(eq(obsStreamSessions.id, liveSession.id));
         } else {
-          const streamDurSec = toNonNeg(telemetry?.streamDurationSec);
-          const approxStartHour = new Date(Date.now() - streamDurSec * 1000).toISOString().slice(0, 13);
+          // Item #29: Use a true UUID per distinct OBS stream session instead of approximate start hour
+          const sessionUuid =
+            typeof body?.sessionId === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(body.sessionId.trim())
+              ? body.sessionId.trim()
+              : crypto.randomUUID();
           const obsQuota = await enforceQuotaGate({
             workspaceType: 'personal',
             workspaceId: conn.userId,
             actorUserId: conn.userId,
             metric: 'obs_sessions',
             delta: 1,
-            operationId: `obs_session:${conn.id}:${approxStartHour}`,
+            operationId: `obs_session:${conn.id}:${sessionUuid}`,
             reason: `Start OBS Bridge live session on ${conn.deviceName}`,
             notifyUserId: conn.userId,
-            metadata: { connectionId: conn.id },
+            metadata: { connectionId: conn.id, sessionUuid },
           });
           if (!obsQuota.allowed) {
             return { status: obsQuota.status, body: obsQuota.body as Record<string, unknown> };

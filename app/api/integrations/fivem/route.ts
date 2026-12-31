@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import {
   fivemHeartbeats,
+  fivemOpsSnapshots,
   fivemServerKeys,
   integrations,
   issueHistory,
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Server not found or unauthorized' }, { status: 404 });
     }
 
-    const [keys, heartbeats, intRows] = await Promise.all([
+    const [keys, heartbeats, intRows, opsSnapshots] = await Promise.all([
       db
         .select({
           id: fivemServerKeys.id,
@@ -110,6 +111,12 @@ export async function GET(req: NextRequest) {
         .from(integrations)
         .where(and(eq(integrations.serverId, srv.id), eq(integrations.provider, 'FiveM Server Resource')))
         .limit(1),
+      db
+        .select()
+        .from(fivemOpsSnapshots)
+        .where(eq(fivemOpsSnapshots.serverId, srv.id))
+        .orderBy(desc(fivemOpsSnapshots.reportedAt))
+        .limit(2),
     ]);
 
     const latest = heartbeats[0] || null;
@@ -129,6 +136,8 @@ export async function GET(req: NextRequest) {
       keys,
       latestHeartbeat: latest,
       recentHeartbeats: heartbeats,
+      latestOpsSnapshot: opsSnapshots[0] || null,
+      previousOpsSnapshot: opsSnapshots[1] || null,
       integration: intRows[0]
         ? {
             status: intRows[0].status,
@@ -208,12 +217,17 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'test_connection') {
-      const [latestHb] = await db
+      const recentHbs = await db
         .select()
         .from(fivemHeartbeats)
         .where(eq(fivemHeartbeats.serverId, srv.id))
         .orderBy(desc(fivemHeartbeats.receivedAt))
-        .limit(1);
+        .limit(10);
+      const latestHb =
+        recentHbs.find((hb) => {
+          const meta = hb.metadata && typeof hb.metadata === 'object' ? (hb.metadata as Record<string, unknown>) : {};
+          return meta.authSource !== 'owner_diagnostic';
+        }) || null;
       const ageSec = latestHb ? Math.round((Date.now() - new Date(latestHb.receivedAt).getTime()) / 1000) : null;
       const connected = Boolean(latestHb && ageSec !== null && ageSec < 300);
       return NextResponse.json({
@@ -221,8 +235,118 @@ export async function POST(req: NextRequest) {
         state: connected ? 'connected' : 'pending',
         message: connected
           ? `FXServer heartbeat active ${ageSec}s ago (${latestHb!.playerCount}/${latestHb!.maxPlayers} players, v${latestHb!.resourceVersion})`
-          : 'No live FXServer heartbeat received in the last 5 minutes. Ensure sidequest is started in server.cfg.',
+          : 'No live FXServer heartbeat received in the last 5 minutes (owner diagnostic pings do not count). Ensure sidequest is started in server.cfg.',
         latestHeartbeat: latestHb || null,
+      });
+    }
+
+    if (action === 'ops_snapshot') {
+      // Only authenticated FXServer ingest keys may write ops snapshots; owner browser diagnostics cannot spoof FXServer.
+      if (!ingestKey) {
+        return NextResponse.json(
+          { error: 'FXServer ingest key is required to record Restart Readiness snapshots.' },
+          { status: 403 }
+        );
+      }
+      const raw = body.snapshot;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return NextResponse.json({ error: 'snapshot is required' }, { status: 400 });
+      }
+      const snapObj = raw as Record<string, unknown>;
+      const requestId = String(body.requestId || '').trim();
+      if (!/^[A-Za-z0-9_.:-]{8,100}$/.test(requestId)) {
+        return NextResponse.json({ error: 'Invalid requestId format (8–100 safe chars required)' }, { status: 400 });
+      }
+
+      const forbiddenKeys = new Set([
+        'convarValue',
+        'convarValues',
+        'licenseKey',
+        'sv_licenseKey',
+        'connectionString',
+        'mysql_connection_string',
+        'playerIdentifiers',
+      ]);
+      for (const k of Object.keys(snapObj)) {
+        if (forbiddenKeys.has(k)) {
+          return NextResponse.json({ error: `Forbidden snapshot field: ${k}` }, { status: 400 });
+        }
+      }
+
+      const validStates = new Set(['started', 'stopped', 'missing', 'unknown', 'invalid']);
+      const rawChecks = Array.isArray(snapObj.checks) ? snapObj.checks.slice(0, 160) : [];
+      const cleanChecks: Array<{
+        kind: 'resource' | 'convar_presence';
+        name: string;
+        required: boolean;
+        passed: boolean;
+        state?: string;
+      }> = [];
+
+      for (const entry of rawChecks) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const item = entry as Record<string, unknown>;
+        const kind = item.kind === 'convar_presence' ? 'convar_presence' : 'resource';
+        const name = String(item.name || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 80);
+        if (!name) continue;
+        // Strip any accidental convar values unconditionally.
+        const state =
+          kind === 'resource' && validStates.has(String(item.state || ''))
+            ? String(item.state)
+            : undefined;
+        cleanChecks.push({
+          kind,
+          name,
+          required: item.required === true,
+          passed: kind === 'resource' ? state === 'started' : item.passed === true,
+          ...(state ? { state } : {}),
+        });
+      }
+
+      // Always recompute blockers, warnings, and status on the server from sanitized checks.
+      const blockerCount = cleanChecks.filter((x) => x.required && !x.passed).length;
+      const warningCount = cleanChecks.filter((x) => !x.required && !x.passed).length;
+      const status: 'ready' | 'warning' | 'blocked' =
+        blockerCount > 0 ? 'blocked' : warningCount > 0 ? 'warning' : 'ready';
+      const playerCount = Math.max(0, Math.min(4096, Math.trunc(Number(snapObj.playerCount) || 0)));
+      const maxPlayers = Math.max(1, Math.min(4096, Math.trunc(Number(snapObj.maxPlayers) || 64)));
+
+      const inserted = await db
+        .insert(fivemOpsSnapshots)
+        .values({
+          serverId: srv.id,
+          requestId,
+          status,
+          blockerCount,
+          warningCount,
+          checks: cleanChecks,
+          resourceVersion: String(snapObj.resourceVersion || 'unknown').slice(0, 32),
+          fxServerVersion: String(snapObj.fxServerVersion || '').slice(0, 80),
+          framework: String(snapObj.framework || '').slice(0, 40),
+          playerCount,
+          maxPlayers,
+        })
+        .onConflictDoNothing({ target: [fivemOpsSnapshots.serverId, fivemOpsSnapshots.requestId] })
+        .returning();
+
+      if (inserted[0]) {
+        return NextResponse.json(
+          { ok: true, deduplicated: false, snapshotId: inserted[0].id, snapshot: inserted[0] },
+          { status: 201 }
+        );
+      }
+
+      const [existing] = await db
+        .select()
+        .from(fivemOpsSnapshots)
+        .where(and(eq(fivemOpsSnapshots.serverId, srv.id), eq(fivemOpsSnapshots.requestId, requestId)))
+        .limit(1);
+
+      return NextResponse.json({
+        ok: true,
+        deduplicated: true,
+        snapshotId: existing?.id ?? null,
+        snapshot: existing ?? null,
       });
     }
 
@@ -262,7 +386,9 @@ export async function POST(req: NextRequest) {
       const hbStatus = body.errorMessage ? 'error' : 'operational';
       const errorMessage = body.errorMessage ? String(body.errorMessage).slice(0, 300) : null;
 
-      const sanitizedMetadata: Record<string, unknown> = {};
+      const sanitizedMetadata: Record<string, unknown> = {
+        authSource: keyRow ? 'fivem_key' : 'owner_diagnostic',
+      };
       let completeSnapshot = body.completeSnapshot === true;
       if (typeof body.metadata === 'object' && body.metadata && !Array.isArray(body.metadata)) {
         const rawMeta = body.metadata as Record<string, unknown>;
@@ -280,12 +406,16 @@ export async function POST(req: NextRequest) {
               return { name, state, version };
             })
             .filter((x): x is { name: string; state: string; version: string } => x !== null);
-          sanitizedMetadata.installedResources = cleanResources;
-          sanitizedMetadata.completeSnapshot = completeSnapshot;
-          sanitizedMetadata.totalResourceCount =
+          const totalCount =
             typeof rawMeta.totalResourceCount === 'number' && Number.isFinite(rawMeta.totalResourceCount)
               ? Math.max(cleanResources.length, Math.min(2048, Math.trunc(rawMeta.totalResourceCount)))
               : cleanResources.length;
+          const truncated = Boolean(rawMeta.truncated || totalCount > cleanResources.length || rawMeta.installedResources.length > 120);
+          sanitizedMetadata.installedResources = cleanResources;
+          sanitizedMetadata.reportedResourceCount = cleanResources.length;
+          sanitizedMetadata.completeSnapshot = completeSnapshot && !truncated;
+          sanitizedMetadata.truncated = truncated;
+          sanitizedMetadata.totalResourceCount = totalCount;
         }
       }
 
@@ -478,7 +608,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const rawClientEventId = String(body.clientEventId || req.headers.get('idempotency-key') || '').trim();
+    const rawClientEventId = String(body.clientEventId || body.reportRequestId || req.headers.get('idempotency-key') || '').trim();
     const clientEventId =
       rawClientEventId && /^[A-Za-z0-9._:-]{6,100}$/.test(rawClientEventId) ? rawClientEventId : null;
     if (rawClientEventId && !clientEventId) {

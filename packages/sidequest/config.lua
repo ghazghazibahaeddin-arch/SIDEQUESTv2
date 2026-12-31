@@ -25,3 +25,15 @@ Config.Categories = {
     'Vehicle / Map',
     'Other issues'
 }
+
+-- FiveM Restart Readiness preflight check configuration.
+-- RequiredConvars checks ONLY presence (non-empty); values are never transmitted.
+Config.OpsReadiness = {
+    Enabled = true,
+    Command = 'sqready',
+    RequiredResources = { 'oxmysql' },
+    OptionalResources = { 'qb-core' },
+    RequiredConvars = { 'sv_projectName', 'sv_maxclients' },
+    PublishPublicSummary = false,
+    MaxSnapshotResources = 120,
+}

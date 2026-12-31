@@ -6,18 +6,116 @@ import { sanitizeHttpUrl } from './url-safety.ts';
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i;
 const MAX_EVIDENCE_DATA_URL_LEN = 450_000;
 
-export async function parseJsonBody<T extends Record<string, unknown> = Record<string, any>>(
-  req: Request
-): Promise<T | null> {
-  try {
-    const data = await req.json();
-    if (!data || typeof data !== 'object' || Array.isArray(data)) {
-      return null;
-    }
-    return data as T;
-  } catch {
-    return null;
+/** Default JSON body byte ceiling (1 MiB) — comfortably allows evidence images while bounding memory exhaustion. */
+export const DEFAULT_JSON_BODY_MAX_BYTES = 1_024 * 1024;
+
+export class PayloadTooLargeError extends Error {
+  public readonly code = 'PAYLOAD_TOO_LARGE' as const;
+  public readonly httpStatus = 413 as const;
+
+  constructor(maxBytes: number) {
+    super(`Request payload exceeds maximum allowed size (${maxBytes} bytes).`);
+    this.name = 'PayloadTooLargeError';
   }
+}
+
+async function readBoundedJsonText(req: Request, maxBytes: number): Promise<string> {
+  const declaredLen = Number(req.headers.get('content-length') || '');
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    throw new PayloadTooLargeError(maxBytes);
+  }
+
+  if (!req.body) {
+    const text = await req.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new PayloadTooLargeError(maxBytes);
+    }
+    return text;
+  }
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw new PayloadTooLargeError(maxBytes);
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+}
+
+export interface ParseJsonBodyOptions {
+  maxBytes?: number;
+  /** When `'throw'`, oversized bodies throw `PayloadTooLargeError` (httpStatus: 413). Default `'null'` preserves legacy callers. */
+  onTooLarge?: 'null' | 'throw';
+}
+
+export type ParseJsonBodyResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: 400 | 413; error: string };
+
+export async function parseJsonBodyResult<T extends Record<string, unknown> = Record<string, any>>(
+  req: Request,
+  options?: Pick<ParseJsonBodyOptions, 'maxBytes'>
+): Promise<ParseJsonBodyResult<T>> {
+  const maxBytes =
+    typeof options?.maxBytes === 'number' && Number.isFinite(options.maxBytes) && options.maxBytes > 0
+      ? Math.trunc(options.maxBytes)
+      : DEFAULT_JSON_BODY_MAX_BYTES;
+
+  let rawText: string;
+  try {
+    rawText = await readBoundedJsonText(req, maxBytes);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return {
+        ok: false,
+        status: 413,
+        error: err.message,
+      };
+    }
+    return { ok: false, status: 400, error: 'Invalid JSON request body' };
+  }
+
+  try {
+    const data = JSON.parse(rawText);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, status: 400, error: 'Invalid JSON request body' };
+    }
+    return { ok: true, data: data as T };
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid JSON request body' };
+  }
+}
+
+export async function parseJsonBody<T extends Record<string, unknown> = Record<string, any>>(
+  req: Request,
+  options?: ParseJsonBodyOptions
+): Promise<T | null> {
+  const result = await parseJsonBodyResult<T>(req, options);
+  if (result.ok) {
+    return result.data;
+  }
+  if (result.status === 413 && options?.onTooLarge === 'throw') {
+    throw new PayloadTooLargeError(
+      typeof options?.maxBytes === 'number' && Number.isFinite(options.maxBytes) && options.maxBytes > 0
+        ? Math.trunc(options.maxBytes)
+        : DEFAULT_JSON_BODY_MAX_BYTES
+    );
+  }
+  return null;
 }
 
 export function parsePositiveInt(val: unknown): number | null {

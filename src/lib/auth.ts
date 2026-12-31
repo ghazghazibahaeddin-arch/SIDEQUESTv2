@@ -294,6 +294,11 @@ export async function verifyBearerUserIncludeRestricted(req: NextRequest): Promi
         if (sbUser) {
           return await getOrCreateUserFromSupabase(sbUser);
         }
+        // Strict Bearer/cookie separation: never fall back to ambient session cookies
+        // when the caller supplied an explicit Bearer credential that failed verification.
+        return null;
+      } else {
+        return null;
       }
     }
 

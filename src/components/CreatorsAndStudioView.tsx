@@ -43,6 +43,7 @@ import type {
   WorkspaceId,
 } from '../types/platform';
 import { useAuth } from '../context/AuthContext';
+import { BuildStoryKitPanel } from './creators/BuildStoryKitPanel';
 import { BlenderStudioExtras } from './studio/BlenderStudioExtras';
 import { PlatformAdminPanel } from './PlatformAdminPanel';
 import { buildCampaignComparisonRows } from '../lib/analytics';
@@ -1552,6 +1553,7 @@ export function CreatorsView({
         const transcripts = data.youtubeTranscripts || [];
         return (
           <div className="space-y-6">
+            <BuildStoryKitPanel pushToast={pushToast} />
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>

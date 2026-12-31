@@ -14,7 +14,7 @@ import {
 } from '@/src/lib/asset-storage.ts';
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 import { canUserActInOrg, getUserOrgIds } from '@/src/lib/rbac.ts';
-import { resolveUserEffectiveDownloadPlan } from '@/src/lib/billing/entitlements.ts';
+import { resolveScopedDownloadPlan } from '@/src/lib/billing/entitlements.ts';
 import { enforceQuotaGate } from '@/src/lib/billing/quota-store.ts';
 import { evaluateResourceDownloadAccess } from '@/src/lib/resource-access.ts';
 
@@ -91,6 +91,7 @@ export async function GET(
       expiresAt: Date | null;
     }> = [];
     let activePlanTier: string | null = null;
+    let coveringOrgIdForQuota: number | null = null;
 
     if (caller && caller.accountStatus === 'active') {
       if (parentRes.organizationId) {
@@ -103,7 +104,7 @@ export async function GET(
           ? or(eq(resourceEntitlements.userId, caller.id), inArray(resourceEntitlements.organizationId, orgIds))
           : eq(resourceEntitlements.userId, caller.id);
 
-      const [entRows, resolvedPlan] = await Promise.all([
+      const [entRows, scopedPlan] = await Promise.all([
         db
           .select({
             userId: resourceEntitlements.userId,
@@ -114,12 +115,17 @@ export async function GET(
           .from(resourceEntitlements)
           .where(and(eq(resourceEntitlements.resourceId, parentRes.id), entCond)),
         parentRes.planTierRequired
-          ? resolveUserEffectiveDownloadPlan(caller.id, orgIds)
-          : Promise.resolve(null),
+          ? resolveScopedDownloadPlan({
+              callerId: caller.id,
+              resourceOrganizationId: parentRes.organizationId,
+              activeOrgIds: orgIds,
+            })
+          : Promise.resolve({ planId: 'free' as const, source: 'free' as const, coveringOrgId: null }),
       ]);
 
       entitlements = entRows;
-      activePlanTier = resolvedPlan;
+      activePlanTier = scopedPlan.planId;
+      coveringOrgIdForQuota = scopedPlan.coveringOrgId;
     }
 
     const decision = evaluateResourceDownloadAccess({
@@ -202,16 +208,26 @@ export async function GET(
       const operationId = cleanIdemKey
         ? `dl:${caller.id}:${release.id}:${cleanIdemKey}`
         : `dl:${caller.id}:${release.id}:b${bucket}`;
+      const quotaWorkspaceType =
+        (decision.reason === 'organization_member' || decision.reason === 'subscription_plan') &&
+        parentRes.organizationId &&
+        (decision.reason === 'organization_member' || coveringOrgIdForQuota === parentRes.organizationId)
+          ? 'organization'
+          : 'personal';
+      const quotaWorkspaceId =
+        quotaWorkspaceType === 'organization' && parentRes.organizationId
+          ? parentRes.organizationId
+          : caller.id;
       const dlQuota = await enforceQuotaGate({
-        workspaceType: 'personal',
-        workspaceId: caller.id,
+        workspaceType: quotaWorkspaceType,
+        workspaceId: quotaWorkspaceId,
         actorUserId: caller.id,
         metric: 'downloads',
         delta: 1,
         operationId,
         reason: `Download release #${release.id}`,
         notifyUserId: caller.id,
-        metadata: { releaseId: release.id, resourceId: parentRes.id },
+        metadata: { releaseId: release.id, resourceId: parentRes.id, coveringTenant: quotaWorkspaceType },
       });
       if (!dlQuota.allowed) {
         return NextResponse.json(dlQuota.body, { status: dlQuota.status });

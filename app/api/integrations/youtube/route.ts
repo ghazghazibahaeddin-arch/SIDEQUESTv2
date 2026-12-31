@@ -7,6 +7,7 @@ import {
   communityMembers,
   posts,
   youtubeConnections,
+  youtubeQuotaLogs,
   youtubeTranscripts,
 } from '@/src/db/schema.ts';
 import { emitPlatformEvent, recordAuditLog, verifyBearerUser } from '@/src/lib/auth.ts';
@@ -63,7 +64,27 @@ export async function GET(req: NextRequest) {
         .orderBy(desc(youtubeTranscripts.createdAt)),
     ]);
 
-    const activeConn = conns.find((c) => c.status !== 'disconnected') || null;
+    const requestedConnectionId = parsePositiveInt(req.nextUrl.searchParams.get('connectionId'));
+    const activeConn =
+      (requestedConnectionId
+        ? conns.find((c) => c.id === requestedConnectionId && c.status !== 'disconnected')
+        : null) ||
+      conns.find((c) => c.status !== 'disconnected') ||
+      null;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const logYoutubeQuotaUsage = async (endpoint: string, unitsUsed: number, cachedHit = false) => {
+      try {
+        await db.insert(youtubeQuotaLogs).values({
+          userId: user.id,
+          endpoint,
+          unitsUsed,
+          dayKey: todayKey,
+          cachedHit,
+        });
+      } catch {
+        // Non-fatal quota telemetry logging
+      }
+    };
     let accessToken: string | null = null;
 
     if (activeConn) {
@@ -126,6 +147,7 @@ export async function GET(req: NextRequest) {
     if (activeConn && accessToken) {
       try {
         const refreshedChannel = await fetchMyYoutubeChannel(accessToken);
+        await logYoutubeQuotaUsage('channels.list', 1);
         await db
           .update(youtubeConnections)
           .set({
@@ -146,6 +168,7 @@ export async function GET(req: NextRequest) {
             accessToken,
             maxResults: 12,
           });
+          await logYoutubeQuotaUsage('playlistItems.list', 1);
         }
       } catch (err) {
         apiError = err instanceof Error ? err.message : 'YouTube Data API error';
@@ -170,6 +193,7 @@ export async function GET(req: NextRequest) {
             apiKey: creds.apiKey || null,
             maxResults: 8,
           });
+          await logYoutubeQuotaUsage('search.list', 100);
         } catch (err) {
           apiError = err instanceof Error ? err.message : 'YouTube search error';
         }

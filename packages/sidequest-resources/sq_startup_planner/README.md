@@ -1,17 +1,17 @@
 # sq_startup_planner (`SQ-A01`)
 
 **Category:** A — Core Diagnostics & Operations  
-**Pricing (Commercial Collection):** $15 USD — One-Time Purchase (Official Tebex / Cfx Asset Escrow path)  
-**Version:** `1.0.0-alpha.1` (Wave 1 Build)  
+**Distribution (This Repository):** Free Open-Source (MIT, zero license required) — Wave 1 alpha source. Commercial Tebex / Cfx Asset Escrow listings are **NOT active** in this build.  
+**Version:** `1.0.0-alpha.1` (Wave 1 Build — NOT tested on live FXServer)  
 **Framework:** Standalone (works alongside QBCore, Qbox, ESX)
 
 ## Status (Honest)
-- Static Analysis: **PASS** (checked by SIDEQUEST Resource Engine)
-- Secure Event Audit: **PASS**
+- Static Analysis: **PASS** (checked by SIDEQUEST Resource Engine — static only)
+- Secure Event Audit: **PASS** (static review only)
 - FXServer Boot Test: **NOT TESTED** (run in staging FXServer before production use)
 - FiveM Client In-Game Test: **NOT TESTED**
-- Cfx.re Asset Escrow Packaging: **BLOCKED** (requires manual upload to Cfx.re Portal)
-- Tebex Listing: **BLOCKED** (pending explicit commercial launch approval)
+- Cfx.re Asset Escrow Packaging: **NOT ACTIVE** (manual Cfx.re Portal upload required if commercialized)
+- Tebex Listing: **NOT ACTIVE** (pending explicit commercial launch approval)
 
 ## Features
 - Checks configured required & recommended resources via `GetResourceState()`.

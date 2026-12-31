@@ -23,6 +23,31 @@ export type WorkspaceId =
   | 'managed_ops'
   | 'admin';
 
+export type TenantType = 'personal' | 'organization' | 'server' | 'community';
+
+export interface TenantContext {
+  type: TenantType;
+  /** Positive database ID for organization/server/community, or user ID / null for personal. */
+  id: number | null;
+}
+
+export interface TenantOption {
+  type: TenantType;
+  id: number;
+  name: string;
+  organizationType?: OrganizationType | string | null;
+  isOwner: boolean;
+}
+
+export type OrganizationType =
+  | 'server_network'
+  | 'dev_studio'
+  | 'asset_studio'
+  | 'creator_team'
+  | 'managed_provider'
+  | 'community_org';
+
+
 export interface PlatformUser {
   id: number;
   uid?: string;
@@ -940,6 +965,9 @@ export interface CentralIntegrationHealthItem {
   missingEnvVars: string[];
   detailedState?: IntegrationDetailedState;
   statusReason?: string;
+  /** Discloses whether this connection is stored at the user account level, per entity (server/org), or hybrid. */
+  scopeLevel?: 'account' | 'entity' | 'hybrid';
+  scopeDisclosure?: string;
 }
 
 export interface BootstrapPayload {

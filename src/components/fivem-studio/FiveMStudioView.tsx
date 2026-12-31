@@ -184,6 +184,35 @@ export function FiveMStudioView() {
       .catch(() => setAiConfigured(false));
   }, []);
 
+  // Item #39: Auto-load purchases & license keys when opening the Purchases or Licenses section
+  useEffect(() => {
+    if (!isAuthenticated || (section !== 'purchases' && section !== 'licenses')) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setPurchasesState((p) => ({ ...p, loading: true }));
+      apiFetch('/api/dev-products/purchases')
+        .then((r) => r.json())
+        .then((j) => {
+          if (cancelled) return;
+          setPurchasesState({
+            loading: false,
+            setupRequired: Boolean(j.setupRequired),
+            orders: j.orders || [],
+            licenses: j.licenses || [],
+            devices: j.devices || [],
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setPurchasesState((p) => ({ ...p, loading: false }));
+        });
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isAuthenticated, section, apiFetch]);
+
   const runAnalysis = async (
     filesToScan = files,
     nameToScan = resourceName,
@@ -376,7 +405,21 @@ export function FiveMStudioView() {
           prompt: aiPrompt,
           framework: compatReport?.primaryFramework || 'Standalone',
           resourceName,
-          files: files.slice(0, 8),
+          files: [...files]
+            .sort((a, b) => {
+              const rank = (p: string) => {
+                const lower = p.toLowerCase();
+                if (lower.endsWith('fxmanifest.lua')) return 0;
+                if (lower.includes('config')) return 1;
+                if (lower.includes('server') && lower.endsWith('.lua')) return 2;
+                if (lower.includes('client') && lower.endsWith('.lua')) return 3;
+                if (lower.endsWith('.sql')) return 4;
+                if (lower.endsWith('.lua')) return 5;
+                return 6;
+              };
+              return rank(a.path) - rank(b.path);
+            })
+            .slice(0, 16),
           diagnosticsSummary: compatReport
             ? `Errors: ${compatReport.summary.errors}, Warnings: ${compatReport.summary.warnings}, Security Risk: ${secReport?.overallRisk || 'Unknown'}`
             : undefined,

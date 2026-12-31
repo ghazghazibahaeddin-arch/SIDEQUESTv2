@@ -20,10 +20,18 @@ import {
   type SearchSort,
 } from '@/src/lib/search.ts';
 import { isPublicActiveCampaign } from '@/src/lib/resource-access-scope.ts';
-import { parseJsonBody } from '@/src/lib/validation.ts';
+import { checkEndpointRateLimit, extractClientIp } from '@/src/lib/rate-limit.ts';
+import { parseJsonBodyResult } from '@/src/lib/validation.ts';
 import { and, desc, eq, gte, ilike, lte, or } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
+
+const MAX_SEARCH_QUERY_LENGTH = 120;
+const MAX_SEARCH_POST_BYTES = 16 * 1024;
+const PUBLIC_SEARCH_CACHE_HEADERS = {
+  'Cache-Control': 'public, max-age=15, stale-while-revalidate=30',
+  Vary: 'Accept-Encoding',
+};
 
 async function executeSearch(params: {
   query: string;
@@ -705,26 +713,57 @@ function normalizeSearchCategory(raw: string | null | undefined): SearchCategory
 }
 
 export async function GET(req: NextRequest) {
+  const ip = extractClientIp(req);
+  const rl = await checkEndpointRateLimit({
+    operation: 'public_search',
+    ip,
+    maxRequests: 60,
+    windowMs: 60_000,
+    sensitivity: 'standard',
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many search requests. Please try again shortly.' },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rl.retryAfterSeconds),
+          'Cache-Control': 'no-store',
+        },
+      }
+    );
+  }
+
   const sp = req.nextUrl.searchParams;
-  const query = sp.get('q') || '';
+  const rawQuery = sp.get('q') || '';
+  if (rawQuery.length > MAX_SEARCH_QUERY_LENGTH) {
+    return NextResponse.json(
+      { error: `Search query must be ${MAX_SEARCH_QUERY_LENGTH} characters or fewer.` },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  const query = rawQuery.trim();
   const emptyFacets = { categories: {}, frameworks: [], languages: [], statuses: [] };
 
   if (!isDatabaseConfigured()) {
-    return NextResponse.json({
-      results: [],
-      facets: emptyFacets,
-      trendingTags: ['Qbox', 'QBCore', 'ESX'],
-      total: 0,
-      query,
-      setupRequired: true,
-    });
+    return NextResponse.json(
+      {
+        results: [],
+        facets: emptyFacets,
+        trendingTags: ['Qbox', 'QBCore', 'ESX'],
+        total: 0,
+        query,
+        setupRequired: true,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 
   try {
     const category = normalizeSearchCategory(sp.get('category') || sp.get('type'));
-    const framework = sp.get('framework') || 'all';
-    const language = sp.get('language') || 'all';
-    const status = sp.get('status') || 'all';
+    const framework = (sp.get('framework') || 'all').slice(0, 64);
+    const language = (sp.get('language') || 'all').slice(0, 32);
+    const status = (sp.get('status') || 'all').slice(0, 32);
     const sort = (sp.get('sort') === 'recent' ? 'recent' : 'relevance') as SearchSort;
     const rawLimit = Number(sp.get('limit') || 40);
     const limit = Math.min(100, Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 40));
@@ -747,40 +786,83 @@ export async function GET(req: NextRequest) {
       includeBrowseWhenEmpty,
     });
 
-    return NextResponse.json(payload);
+    return NextResponse.json(payload, { headers: PUBLIC_SEARCH_CACHE_HEADERS });
   } catch (err) {
     if (classifyDatabaseSetupError(err)) {
-      return NextResponse.json({
+      return NextResponse.json(
+        {
+          results: [],
+          facets: emptyFacets,
+          trendingTags: ['Qbox', 'QBCore', 'ESX'],
+          total: 0,
+          query,
+          setupRequired: true,
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    console.error('Search GET error:', err);
+    return NextResponse.json(
+      { error: 'Search failed' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const ip = extractClientIp(req);
+  const rl = await checkEndpointRateLimit({
+    operation: 'public_search_post',
+    ip,
+    maxRequests: 45,
+    windowMs: 60_000,
+    sensitivity: 'standard',
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many search requests. Please try again shortly.' },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rl.retryAfterSeconds),
+          'Cache-Control': 'no-store',
+        },
+      }
+    );
+  }
+
+  const parsed = await parseJsonBodyResult<Record<string, unknown>>(req, {
+    maxBytes: MAX_SEARCH_POST_BYTES,
+  });
+  if (!parsed.ok) {
+    return NextResponse.json(
+      { error: parsed.error },
+      { status: parsed.status, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  const body = parsed.data;
+  const rawQuery = typeof body.query === 'string' ? body.query : typeof body.q === 'string' ? body.q : '';
+  if (rawQuery.length > MAX_SEARCH_QUERY_LENGTH) {
+    return NextResponse.json(
+      { error: `Search query must be ${MAX_SEARCH_QUERY_LENGTH} characters or fewer.` },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+  const query = rawQuery.trim();
+  const emptyFacets = { categories: {}, frameworks: [], languages: [], statuses: [] };
+
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json(
+      {
         results: [],
         facets: emptyFacets,
         trendingTags: ['Qbox', 'QBCore', 'ESX'],
         total: 0,
         query,
         setupRequired: true,
-      });
-    }
-    console.error('Search GET error:', err);
-    return NextResponse.json({ error: 'Search failed' }, { status: 500 });
-  }
-}
-
-export async function POST(req: NextRequest) {
-  const body = await parseJsonBody<Record<string, unknown>>(req);
-  if (!body) {
-    return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
-  }
-  const query = typeof body.query === 'string' ? body.query : typeof body.q === 'string' ? body.q : '';
-  const emptyFacets = { categories: {}, frameworks: [], languages: [], statuses: [] };
-
-  if (!isDatabaseConfigured()) {
-    return NextResponse.json({
-      results: [],
-      facets: emptyFacets,
-      trendingTags: ['Qbox', 'QBCore', 'ESX'],
-      total: 0,
-      query,
-      setupRequired: true,
-    });
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 
   try {
@@ -795,26 +877,32 @@ export async function POST(req: NextRequest) {
           ? body.type
           : undefined
       ),
-      framework: typeof body.framework === 'string' ? body.framework : 'all',
-      language: typeof body.language === 'string' ? body.language : 'all',
-      status: typeof body.status === 'string' ? body.status : 'all',
+      framework: typeof body.framework === 'string' ? body.framework.slice(0, 64) : 'all',
+      language: typeof body.language === 'string' ? body.language.slice(0, 32) : 'all',
+      status: typeof body.status === 'string' ? body.status.slice(0, 32) : 'all',
       sort: body.sort === 'recent' ? 'recent' : 'relevance',
       limit,
       includeBrowseWhenEmpty: Boolean(body.browse ?? true),
     });
-    return NextResponse.json(payload);
+    return NextResponse.json(payload, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     if (classifyDatabaseSetupError(err)) {
-      return NextResponse.json({
-        results: [],
-        facets: emptyFacets,
-        trendingTags: ['Qbox', 'QBCore', 'ESX'],
-        total: 0,
-        query,
-        setupRequired: true,
-      });
+      return NextResponse.json(
+        {
+          results: [],
+          facets: emptyFacets,
+          trendingTags: ['Qbox', 'QBCore', 'ESX'],
+          total: 0,
+          query,
+          setupRequired: true,
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
     console.error('Search POST error:', err);
-    return NextResponse.json({ error: 'Structured search failed' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Structured search failed' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 }

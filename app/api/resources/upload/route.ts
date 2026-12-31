@@ -215,14 +215,30 @@ export async function POST(req: NextRequest) {
         }
         return created;
       });
+      // Item #33: DB transaction committed! Never delete the stored blob if later side effects fail.
+      storedStoragePath = null;
     } catch (txErr) {
       if (txErr instanceof QuotaExceededError) {
         await removeStoredAsset(stored.storagePath).catch(() => {});
         storedStoragePath = null;
         return NextResponse.json(txErr.payload, { status: txErr.status });
       }
+      // Item #34: Never bypass quotas in production when migrations are missing — return 503 unless explicit staging flag is enabled.
+      const allowStagingSchemaFallback =
+        process.env.SIDEQUEST_ENV === 'staging' &&
+        process.env.ALLOW_STAGING_SCHEMA_FALLBACK === 'true';
       if (classifyDatabaseSetupError(txErr) === 'schema_missing') {
-        // Fallback ONLY while billing migrations 0011/0012 are not yet applied on staging
+        if (!allowStagingSchemaFallback) {
+          await removeStoredAsset(stored.storagePath).catch(() => {});
+          storedStoragePath = null;
+          return NextResponse.json(
+            {
+              error: 'Quota schema migrations are required before uploading releases.',
+              setupRequired: true,
+            },
+            { status: 503 }
+          );
+        }
         const [created] = await db.insert(resourceReleases).values(releaseValues).returning();
         const shouldPromoteCurrent =
           channel === 'stable' &&
@@ -238,17 +254,21 @@ export async function POST(req: NextRequest) {
             .where(eq(resources.id, resourceId));
         }
         release = created;
+        storedStoragePath = null;
       } else {
         throw txErr;
       }
     }
 
-    const notifiedUserIds = new Set<number>([user.id]);
+    // Wrap post-commit side effects so transient failures never discard a committed release or its blob.
+    let closedIssueCount = 0;
+    try {
+      const notifiedUserIds = new Set<number>([user.id]);
 
-    const affectedRegs = await db
-      .select()
-      .from(serverResources)
-      .where(or(eq(serverResources.resourceId, resourceId), eq(serverResources.resourceName, targetRes.name)));
+      const affectedRegs = await db
+        .select()
+        .from(serverResources)
+        .where(or(eq(serverResources.resourceId, resourceId), eq(serverResources.resourceName, targetRes.name)));
     for (const reg of affectedRegs) {
       const [srv] = await db.select().from(servers).where(eq(servers.id, reg.serverId)).limit(1);
       if (srv && !notifiedUserIds.has(srv.ownerId)) {
@@ -280,7 +300,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    let closedIssueCount = 0;
     if (autoCloseIssues && linkedIssueIds.length > 0) {
       for (const issId of linkedIssueIds) {
         const [iss] = await db.select().from(issues).where(eq(issues.id, issId)).limit(1);
@@ -381,6 +400,9 @@ export async function POST(req: NextRequest) {
       description: `${releaseNotes.slice(0, 260)}\nArchive: \`${stored.safeFileName}\` (${stored.entryCount} entries)`,
       color: 1094469,
     });
+    } catch (postCommitErr) {
+      console.error('Resource release post-commit side effect error (release retained):', postCommitErr);
+    }
 
     const { packageStoragePath: _omitted, ...safeRelease } = release;
     return NextResponse.json(
