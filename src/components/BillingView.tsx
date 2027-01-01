@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -20,6 +20,7 @@ import {
   resolveExplicitTenantSelection,
 } from '../lib/workspaces';
 import { UpgradeModal, type UpgradeModalContext } from './UpgradeModal';
+import { PLAN_CATALOG, formatMinorUsd } from '../lib/billing/catalog';
 
 type WorkspaceScope = 'personal' | 'server' | 'organization' | 'community';
 
@@ -187,11 +188,26 @@ const SCOPE_LABELS: Record<WorkspaceScope, string> = {
   community: 'Community OS',
 };
 
-function formatDate(iso: string | null | undefined) {
+const STATUS_BADGE_CLASSES: Record<string, string> = {
+  active: 'text-emerald-300',
+  trialing: 'text-blue-300',
+  past_due: 'text-amber-300',
+  incomplete: 'text-amber-300',
+  paused: 'text-slate-300',
+  canceled: 'text-rose-300',
+  free: 'text-slate-300',
+};
+
+function formatDate(iso: string | null | undefined, locale: 'en' | 'ar' = 'en') {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toISOString().slice(0, 10);
+  return d.toLocaleDateString(locale === 'ar' ? 'ar' : 'en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
 }
 
 export function BillingView() {
@@ -239,17 +255,39 @@ export function BillingView() {
   const [returnOrderRef, setReturnOrderRef] = useState<string | null>(null);
   const [returnedFromWhop, setReturnedFromWhop] = useState<boolean>(false);
   const [returnPollCount, setReturnPollCount] = useState<number>(0);
+  const [resumePortalUrl, setResumePortalUrl] = useState<string | null>(null);
+  const [uiLocale, setUiLocale] = useState<'en' | 'ar'>('en');
+  const loadSeqRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
   const authed = isAuthenticated;
   const isPlatformAdmin = Boolean(
     account?.userRoles?.includes('SIDEQUEST Administrator') ||
       meRoles.includes('SIDEQUEST Administrator')
   );
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const raf = window.requestAnimationFrame(() => {
+      const lang = (document.documentElement.lang || '').toLowerCase();
+      if (lang.startsWith('ar') || document.documentElement.dir === 'rtl') {
+        setUiLocale('ar');
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
   const loadBilling = useCallback(async () => {
+    // Sequence token + AbortController prevent stale responses from Tenant A overwriting Tenant B (Item 51).
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++loadSeqRef.current;
+
     setLoading(true);
     try {
-      const catRes = await fetch('/api/billing/catalog', { cache: 'no-store' });
+      const catRes = await fetch('/api/billing/catalog', { cache: 'no-store', signal: controller.signal });
       const catJson = await catRes.json().catch(() => ({}));
+      if (seq !== loadSeqRef.current) return;
       if (catRes.ok) {
         setPlans(Array.isArray(catJson.plans) ? catJson.plans : []);
         setRoleMappings(Array.isArray(catJson.roleMappings) ? catJson.roleMappings : []);
@@ -265,7 +303,8 @@ export function BillingView() {
         return;
       }
 
-      const meRes = await apiFetch('/api/me', { cache: 'no-store' }).catch(() => null);
+      const meRes = await apiFetch('/api/me', { cache: 'no-store', signal: controller.signal }).catch(() => null);
+      if (seq !== loadSeqRef.current) return;
       if (meRes?.ok) {
         const meJson = await meRes.json().catch(() => ({}));
         if (Array.isArray(meJson?.user?.roles)) {
@@ -278,9 +317,14 @@ export function BillingView() {
       if (selectedWs.workspaceType !== 'personal' && selectedWs.workspaceId > 0) {
         params.set('workspaceId', String(selectedWs.workspaceId));
       }
-      const accRes = await apiFetch(`/api/billing?${params.toString()}`, { cache: 'no-store' });
+      const accRes = await apiFetch(`/api/billing?${params.toString()}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (seq !== loadSeqRef.current) return;
       if (accRes.ok) {
         const accJson = (await accRes.json()) as BillingAccountState;
+        if (seq !== loadSeqRef.current) return;
         setAccount(accJson);
       } else if (accRes.status !== 401) {
         const errJson = await accRes.json().catch(() => ({}));
@@ -290,10 +334,13 @@ export function BillingView() {
             : 'Billing details are temporarily unavailable. The Free ($0) plan remains active.'
         );
       }
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError' || seq !== loadSeqRef.current) return;
       setErrorMsg('Failed to load Whop billing catalog.');
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [apiFetch, isAuthenticated, isPlatformAdmin, selectedWs.workspaceId, selectedWs.workspaceType]);
 
@@ -456,6 +503,7 @@ export function BillingView() {
   const handleCancelRenewal = async (subscriptionId: number) => {
     setErrorMsg(null);
     setFeedback(null);
+    setResumePortalUrl(null);
     try {
       const res = await apiFetch('/api/billing', {
         method: 'POST',
@@ -471,6 +519,31 @@ export function BillingView() {
       void loadBilling();
     } catch {
       setErrorMsg('Network error while canceling renewal. Please retry.');
+    }
+  };
+
+  const handleResumeRenewal = async (subscriptionId: number) => {
+    setErrorMsg(null);
+    setFeedback(null);
+    setResumePortalUrl(null);
+    try {
+      const res = await apiFetch('/api/billing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'resume_subscription', subscriptionId }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (typeof json.portalUrl === 'string' && /^https:\/\//i.test(json.portalUrl)) {
+          setResumePortalUrl(json.portalUrl);
+        }
+        setErrorMsg(json.error || 'Could not resume renewal automatically.');
+        return;
+      }
+      setFeedback('Auto-renewal resumed for this workspace subscription.');
+      void loadBilling();
+    } catch {
+      setErrorMsg('Network error while resuming renewal. Please retry.');
     }
   };
 
@@ -532,25 +605,46 @@ export function BillingView() {
     isSeatPreview;
 
   const openQuotaUpgradeModal = (q: BillingAccountState['quotas'][number]) => {
-    const paidPlan = displayedPlans.find((p) => !p.isFree && p.planId !== account?.currentPlan.planId)
-      || displayedPlans.find((p) => !p.isFree)
-      || null;
+    const scope = account?.activeWorkspace.workspaceType || 'personal';
+    const currentRank = plans.find((p) => p.planId === account?.currentPlan.planId)?.rank ?? 0;
+    const raisingCandidates = [...plans]
+      .filter(
+        (p) =>
+          !p.isFree &&
+          p.allowedWorkspaceScopes.includes(scope) &&
+          p.rank >= currentRank &&
+          Number(p.quotas?.[q.metric] ?? 0) > q.limit
+      )
+      .sort((a, b) => a.monthlyPriceMinor - b.monthlyPriceMinor);
+    const paidPlan =
+      raisingCandidates[0] ||
+      displayedPlans.find((p) => !p.isFree && Number(p.quotas?.[q.metric] ?? 0) > q.limit) ||
+      displayedPlans.find((p) => !p.isFree && p.planId !== account?.currentPlan.planId) ||
+      displayedPlans.find((p) => !p.isFree) ||
+      null;
     const severity: '80' | '95' | '100' =
-      q.percent >= 100 ? '100' : q.percent >= 95 ? '95' : '80';
+      q.limit <= 0 ? '100' : q.percent >= 100 ? '100' : q.percent >= 95 ? '95' : '80';
+    const targetLimit = paidPlan ? Number(paidPlan.quotas?.[q.metric] ?? 0) : 0;
     setUpgradeModal({
       featureName: METRIC_LABELS[q.metric] || q.metric,
       reason:
-        severity === '100'
-          ? `You reached 100% of your monthly ${METRIC_LABELS[q.metric] || q.metric} limit. New operations for this quota are paused without deleting data or auto-charging.`
-          : `You used ${q.percent}% of your monthly ${METRIC_LABELS[q.metric] || q.metric} allowance.`,
+        q.limit <= 0
+          ? `${METRIC_LABELS[q.metric] || q.metric} is not included on ${account?.currentPlan.name || 'Free'}.${paidPlan && targetLimit > 0 ? ` ${paidPlan.name} unlocks ${formatMetricValue(q.metric, targetLimit)}.` : ''}`
+          : severity === '100'
+          ? `You reached 100% of your monthly ${METRIC_LABELS[q.metric] || q.metric} limit.${paidPlan && targetLimit > q.limit ? ` ${paidPlan.name} raises this limit to ${formatMetricValue(q.metric, targetLimit)}.` : ''} New operations for this quota are paused without deleting data or surprise overages.`
+          : `You used ${q.percent}% of your monthly ${METRIC_LABELS[q.metric] || q.metric} allowance.${paidPlan && targetLimit > q.limit ? ` ${paidPlan.name} raises this limit to ${formatMetricValue(q.metric, targetLimit)}.` : ''}`,
       currentPlanName: account?.currentPlan.name || 'Free',
       requiredPlanId: paidPlan?.planId || 'player_plus',
       requiredPlanName: paidPlan?.name || 'Higher Plan',
       requiredPlanPriceFormatted: paidPlan?.monthlyPriceFormatted || '$2.99',
       usageSeverity: severity,
-      usageSummary: `${formatMetricValue(q.metric, q.used)} / ${formatMetricValue(q.metric, q.limit)}`,
+      usageSummary:
+        q.limit <= 0 ? 'Not included' : `${formatMetricValue(q.metric, q.used)} / ${formatMetricValue(q.metric, q.limit)}`,
       isIncludedSeat: hideCheckoutForSeat,
       checkoutBlocked: paidPlan ? !provider?.configured || !paidPlan.whopConfigured : false,
+      workspaceType: account?.activeWorkspace.workspaceType,
+      workspaceId: account?.activeWorkspace.workspaceId,
+      locale: uiLocale,
     });
   };
 
@@ -559,7 +653,7 @@ export function BillingView() {
   );
 
   return (
-    <div className="min-h-screen bg-[#0B1120] text-slate-100">
+    <div dir={uiLocale === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-[#0B1120] text-slate-100">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -607,7 +701,7 @@ export function BillingView() {
               <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-200">MONTHLY</span>
             </div>
             <p className="text-[11px] text-slate-300 leading-snug">
-              Per-workspace subscriptions ($0 Free, $2.99 Player+, $9 Creator, $15 Community, $19 Dev, $29 Server, $99 Business). Managed on this page.
+              Per-workspace subscriptions ({PLAN_CATALOG.map((p) => `${formatMinorUsd(p.monthlyPriceMinor)} ${p.name}`).join(', ')}). Managed on this page.
             </p>
           </div>
           <Link
@@ -841,7 +935,7 @@ export function BillingView() {
                     Current Plan — {account.activeWorkspace.name}
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Period: {formatDate(account.currentPlan.billingCycleStart)} → {formatDate(account.currentPlan.renewalDate)}
+                    Period: {formatDate(account.currentPlan.billingCycleStart, uiLocale)} → {formatDate(account.currentPlan.renewalDate, uiLocale)} (UTC)
                   </p>
                 </div>
                 {account.workspaces.length > 1 && (
@@ -893,25 +987,47 @@ export function BillingView() {
                 </div>
                 <div className="rounded-lg border border-slate-800 bg-[#0B1120]/60 p-3">
                   <div className="text-[10px] uppercase text-slate-400">Status</div>
-                  <div className="font-mono text-xs font-semibold text-emerald-300 uppercase mt-1">
+                  <div className={`font-mono text-xs font-semibold uppercase mt-1 ${STATUS_BADGE_CLASSES[account.currentPlan.status] || 'text-slate-300'}`}>
                     {account.currentPlan.status}{account.currentPlan.cancelAtPeriodEnd ? ' (ends period)' : ''}
                   </div>
                 </div>
                 <div className="rounded-lg border border-slate-800 bg-[#0B1120]/60 p-3">
-                  <div className="text-[10px] uppercase text-slate-400">Next Renewal</div>
-                  <div className="font-mono text-sm font-semibold text-white mt-1">{formatDate(account.currentPlan.renewalDate)}</div>
+                  <div className="text-[10px] uppercase text-slate-400">
+                    {account.currentPlan.cancelAtPeriodEnd ? 'Ends On (UTC)' : 'Next Renewal (UTC)'}
+                  </div>
+                  <div className="font-mono text-sm font-semibold text-white mt-1">{formatDate(account.currentPlan.renewalDate, uiLocale)}</div>
                 </div>
               </div>
 
-              {account.currentPlan.subscriptionId && !account.currentPlan.cancelAtPeriodEnd && account.currentPlan.monthlyPriceMinor > 0 && account.activeWorkspace.isOwner && (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleCancelRenewal(account.currentPlan.subscriptionId!)}
-                    className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-xs text-rose-300 hover:bg-rose-500/10"
-                  >
-                    Cancel Renewal
-                  </button>
+              {account.currentPlan.subscriptionId && account.currentPlan.monthlyPriceMinor > 0 && account.activeWorkspace.isOwner && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {!account.currentPlan.cancelAtPeriodEnd ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelRenewal(account.currentPlan.subscriptionId!)}
+                      className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-xs text-rose-300 hover:bg-rose-500/10"
+                    >
+                      Cancel Renewal
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleResumeRenewal(account.currentPlan.subscriptionId!)}
+                      className="px-3 py-1.5 rounded-lg border border-emerald-500/40 text-xs text-emerald-300 hover:bg-emerald-500/10"
+                    >
+                      Resume Renewal
+                    </button>
+                  )}
+                  {resumePortalUrl && (
+                    <a
+                      href={resumePortalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-lg border border-blue-500/40 text-xs text-blue-300 hover:bg-blue-500/10"
+                    >
+                      Open Whop Billing Portal
+                    </a>
+                  )}
                 </div>
               )}
 
@@ -970,33 +1086,53 @@ export function BillingView() {
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[340px] overflow-y-auto pr-1">
                   {account.quotas.map((q) => {
+                    const isNotIncluded = q.limit <= 0;
+                    const isPlannedMetering = q.metric === 'api_calls';
                     const warnState =
-                      q.percent >= 100 ? '100' : q.percent >= 95 ? '95' : q.percent >= 80 ? '80' : null;
+                      isNotIncluded || isPlannedMetering
+                        ? null
+                        : q.percent >= 100
+                        ? '100'
+                        : q.percent >= 95
+                        ? '95'
+                        : q.percent >= 80
+                        ? '80'
+                        : null;
                     return (
                       <div key={q.metric} className="space-y-1 text-xs">
                         <div className="flex justify-between gap-2 text-[11px]">
                           <span className="text-slate-300 truncate">{METRIC_LABELS[q.metric] || q.metric}</span>
                           <span className="font-mono text-slate-400 shrink-0">
-                            {formatMetricValue(q.metric, q.used)} / {formatMetricValue(q.metric, q.limit)}
+                            {isNotIncluded
+                              ? 'Not included'
+                              : `${formatMetricValue(q.metric, q.used)} / ${formatMetricValue(q.metric, q.limit)}`}
                           </span>
                         </div>
                         <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                           <div
                             className={`h-full ${
-                              warnState === '100'
+                              isNotIncluded
+                                ? 'bg-slate-700'
+                                : isPlannedMetering
+                                ? 'bg-slate-500'
+                                : warnState === '100'
                                 ? 'bg-rose-500'
                                 : warnState === '95' || warnState === '80'
                                 ? 'bg-amber-400'
                                 : 'bg-blue-500'
                             }`}
-                            style={{ width: `${q.percent}%` }}
+                            style={{ width: `${isNotIncluded ? 0 : Math.min(100, q.percent)}%` }}
                           />
                         </div>
                         <div className="flex items-center justify-between gap-2 text-[10px]">
                           <span className="text-slate-500 font-mono">
-                            Remaining: {formatMetricValue(q.metric, q.remaining)}
+                            {isNotIncluded
+                              ? 'Upgrade to unlock'
+                              : isPlannedMetering
+                              ? 'Planned metering — not hard-capped yet'
+                              : `Remaining: ${formatMetricValue(q.metric, q.remaining)}`}
                           </span>
-                          {warnState && (
+                          {(warnState || isNotIncluded) && (
                             <button
                               type="button"
                               onClick={() => openQuotaUpgradeModal(q)}
@@ -1004,7 +1140,11 @@ export function BillingView() {
                                 warnState === '100' ? 'text-rose-400' : 'text-amber-300'
                               }`}
                             >
-                              {warnState === '100' ? 'Limit reached' : `${warnState}% warning`}
+                              {isNotIncluded
+                                ? 'Unlock'
+                                : warnState === '100'
+                                ? 'Limit reached'
+                                : `${warnState}% warning`}
                             </button>
                           )}
                         </div>
@@ -1013,32 +1153,50 @@ export function BillingView() {
                   })}
                 </div>
                 <p className="text-[10px] text-slate-500 pt-1">
-                  Warnings trigger at 80% and 95%. At 100%, only new quota-consuming actions pause — no auto-charge and no data deletion.
+                  Launch quotas are provisional and subject to unit-cost adjustment with advance notice. Warnings trigger at 80% and 95%. At 100%, only new quota-consuming actions pause — no surprise overages and no data deletion.
                 </p>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-3">
-                <h2 className="font-display text-sm font-semibold flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-blue-400" /> Payment History ({account.orders.length})
-                </h2>
-                {account.orders.length === 0 ? (
-                  <p className="text-xs text-slate-400">No Whop payment records yet for this account.</p>
-                ) : (
-                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                    {account.orders.map((ord) => (
-                      <div key={ord.id} className="rounded-lg border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                        <div className="min-w-0">
-                          <p className="font-mono text-[11px] text-white truncate">{ord.orderRef}</p>
-                          <p className="text-[10px] text-slate-400">
-                            {ord.catalogPriceId} · {formatDate(ord.createdAt)}
-                          </p>
+              <div className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4">
+                <div className="space-y-2.5">
+                  <h2 className="font-display text-sm font-semibold flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-blue-400" /> Payment History ({account.orders.length})
+                  </h2>
+                  {account.orders.length === 0 ? (
+                    <p className="text-xs text-slate-400">No Whop payment records yet for this account.</p>
+                  ) : (
+                    <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                      {account.orders.map((ord) => (
+                        <div key={ord.id} className="rounded-lg border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-mono text-[11px] text-white truncate">{ord.orderRef}</p>
+                            <p className="text-[10px] text-slate-400">
+                              {ord.catalogPriceId} · {account.activeWorkspace.name} · {formatDate(ord.createdAt, uiLocale)}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="font-mono font-semibold text-white">{formatUsd(ord.amountMinor)}</p>
+                            <p className="font-mono text-[10px] uppercase text-slate-400">{ord.status}</p>
+                          </div>
                         </div>
-                        <div className="text-right shrink-0">
-                          <p className="font-mono font-semibold text-white">{formatUsd(ord.amountMinor)}</p>
-                          <p className="font-mono text-[10px] uppercase text-slate-400">{ord.status}</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {account.invoices.length > 0 && (
+                  <div className="space-y-2 pt-3 border-t border-slate-800">
+                    <h3 className="text-xs font-semibold text-slate-300">Invoices ({account.invoices.length})</h3>
+                    <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
+                      {account.invoices.map((inv) => (
+                        <div key={inv.id} className="flex items-center justify-between gap-2 text-[11px] px-2.5 py-1.5 rounded bg-[#0B1120] border border-slate-800">
+                          <span className="font-mono text-slate-200">{inv.invoiceNumber}</span>
+                          <span className="text-slate-400">{formatDate(inv.issuedAt, uiLocale)}</span>
+                          <span className="font-mono text-white">{formatUsd(inv.amountMinor)}</span>
+                          <span className="font-mono uppercase text-[10px] text-slate-400">{inv.status}</span>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

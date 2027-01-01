@@ -77,6 +77,7 @@ export default async function PublicRallyBoardPage({
         title: board.title,
         description: board.description,
         actionLabel: board.actionLabel,
+        context: (board.context && typeof board.context === 'object' ? board.context : {}) as Record<string, unknown>,
         startsAt: board.startsAt ? board.startsAt.toISOString() : null,
         expiresAt: board.expiresAt.toISOString(),
         maxParticipants: board.maxParticipants,

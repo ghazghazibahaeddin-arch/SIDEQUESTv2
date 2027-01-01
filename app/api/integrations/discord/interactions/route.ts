@@ -2,7 +2,12 @@ import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { db, isDatabaseConfigured } from '@/src/db/index.ts';
 import { communities, communityEvents, fivemHeartbeats, fixVerifications, issues, servers } from '@/src/db/schema.ts';
-import { resolvePublicServerState } from '@/src/lib/community-board.ts';
+import {
+  isCommunityBoardPubliclyAccessible,
+  PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES,
+  resolveCommunityLinkedServerId,
+  resolvePublicServerState,
+} from '@/src/lib/community-board.ts';
 import {
   evaluateSlashCommandAuthorization,
   SIDEQUEST_DISCORD_COMMANDS,
@@ -218,51 +223,63 @@ export async function POST(req: NextRequest) {
         true
       );
     }
-    const mappedServerId = Number((linkedCommunity.discordConfig as Record<string, unknown> | null)?.serverId || 0);
-    const srvRows = mappedServerId > 0
-      ? await db
-          .select({
-            id: servers.id,
-            name: servers.name,
-            availability: servers.availability,
-            framework: servers.framework,
-            artifactVersion: servers.artifactVersion,
-          })
-          .from(servers)
-          .where(and(eq(servers.id, mappedServerId), eq(servers.ownerId, linkedCommunity.ownerId)))
-          .limit(1)
-      : await db
-          .select({
-            id: servers.id,
-            name: servers.name,
-            availability: servers.availability,
-            framework: servers.framework,
-            artifactVersion: servers.artifactVersion,
-          })
-          .from(servers)
-          .where(eq(servers.ownerId, linkedCommunity.ownerId))
-          .limit(2);
-    if (mappedServerId <= 0 && srvRows.length > 1) {
+    const mappedServerId = resolveCommunityLinkedServerId(
+      linkedCommunity.discordConfig as Record<string, unknown> | null
+    );
+    if (!mappedServerId) {
       return reply(
-        `Community **${linkedCommunity.name}** owner manages multiple FiveM servers. Set an explicit \`serverId\` in Discord settings at ${origin}/integrations to avoid showing the wrong server.`,
+        `Community **${linkedCommunity.name}** does not have an explicitly linked FiveM server yet. Choose \`linkedServerId\` at ${origin}/integrations (never auto-selects the first server).`,
         true
       );
     }
-    const srv = srvRows[0];
+    const [srv] = await db
+      .select({
+        id: servers.id,
+        name: servers.name,
+        availability: servers.availability,
+        framework: servers.framework,
+        artifactVersion: servers.artifactVersion,
+      })
+      .from(servers)
+      .where(and(eq(servers.id, mappedServerId), eq(servers.ownerId, linkedCommunity.ownerId)))
+      .limit(1);
     if (!srv) {
-      return reply(`Community **${linkedCommunity.name}** is linked. No FiveM server is attached yet.`, false);
+      return reply(`The explicitly linked FiveM server for **${linkedCommunity.name}** is unavailable or not owned by this community.`, true);
     }
+    const recentHbs = await db
+      .select()
+      .from(fivemHeartbeats)
+      .where(eq(fivemHeartbeats.serverId, srv.id))
+      .orderBy(desc(fivemHeartbeats.receivedAt))
+      .limit(5);
+    const latestRealHb =
+      recentHbs.find((hb) => {
+        const meta = hb.metadata && typeof hb.metadata === 'object' ? (hb.metadata as Record<string, unknown>) : {};
+        return meta.authSource !== 'owner_diagnostic' && meta.source !== 'owner_diagnostic';
+      }) || null;
+    const runtimeState = resolvePublicServerState(
+      latestRealHb
+        ? {
+            receivedAt: latestRealHb.receivedAt,
+            status: latestRealHb.status,
+            errorMessage: latestRealHb.errorMessage,
+            metadata: latestRealHb.metadata,
+          }
+        : null
+    );
     return reply(
-      `**${linkedCommunity.name}** · Server: **${srv.name}**\nAvailability: \`${srv.availability}\` · Framework: \`${srv.framework}\` · Artifact: \`${srv.artifactVersion}\``,
+      `**${linkedCommunity.name}** · Server: **${srv.name}**\nState: \`${runtimeState.state}\` (${runtimeState.label}) · Framework: \`${srv.framework}\` · Artifact: \`${srv.artifactVersion}\``,
       false
     );
   }
 
   if (subcommand === 'board') {
-    if (!linkedCommunity || linkedCommunity.visibility !== 'public') {
-      return reply('This public Community Trust Board is not configured.', true);
+    if (!isCommunityBoardPubliclyAccessible(linkedCommunity)) {
+      return reply('This public Community Trust Board is disabled or not configured.', true);
     }
-    const linkedServerId = Number(linkedCommunity.discordConfig?.linkedServerId || 0);
+    const linkedServerId = resolveCommunityLinkedServerId(
+      linkedCommunity!.discordConfig as Record<string, unknown> | null
+    );
     if (!linkedServerId) {
       return reply(
         'Choose the FiveM server linked to this Discord community in SIDEQUEST Integrations (never auto-selects your first server).',
@@ -318,14 +335,14 @@ export async function POST(req: NextRequest) {
         and(
           eq(issues.serverId, srv.id),
           eq(issues.isPublic, true),
-          notInArray(issues.status, ['Resolved', 'Duplicate', "Won't Fix"])
+          notInArray(issues.status, [...PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES])
         )
       )
       .orderBy(desc(issues.createdAt))
       .limit(3);
 
     const [{ verifiedCount }] = await db
-      .select({ verifiedCount: sql<number>`count(*)::int` })
+      .select({ verifiedCount: sql<number>`count(distinct ${fixVerifications.issueId})::int` })
       .from(fixVerifications)
       .where(
         and(
@@ -334,7 +351,7 @@ export async function POST(req: NextRequest) {
         )
       );
 
-    const boardUrl = `${origin}/community/${linkedCommunity.slug}/board`;
+    const boardUrl = `${origin}/community/${linkedCommunity!.slug}/board`;
     const fields: Array<{ name: string; value: string; inline?: boolean }> = [
       { name: 'FXServer', value: serverState.state, inline: true },
       {
@@ -362,7 +379,7 @@ export async function POST(req: NextRequest) {
     }
 
     return replyWithBoardEmbed({
-      title: `${linkedCommunity.name} — Community Trust Board`,
+      title: `${linkedCommunity!.name} — Community Trust Board`,
       description: `${srv.name} · ${serverState.label}`,
       url: boardUrl,
       fields,
@@ -395,7 +412,7 @@ export async function POST(req: NextRequest) {
       .where(
         and(
           eq(issues.isPublic, true),
-          notInArray(issues.status, ['Resolved', 'Duplicate', "Won't Fix"])
+          notInArray(issues.status, [...PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES])
         )
       )
       .orderBy(desc(issues.createdAt))
@@ -420,6 +437,8 @@ export async function POST(req: NextRequest) {
       .where(
         and(
           eq(communityEvents.communityId, linkedCommunity.id),
+          eq(communityEvents.isPublished, true),
+          eq(communityEvents.isDemoData, false),
           gte(communityEvents.startsAt, new Date())
         )
       )
@@ -449,18 +468,16 @@ export async function POST(req: NextRequest) {
     if (summary.length < 6) {
       return reply('Provide a short bug summary (at least 6 characters).', true);
     }
-    const mappedReportServerId = Number((linkedCommunity.discordConfig as Record<string, unknown> | null)?.serverId || 0);
-    const srvRows = mappedReportServerId > 0
+    const mappedReportServerId = resolveCommunityLinkedServerId(
+      linkedCommunity.discordConfig as Record<string, unknown> | null
+    );
+    const srvRows = mappedReportServerId
       ? await db
           .select({ id: servers.id })
           .from(servers)
           .where(and(eq(servers.id, mappedReportServerId), eq(servers.ownerId, linkedCommunity.ownerId)))
           .limit(1)
-      : await db
-          .select({ id: servers.id })
-          .from(servers)
-          .where(eq(servers.ownerId, linkedCommunity.ownerId))
-          .limit(1);
+      : [];
     const srv = srvRows[0];
     const refCode = `SQ-${crypto.randomInt(100000, 999999)}`;
     const trackingToken = crypto.randomBytes(16).toString('hex');

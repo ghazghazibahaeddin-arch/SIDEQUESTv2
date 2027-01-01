@@ -282,12 +282,21 @@ export async function POST(req: NextRequest) {
         .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'Twitch OAuth')))
         .limit(1);
 
-      const isConfirmedLive = twitchInt?.status === 'connected' && twitchInt.config?.streamLive === 'true';
-      if (!isConfirmedLive && body.manualOverride !== true) {
+      const lastSyncMs = twitchInt?.lastSyncAt ? new Date(twitchInt.lastSyncAt).getTime() : 0;
+      const syncFresh = lastSyncMs > 0 && Date.now() - lastSyncMs <= 180_000;
+      const isFlaggedLive = twitchInt?.status === 'connected' && twitchInt.config?.streamLive === 'true';
+      const isVerifiedFreshLive = isFlaggedLive && syncFresh;
+      const isManualOverride = body.manualOverride === true;
+
+      if (!isVerifiedFreshLive && !isManualOverride) {
         return NextResponse.json(
           {
-            error: 'Twitch channel is not currently verified as LIVE. Sync your stream state first or explicitly confirm a manual announcement.',
-            code: 'TWITCH_NOT_LIVE',
+            error: isFlaggedLive && !syncFresh
+              ? 'Cached Twitch live state is stale (>3 min old). Refresh Twitch telemetry first or explicitly confirm a manual unverified announcement.'
+              : 'Twitch channel is not currently verified as LIVE. Sync your stream state first or explicitly confirm a manual announcement.',
+            code: isFlaggedLive && !syncFresh ? 'TWITCH_STATE_STALE' : 'TWITCH_NOT_LIVE',
+            stale: Boolean(isFlaggedLive && !syncFresh),
+            lastSyncAt: twitchInt?.lastSyncAt ? new Date(twitchInt.lastSyncAt).toISOString() : null,
           },
           { status: 409 }
         );
@@ -317,13 +326,16 @@ export async function POST(req: NextRequest) {
         userId: user.id,
         serverId: targetServerId,
         eventKey: 'twitch_go_live',
-        title: `LIVE ON TWITCH: ${channelLogin}`,
+          title: isVerifiedFreshLive
+            ? `LIVE ON TWITCH: ${channelLogin}`
+            : `STREAM ANNOUNCEMENT (UNVERIFIED): ${channelLogin}`,
         description: `${streamTitle}\nWatch live: ${streamUrl}`,
         url: streamUrl,
         color: 9520895,
         fields: [
           { name: 'Category', value: gameName, inline: true },
           { name: 'Creator', value: `@${user.handle}`, inline: true },
+          { name: 'Verification', value: isVerifiedFreshLive ? 'Helix Verified' : 'Manual Override', inline: true },
         ],
       });
 
@@ -335,8 +347,10 @@ export async function POST(req: NextRequest) {
             authorId: user.id,
             channel: 'Creator Streams',
             postType: 'stream_update',
-            title: `LIVE on Twitch: ${streamTitle}`,
-            content: `${user.displayName} just went live playing ${gameName}. Tune in at ${streamUrl}`,
+            title: isVerifiedFreshLive
+              ? `LIVE on Twitch: ${streamTitle}`
+              : `Twitch Stream (Unverified): ${streamTitle}`,
+            content: `${user.displayName} ${isVerifiedFreshLive ? 'just went live' : 'posted a manual stream announcement'} playing ${gameName}. Tune in at ${streamUrl}`,
             mediaUrl: streamUrl,
             hashtags: ['#Twitch', '#FiveM', '#SIDEQUEST'],
             visibility: 'public',
@@ -349,12 +363,14 @@ export async function POST(req: NextRequest) {
           actorId: user.id,
           entityType: 'post',
           entityId: String(createdPost.id),
-          payload: { source: 'twitch_go_live', channelLogin },
+          payload: { source: 'twitch_go_live', channelLogin, verifiedLive: isVerifiedFreshLive },
         });
       }
 
       return NextResponse.json({
         ok: true,
+        verifiedLive: isVerifiedFreshLive,
+        manualOverride: !isVerifiedFreshLive,
         streamUrl,
         discordDelivered: webhookResult.delivered,
         discordSkippedReason: webhookResult.skippedReason,

@@ -49,6 +49,7 @@ import {
   clipProjects,
   resourceBenchmarks,
   issueVotes,
+  issueWatchers,
   fivemServerKeys,
   fivemHeartbeats,
   obsPairingSessions,
@@ -143,6 +144,7 @@ function buildSetupRequiredBootstrapPayload(
     recentEvents: [],
     resourceBenchmarks: [],
     issueVotes: [],
+    issueWatchers: [],
     fivemServerKeys: [],
     fivemHeartbeats: [],
     obsConnections: [],
@@ -247,6 +249,7 @@ export async function GET(req: NextRequest) {
       recentEvents,
       allBenchmarks,
       allIssueVotes,
+      allIssueWatchers,
       allFoundingMembers,
       serverCountRes,
       resourceCountRes,
@@ -314,6 +317,7 @@ export async function GET(req: NextRequest) {
       db.select().from(eventsLog).orderBy(desc(eventsLog.createdAt)).limit(25),
       db.select().from(resourceBenchmarks).orderBy(desc(resourceBenchmarks.createdAt)).limit(300),
       db.select().from(issueVotes).orderBy(desc(issueVotes.createdAt)).limit(600),
+      db.select().from(issueWatchers).orderBy(desc(issueWatchers.createdAt)).limit(1000).catch(() => []),
       foundingWhere
         ? db.select().from(foundingMembers).where(foundingWhere).orderBy(desc(foundingMembers.createdAt)).limit(200)
         : db.select().from(foundingMembers).orderBy(desc(foundingMembers.createdAt)).limit(200),
@@ -1031,6 +1035,9 @@ export async function GET(req: NextRequest) {
 
     const visibleIssueIdSet = new Set(visibleIssueIds);
     const visibleIssueVotes = allIssueVotes.filter((v) => visibleIssueIdSet.has(v.issueId));
+    const visibleIssueWatchers = currentUser
+      ? (allIssueWatchers || []).filter((w) => visibleIssueIdSet.has(w.issueId) && w.userId === currentUser.id)
+      : [];
 
     const safeUsers = allUsers.map((u) => {
       const isSelfOrMod = Boolean(currentUser && (u.id === currentUser.id || isGlobalModCaller));
@@ -1083,6 +1090,7 @@ export async function GET(req: NextRequest) {
       recentEvents,
       resourceBenchmarks: visibleBenchmarks,
       issueVotes: visibleIssueVotes,
+      issueWatchers: visibleIssueWatchers,
       fivemServerKeys: userFivemServerKeys,
       fivemHeartbeats: userFivemHeartbeats,
       obsConnections: userObsConnections,

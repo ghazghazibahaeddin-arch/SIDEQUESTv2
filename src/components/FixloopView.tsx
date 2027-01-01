@@ -575,6 +575,15 @@ export function FixloopView({
         ) || null
       : null;
 
+  const activeIssueWatching =
+    activeIssue && data.currentUser
+      ? Array.isArray(data.issueWatchers)
+        ? data.issueWatchers.some(
+            (w) => w.issueId === activeIssue.id && w.userId === data.currentUser?.id
+          )
+        : Boolean(activeIssueVote?.watchUpdates)
+      : false;
+
   const handleToggleIssueVote = async (issueId: number, watchOnly = false) => {
     if (issueId < 0) {
       pushToast('Sample demo issues are read-only previews. Switch to live mode to submit or vote.', 'info');
@@ -2252,19 +2261,19 @@ export function FixloopView({
                       <span>Me Too</span>
                       <span className="font-mono tabular-nums">+{voteCountByIssue.get(activeIssue.id) || 0}</span>
                     </button>
-                    {activeIssueVote && (
+                    {data.currentUser && (
                       <button
                         type="button"
                         onClick={() => handleToggleIssueVote(activeIssue.id, true)}
                         className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border text-xs font-medium whitespace-nowrap ${
-                          activeIssueVote.watchUpdates
+                          activeIssueWatching
                             ? 'border-emerald-500/40 text-emerald-500 bg-emerald-500/10'
                             : 'border-slate-200 dark:border-slate-700 text-slate-500'
                         }`}
-                        title="Toggle fix release notification"
+                        title="Toggle fix release notification (does not change Me Too votes)"
                       >
                         <Bell className="w-3.5 h-3.5" />
-                        <span>{activeIssueVote.watchUpdates ? 'Alerts On' : 'Alerts Off'}</span>
+                        <span>{activeIssueWatching ? 'Alerts On' : 'Alerts Off'}</span>
                       </button>
                     )}
                     <button

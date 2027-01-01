@@ -69,7 +69,7 @@ describe('Prompt 3 â€” Integrations, Scripts, Growth, FIXLOOP & Clips (Items 41â
 
     const inter = readSource('app/api/integrations/discord/interactions/route.ts');
     assert.ok(inter.includes('mappedServerId'));
-    assert.ok(inter.includes("notInArray(issues.status, ['Resolved', 'Duplicate', \"Won't Fix\"])"));
+    assert.ok(inter.includes('notInArray(issues.status, [...PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES])'));
     assert.ok(inter.includes('RSVP:'));
     assert.ok(inter.includes('not live-filtered by guild'));
 
@@ -82,11 +82,13 @@ describe('Prompt 3 â€” Integrations, Scripts, Growth, FIXLOOP & Clips (Items 41â
   it('#63/#64: Twitch announce_live checks live state and EventSub reclaim refreshes receivedAt', () => {
     const syncSrc = readSource('app/api/integrations/twitch/sync/route.ts');
     assert.ok(syncSrc.includes('TWITCH_NOT_LIVE'));
-    assert.ok(syncSrc.includes('isConfirmedLive'));
+    assert.ok(syncSrc.includes('TWITCH_STATE_STALE'));
+    assert.ok(syncSrc.includes('isVerifiedFreshLive'));
 
     const esSrc = readSource('app/api/integrations/twitch/eventsub/route.ts');
-    assert.ok(esSrc.includes('receivedAt: new Date()'));
-    assert.ok(esSrc.includes('eq(twitchEventSubEvents.receivedAt, existing.receivedAt)'));
+    assert.ok(esSrc.includes('receivedAt: now'));
+    assert.ok(esSrc.includes('eq(twitchEventSubEvents.leaseGeneration, existing.leaseGeneration)'));
+    assert.ok(esSrc.includes('eq(twitchEventSubEvents.leaseOwner, leaseOwner)'));
   });
 
   it('#66/#67: YouTube GET logs real quota units and supports explicit connectionId selection', () => {

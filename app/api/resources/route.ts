@@ -15,7 +15,7 @@ import {
   issues,
   issueHistory,
   fixVerifications,
-  issueVotes,
+  issueWatchers,
   follows,
   resourceBenchmarks,
   tickets,
@@ -699,14 +699,14 @@ export async function POST(req: NextRequest) {
             notes: `Automatically linked to release v${version}.`,
           });
 
-          const voters = await db
-            .select()
-            .from(issueVotes)
-            .where(and(eq(issueVotes.issueId, iss.id), eq(issueVotes.watchUpdates, true)));
+          const watchers = await db
+            .select({ userId: issueWatchers.userId })
+            .from(issueWatchers)
+            .where(eq(issueWatchers.issueId, iss.id));
           const recipients = new Set<number>(
             [
               ...(iss.reporterUserId ? [iss.reporterUserId] : []),
-              ...voters.map((v) => v.userId),
+              ...watchers.map((v) => v.userId),
             ].filter((uid) => uid !== user.id)
           );
           for (const uid of recipients) {

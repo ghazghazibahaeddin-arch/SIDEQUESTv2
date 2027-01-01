@@ -26,6 +26,7 @@ export function RallyBoardClient({
     title: string;
     description: string;
     actionLabel: string;
+    context?: Record<string, unknown>;
     startsAt: string | null;
     expiresAt: string;
     maxParticipants: number;
@@ -48,17 +49,29 @@ export function RallyBoardClient({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [reported, setReported] = useState(false);
+  const [reportNote, setReportNote] = useState<string | null>(null);
 
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
 
+  const contextEntries = Object.entries(initialBoard.context || {}).filter(
+    ([k, v]) => k !== 'template' && (typeof v === 'string' || typeof v === 'number') && String(v).trim().length > 0
+  );
+
   const refresh = async () => {
-    const res = await fetch(`/api/public/rally/${encodeURIComponent(token)}`, { cache: 'no-store' });
-    if (!res.ok) return;
-    const json = await res.json();
-    setParticipants(json.participants || []);
-    setJoinedCount(json.joinedCount || 0);
-    setWaitlistCount(json.waitlistCount || 0);
-    setMe(json.me || null);
+    try {
+      const res = await fetch(`/api/public/rally/${encodeURIComponent(token)}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error || 'Could not refresh board participants.');
+        return;
+      }
+      setParticipants(json.participants || []);
+      setJoinedCount(json.joinedCount || 0);
+      setWaitlistCount(json.waitlistCount || 0);
+      setMe(json.me || null);
+    } catch {
+      setError('Network error refreshing Rally board.');
+    }
   };
 
   const handleJoin = async (e: React.FormEvent) => {
@@ -77,6 +90,8 @@ export function RallyBoardClient({
         return;
       }
       await refresh();
+    } catch {
+      setError('Network error joining this Rally. Please retry.');
     } finally {
       setBusy(false);
     }
@@ -97,6 +112,8 @@ export function RallyBoardClient({
         return;
       }
       await refresh();
+    } catch {
+      setError('Network error leaving this Rally. Please retry.');
     } finally {
       setBusy(false);
     }
@@ -124,12 +141,27 @@ export function RallyBoardClient({
   };
 
   const handleReport = async () => {
-    await fetch(`/api/public/rally/${encodeURIComponent(token)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'report' }),
-    }).catch(() => {});
-    setReported(true);
+    setBusy(true);
+    setError(null);
+    setReportNote(null);
+    try {
+      const res = await fetch(`/api/public/rally/${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'report', reason: 'user_flagged' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error || 'Could not submit report. Please retry.');
+        return;
+      }
+      setReported(true);
+      setReportNote(json.reportId ? `Report recorded (#${json.reportId}).` : 'Report recorded.');
+    } catch {
+      setError('Network error submitting report. Please retry.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const isOpen = initialBoard.status === 'open';
@@ -155,6 +187,33 @@ export function RallyBoardClient({
           {initialBoard.description && (
             <p className="text-sm text-slate-300 whitespace-pre-wrap break-words">{initialBoard.description}</p>
           )}
+          {contextEntries.length > 0 && (
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-xs">
+              {contextEntries.map(([key, value]) => (
+                <div key={key} className="rounded-lg bg-[#0B0F17] border border-slate-800 px-3 py-2">
+                  <dt className="font-mono text-[10px] uppercase text-slate-500">{key.replace(/_/g, ' ')}</dt>
+                  <dd className="text-slate-200 break-words mt-0.5">{String(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {reportNote && (
+            <div className="p-2.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs">
+              {reportNote}
+            </div>
+          )}
+          {error && (
+            <div className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs flex items-center justify-between gap-2">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => void refresh()}
+                className="px-2 py-0.5 rounded border border-rose-400/50 hover:bg-rose-500/20 shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2 pt-2 text-xs">
             <button
               type="button"
@@ -174,9 +233,9 @@ export function RallyBoardClient({
             </button>
             <button
               type="button"
-              disabled={reported}
+              disabled={reported || busy}
               onClick={() => void handleReport()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-rose-400 ml-auto"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-rose-400 disabled:opacity-60 ml-auto"
             >
               <Flag className="w-3.5 h-3.5" />
               <span>{reported ? 'Reported' : 'Report board'}</span>

@@ -64,14 +64,25 @@ export async function GET(req: NextRequest) {
         .orderBy(desc(youtubeTranscripts.createdAt)),
     ]);
 
-    const requestedConnectionId = parsePositiveInt(req.nextUrl.searchParams.get('connectionId'));
-    const activeConn =
-      (requestedConnectionId
-        ? conns.find((c) => c.id === requestedConnectionId && c.status !== 'disconnected')
-        : null) ||
-      conns.find((c) => c.status !== 'disconnected') ||
-      null;
+    const rawConnectionIdParam = req.nextUrl.searchParams.get('connectionId');
+    const requestedConnectionId = rawConnectionIdParam ? parsePositiveInt(rawConnectionIdParam) : null;
+    if (rawConnectionIdParam && !requestedConnectionId) {
+      return NextResponse.json({ error: 'Invalid connectionId parameter.' }, { status: 400 });
+    }
+    const requestedConn = requestedConnectionId
+      ? conns.find((c) => c.id === requestedConnectionId && c.status !== 'disconnected') || null
+      : null;
+    if (requestedConnectionId && !requestedConn) {
+      return NextResponse.json(
+        { error: 'Requested YouTube channel connection was not found or is disconnected.' },
+        { status: 404 }
+      );
+    }
+    const activeConn = requestedConnectionId
+      ? requestedConn
+      : conns.find((c) => c.status !== 'disconnected') || null;
     const todayKey = new Date().toISOString().slice(0, 10);
+    let usageTelemetryDelayed = false;
     const logYoutubeQuotaUsage = async (endpoint: string, unitsUsed: number, cachedHit = false) => {
       try {
         await db.insert(youtubeQuotaLogs).values({
@@ -82,7 +93,7 @@ export async function GET(req: NextRequest) {
           cachedHit,
         });
       } catch {
-        // Non-fatal quota telemetry logging
+        usageTelemetryDelayed = true;
       }
     };
     let accessToken: string | null = null;
@@ -230,6 +241,7 @@ export async function GET(req: NextRequest) {
       searchResults,
       transcripts,
       apiError,
+      usageTelemetryDelayed,
     });
   } catch (err) {
     console.error('YouTube GET error:', err);

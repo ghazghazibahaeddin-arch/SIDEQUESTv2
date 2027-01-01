@@ -38,7 +38,11 @@ export async function GET(req: NextRequest) {
         title: creatorBuildStories.title,
         summary: creatorBuildStories.summary,
         chapters: creatorBuildStories.chapters,
+        license: creatorBuildStories.license,
+        framework: creatorBuildStories.framework,
         status: creatorBuildStories.status,
+        revokedAt: creatorBuildStories.revokedAt,
+        unpublishedAt: creatorBuildStories.unpublishedAt,
         publishedAt: creatorBuildStories.publishedAt,
         updatedAt: creatorBuildStories.updatedAt,
       })
@@ -60,11 +64,8 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/build-stories — creates or updates a Build Story for a strictly published & approved version.
- * Enforces:
- * - owner/admin publish authorization (canAdminAssetProject — narrower than general contributor upload)
- * - canPublishBuildStory(project, version) === true (else 409)
- * - canonical 11-char YouTube video ID only (youtubeVideoVerified always false until channel upload proof exists)
- * - unique (assetProjectId, assetVersionId) updates existing story instead of duplicating
+ * Uses atomic ON CONFLICT (asset_project_id, asset_version_id) upsert so concurrent saves never 500.
+ * Persists canonical license and framework from the approved asset project in DB.
  */
 export async function POST(req: NextRequest) {
   if (!isDatabaseConfigured()) {
@@ -135,9 +136,17 @@ export async function POST(req: NextRequest) {
       .slice(0, 1200);
     const chapters = sanitizeChapters(body.chapters);
 
-    // Handle unique (asset_project_id, asset_version_id) cleanly: update existing story if present.
-    const [existing] = await db
-      .select()
+    // Canonical metadata sourced strictly from the approved Asset Project/Version (Item 32).
+    const canonicalLicense = String(project.license || 'All Rights Reserved').slice(0, 80);
+    const canonicalFramework = Array.isArray(project.compatibility?.fivemFrameworks)
+      ? project.compatibility.fivemFrameworks.filter(Boolean).join(', ').slice(0, 120)
+      : '';
+
+    const candidateSlug = randomBytes(12).toString('base64url');
+    const now = new Date();
+
+    const [existingBefore] = await db
+      .select({ id: creatorBuildStories.id })
       .from(creatorBuildStories)
       .where(
         and(
@@ -147,41 +156,11 @@ export async function POST(req: NextRequest) {
       )
       .limit(1);
 
-    if (existing) {
-      const [updated] = await db
-        .update(creatorBuildStories)
-        .set({
-          title,
-          summary,
-          chapters,
-          youtubeVideoId: videoId,
-          youtubeVideoVerified: false, // Never infer ownership from a well-formed URL.
-          status: 'published',
-          updatedAt: new Date(),
-          publishedAt: existing.publishedAt || new Date(),
-        })
-        .where(eq(creatorBuildStories.id, existing.id))
-        .returning();
-
-      return NextResponse.json(
-        {
-          ok: true,
-          updated: true,
-          story: {
-            slug: updated.slug,
-            url: `${resolveRequestOrigin(req)}/build/${updated.slug}`,
-            youtubeVideoVerified: false,
-          },
-        },
-        { status: 200 }
-      );
-    }
-
-    const slug = randomBytes(12).toString('base64url');
+    // Atomic upsert prevents duplicate-key 500 under concurrent POST requests (Item 29).
     const [story] = await db
       .insert(creatorBuildStories)
       .values({
-        slug,
+        slug: candidateSlug,
         ownerUserId: user.id,
         assetProjectId: project.id,
         assetVersionId: version.id,
@@ -190,25 +169,131 @@ export async function POST(req: NextRequest) {
         title,
         summary,
         chapters,
+        license: canonicalLicense,
+        framework: canonicalFramework,
         status: 'published',
-        publishedAt: new Date(),
+        revokedAt: null,
+        unpublishedAt: null,
+        publishedAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [creatorBuildStories.assetProjectId, creatorBuildStories.assetVersionId],
+        set: {
+          title,
+          summary,
+          chapters,
+          license: canonicalLicense,
+          framework: canonicalFramework,
+          youtubeVideoId: videoId,
+          youtubeVideoVerified: false,
+          status: 'published',
+          revokedAt: null,
+          unpublishedAt: null,
+          updatedAt: now,
+        },
       })
       .returning();
 
+    const updated = Boolean(existingBefore);
     return NextResponse.json(
       {
         ok: true,
+        updated,
         story: {
+          id: story.id,
           slug: story.slug,
           url: `${resolveRequestOrigin(req)}/build/${story.slug}`,
+          assetProjectId: story.assetProjectId,
+          assetVersionId: story.assetVersionId,
+          license: story.license,
+          framework: story.framework,
+          status: story.status,
+          version: version.version,
           youtubeVideoVerified: false,
         },
       },
-      { status: 201 }
+      { status: updated ? 200 : 201 }
     );
   } catch (err) {
     const setupErr = classifyDatabaseSetupError(err);
     if (setupErr) return NextResponse.json(setupErr, { status: 503 });
     return NextResponse.json({ error: 'Failed to save Build Story' }, { status: 500 });
+  }
+}
+
+/**
+ * PATCH /api/build-stories — owner/admin lifecycle transition (unpublish / withdraw / revoke).
+ */
+export async function PATCH(req: NextRequest) {
+  if (!isDatabaseConfigured()) {
+    return NextResponse.json({ error: 'Database not configured.', setupRequired: true }, { status: 503 });
+  }
+  const user = await verifyBearerUser(req);
+  if (!user) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+
+  const body = await parseJsonBody(req);
+  if (!body) return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+
+  const storyId = Number(body.storyId || body.id);
+  const action = String(body.action || '').trim().toLowerCase();
+  if (!Number.isSafeInteger(storyId) || storyId <= 0) {
+    return NextResponse.json({ error: 'Valid storyId is required' }, { status: 400 });
+  }
+  if (!['unpublish', 'withdraw', 'revoke'].includes(action)) {
+    return NextResponse.json(
+      { error: 'Unsupported action. Use unpublish, withdraw, or revoke.', code: 'UNKNOWN_ACTION' },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const [story] = await db
+      .select()
+      .from(creatorBuildStories)
+      .where(eq(creatorBuildStories.id, storyId))
+      .limit(1);
+    if (!story) {
+      return NextResponse.json({ error: 'Build Story not found' }, { status: 404 });
+    }
+    const [project] = await db
+      .select()
+      .from(assetProjects)
+      .where(eq(assetProjects.id, story.assetProjectId))
+      .limit(1);
+    const allowed =
+      story.ownerUserId === user.id ||
+      (project ? await canAdminAssetProject(user.id, project, user.roles) : false);
+    if (!allowed) {
+      return NextResponse.json({ error: 'Project owner or admin permission required' }, { status: 403 });
+    }
+
+    const now = new Date();
+    const isRevoke = action === 'revoke';
+    const [updated] = await db
+      .update(creatorBuildStories)
+      .set({
+        status: isRevoke ? 'revoked' : 'unpublished',
+        revokedAt: isRevoke ? now : story.revokedAt,
+        unpublishedAt: !isRevoke ? now : story.unpublishedAt,
+        updatedAt: now,
+      })
+      .where(eq(creatorBuildStories.id, story.id))
+      .returning();
+
+    return NextResponse.json({
+      ok: true,
+      story: {
+        id: updated.id,
+        slug: updated.slug,
+        status: updated.status,
+        revokedAt: updated.revokedAt,
+        unpublishedAt: updated.unpublishedAt,
+      },
+    });
+  } catch (err) {
+    const setupErr = classifyDatabaseSetupError(err);
+    if (setupErr) return NextResponse.json(setupErr, { status: 503 });
+    return NextResponse.json({ error: 'Failed to update Build Story' }, { status: 500 });
   }
 }

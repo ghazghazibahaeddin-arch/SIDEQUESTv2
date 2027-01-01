@@ -7,6 +7,7 @@ import {
   text,
   char,
   integer,
+  doublePrecision,
   boolean,
   timestamp,
   jsonb,
@@ -673,6 +674,7 @@ export const communityEvents = pgTable('community_events', {
   startsAt: timestamp('starts_at').notNull(),
   locationOrLink: text('location_or_link').default(''),
   attendeeCount: integer('attendee_count').default(0).notNull(),
+  isPublished: boolean('is_published').default(true).notNull(),
   isDemoData: boolean('is_demo_data').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -842,6 +844,17 @@ export const issueVotes = pgTable('issue_votes', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const issueWatchers = pgTable(
+  'issue_watchers',
+  {
+    id: serial('id').primaryKey(),
+    issueId: integer('issue_id').references(() => issues.id, { onDelete: 'cascade' }).notNull(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('ux_issue_watchers_issue_user').on(table.issueId, table.userId)]
+);
+
 // 7. FiveM Hashed Server API Keys & Persistent Heartbeat Telemetry
 export const fivemServerKeys = pgTable('fivem_server_keys', {
   id: serial('id').primaryKey(),
@@ -996,12 +1009,17 @@ export const obsStreamSessions = pgTable('obs_stream_sessions', {
   connectionId: integer('connection_id').references(() => obsConnections.id).notNull(),
   userId: integer('user_id').references(() => users.id).notNull(),
   campaignId: integer('campaign_id').references(() => campaigns.id),
+  sessionUuid: text('session_uuid'),
   startedAt: timestamp('started_at').defaultNow().notNull(),
   endedAt: timestamp('ended_at'),
   durationSec: integer('duration_sec').default(0).notNull(),
   avgFps: text('avg_fps').default('0').notNull(),
+  fpsSampleSum: doublePrecision('fps_sample_sum').default(0).notNull(),
+  fpsSampleCount: integer('fps_sample_count').default(0).notNull(),
   peakDroppedFrames: integer('peak_dropped_frames').default(0).notNull(),
   avgBitrateKbps: integer('avg_bitrate_kbps').default(0).notNull(),
+  bitrateSampleSum: bigint('bitrate_sample_sum', { mode: 'number' }).default(0).notNull(),
+  bitrateSampleCount: integer('bitrate_sample_count').default(0).notNull(),
   peakCpuUsage: text('peak_cpu_usage').default('0').notNull(),
   scenesUsed: jsonb('scenes_used').$type<string[]>().default([]).notNull(),
   overlayViewsCount: integer('overlay_views_count').default(0).notNull(),
@@ -1231,6 +1249,9 @@ export const billingOrders = pgTable('billing_orders', {
   workspaceType: text('workspace_type').notNull(),
   workspaceId: integer('workspace_id').notNull(),
   orderType: text('order_type').notNull(),
+  changeKind: text('change_kind'),
+  effectiveTiming: text('effective_timing'),
+  effectiveAt: timestamp('effective_at', { withTimezone: true }),
   catalogPriceId: text('catalog_price_id').notNull(),
   priceVersion: integer('price_version').default(1).notNull(),
   quantity: integer('quantity').default(1).notNull(),
@@ -1257,6 +1278,7 @@ export const billingWebhookEvents = pgTable('billing_webhook_events', {
   processingStatus: text('processing_status').default('received').notNull(),
   attemptCount: integer('attempt_count').default(0).notNull(),
   leaseOwner: text('lease_owner'),
+  leaseGeneration: integer('lease_generation').default(1).notNull(),
   leaseExpiresAt: timestamp('lease_expires_at'),
   nextRetryAt: timestamp('next_retry_at'),
   lastErrorCode: text('last_error_code'),
@@ -1571,6 +1593,9 @@ export const twitchEventSubEvents = pgTable('twitch_eventsub_events', {
   broadcasterUserId: text('broadcaster_user_id'),
   payload: jsonb('payload').$type<Record<string, unknown>>().default({}).notNull(),
   status: text('status').default('processed').notNull(),
+  leaseOwner: text('lease_owner'),
+  leaseGeneration: integer('lease_generation').default(1).notNull(),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
   receivedAt: timestamp('received_at').defaultNow().notNull(),
 });
 
@@ -1797,6 +1822,11 @@ export const fivemOpsSnapshots = pgTable(
     framework: text('framework').default('').notNull(),
     playerCount: integer('player_count').default(0).notNull(),
     maxPlayers: integer('max_players').default(64).notNull(),
+    snapshotValid: boolean('snapshot_valid').default(true).notNull(),
+    checksExpected: integer('checks_expected').default(0).notNull(),
+    checksReceived: integer('checks_received').default(0).notNull(),
+    truncated: boolean('truncated').default(false).notNull(),
+    sourceVersion: text('source_version'),
     reportedAt: timestamp('reported_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -1814,6 +1844,7 @@ export const rallyBoards = pgTable(
       .notNull(),
     publicTokenHash: text('public_token_hash').notNull().unique(),
     template: text('template').notNull(), // 'play' | 'test' | 'build' | 'watch' | 'help'
+    templateVersion: integer('template_version').default(1).notNull(),
     title: text('title').notNull(),
     description: text('description').default('').notNull(),
     actionLabel: text('action_label').default('Join').notNull(),
@@ -1847,6 +1878,25 @@ export const rallyParticipants = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('idx_rally_participants_board').on(table.boardId, table.status, table.createdAt)]
+);
+
+export const rallyReports = pgTable(
+  'rally_reports',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    boardId: bigint('board_id', { mode: 'number' })
+      .references(() => rallyBoards.id, { onDelete: 'cascade' })
+      .notNull(),
+    participantId: bigint('participant_id', { mode: 'number' }).references(() => rallyParticipants.id, {
+      onDelete: 'set null',
+    }),
+    reporterUserId: integer('reporter_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reporterGuestHash: text('reporter_guest_hash'),
+    reason: text('reason').notNull(),
+    status: text('status').default('open').notNull(), // 'open' | 'reviewed' | 'dismissed' | 'actioned'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_rally_reports_board_status').on(table.boardId, table.status, table.createdAt)]
 );
 
 export const playerSquadInvites = pgTable(
@@ -1909,10 +1959,14 @@ export const creatorBuildStories = pgTable(
       .$type<Array<{ startSeconds: number; title: string }>>()
       .default([])
       .notNull(),
-    status: text('status').default('draft').notNull(), // 'draft' | 'published' | 'unpublished'
+    status: text('status').default('draft').notNull(), // 'draft' | 'published' | 'unpublished' | 'revoked'
+    license: text('license'),
+    framework: text('framework'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
+    unpublishedAt: timestamp('unpublished_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
   },
   (table) => [
     uniqueIndex('uq_creator_build_stories_project_version').on(table.assetProjectId, table.assetVersionId),

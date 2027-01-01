@@ -193,6 +193,33 @@ export async function POST(req: NextRequest) {
       )
     `);
   } catch (err) {
+    const pgCode =
+      (err as { code?: string; cause?: { code?: string } })?.code ||
+      (err as { cause?: { code?: string } })?.cause?.code;
+    if (pgCode === '23505') {
+      const existing = await db
+        .execute(sql`
+          SELECT order_ref FROM public.dev_product_orders
+          WHERE buyer_user_id = ${user.id}
+            AND product_id = ${bundle.bundleId}
+            AND status = 'pending'
+          LIMIT 1
+        `)
+        .catch(() => null);
+      const existingRef = (existing?.rows?.[0] as { order_ref?: string } | undefined)?.order_ref || null;
+      return NextResponse.json(
+        {
+          ok: false,
+          duplicate: true,
+          orderRef: existingRef,
+          bundleId: bundle.bundleId,
+          error: existingRef
+            ? `A pending checkout (${existingRef}) already exists for ${bundle.bundleId}. Complete or wait for it to expire before retrying.`
+            : `A concurrent checkout request is already pending for ${bundle.bundleId}.`,
+        },
+        { status: 409 }
+      );
+    }
     const errText = err instanceof Error ? err.message : String(err);
     if (errText.includes('amount_minor') && bundle.priceMinor === 10000) {
       return NextResponse.json(

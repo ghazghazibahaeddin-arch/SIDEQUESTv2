@@ -10,18 +10,54 @@ import {
   SecurityError,
   securityErrorResponse,
 } from '@/src/lib/security/index.ts';
-import { and, eq } from 'drizzle-orm';
+import crypto from 'node:crypto';
+import { and, eq, lt, or } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 const MAX_EVENTSUB_BYTES = 512_000;
+const EVENTSUB_LEASE_MS = 2 * 60_000;
 
 export async function GET() {
   const configured = Boolean(readCleanSecretEnv('TWITCH_EVENTSUB_SECRET'));
+  let lastEventReceivedAt: string | null = null;
+  let verifiedEventsCount = 0;
+  let subscriptionsObserved: string[] = [];
+  if (isDatabaseConfigured()) {
+    try {
+      const rows = await db
+        .select({
+          receivedAt: twitchEventSubEvents.receivedAt,
+          subscriptionType: twitchEventSubEvents.subscriptionType,
+        })
+        .from(twitchEventSubEvents)
+        .limit(100);
+      verifiedEventsCount = rows.length;
+      if (rows.length > 0) {
+        const sorted = [...rows].sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime());
+        lastEventReceivedAt = sorted[0].receivedAt.toISOString();
+        subscriptionsObserved = Array.from(new Set(rows.map((r) => r.subscriptionType)));
+      }
+    } catch (err) {
+      if (classifyDatabaseSetupError(err) !== 'schema_missing') {
+        logRouteError('Twitch EventSub status query failed', err);
+      }
+    }
+  }
+  const eventsubState = !configured
+    ? 'not_configured'
+    : verifiedEventsCount > 0
+      ? 'delivery_verified'
+      : 'secret_configured';
   return NextResponse.json({
     ok: true,
     eventsubConfigured: configured,
+    eventsubState,
+    endpointVerified: verifiedEventsCount > 0,
+    lastEventReceivedAt,
+    verifiedEventsCount,
+    subscriptionsObserved,
     supportedSubscriptions: ['stream.online', 'stream.offline', 'channel.update'],
-    verificationMethod: 'HMAC-SHA256 + 10m replay window + message-id deduplication',
+    verificationMethod: 'HMAC-SHA256 + 10m replay window + message-id deduplication + atomic lease',
   });
 }
 
@@ -84,10 +120,13 @@ export async function POST(req: NextRequest) {
   const rawBroadcasterId = event.broadcaster_user_id ?? condition.broadcaster_user_id ?? null;
   const broadcasterId = rawBroadcasterId ? String(rawBroadcasterId) : null;
   const cleanMsgId = String(messageId);
+  const leaseOwner = `eventsub-${crypto.randomUUID()}`;
+  const leaseExpiresAt = new Date(Date.now() + EVENTSUB_LEASE_MS);
   let claimedEventId: number | null = null;
+  let claimedGeneration = 1;
 
   try {
-    // 1. Insert as 'received' first; reclaim ONLY 'failed' or stale 'received' (>5m)
+    // 1. Insert as 'received' with initial lease_owner, lease_generation=1, lease_expires_at
     const insertedEvents = await db
       .insert(twitchEventSubEvents)
       .values({
@@ -101,18 +140,27 @@ export async function POST(req: NextRequest) {
           categoryName: typeof event.category_name === 'string' ? event.category_name.slice(0, 80) : null,
         },
         status: 'received',
+        leaseOwner,
+        leaseGeneration: 1,
+        leaseExpiresAt,
       })
       .onConflictDoNothing()
-      .returning({ id: twitchEventSubEvents.id });
+      .returning({
+        id: twitchEventSubEvents.id,
+        leaseGeneration: twitchEventSubEvents.leaseGeneration,
+      });
 
     if (insertedEvents[0]) {
       claimedEventId = insertedEvents[0].id;
+      claimedGeneration = insertedEvents[0].leaseGeneration;
     } else {
       const [existing] = await db
         .select({
           id: twitchEventSubEvents.id,
           status: twitchEventSubEvents.status,
           receivedAt: twitchEventSubEvents.receivedAt,
+          leaseGeneration: twitchEventSubEvents.leaseGeneration,
+          leaseExpiresAt: twitchEventSubEvents.leaseExpiresAt,
         })
         .from(twitchEventSubEvents)
         .where(eq(twitchEventSubEvents.messageId, cleanMsgId))
@@ -120,32 +168,64 @@ export async function POST(req: NextRequest) {
       if (!existing || existing.status === 'processed' || existing.status === 'revoked') {
         return NextResponse.json({ ok: true, duplicate: true });
       }
-      const staleCutoff = Date.now() - 5 * 60_000;
-      const receivedMs = existing.receivedAt ? new Date(existing.receivedAt).getTime() : 0;
-      const canRetry = existing.status === 'failed' || (existing.status === 'received' && receivedMs < staleCutoff);
+      const now = new Date();
+      const staleCutoff = new Date(now.getTime() - 5 * 60_000);
+      const leaseExpired = !existing.leaseExpiresAt || new Date(existing.leaseExpiresAt).getTime() <= now.getTime();
+      const canRetry =
+        existing.status === 'failed' ||
+        (existing.status === 'received' &&
+          (leaseExpired || (existing.receivedAt && new Date(existing.receivedAt).getTime() < staleCutoff.getTime())));
       if (!canRetry) {
         return NextResponse.json({ ok: true, duplicate: true });
       }
+      const nextGeneration = Number(existing.leaseGeneration || 1) + 1;
       const [reclaimed] = await db
         .update(twitchEventSubEvents)
-        .set({ status: 'received', receivedAt: new Date() })
+        .set({
+          status: 'received',
+          receivedAt: now,
+          leaseOwner,
+          leaseGeneration: nextGeneration,
+          leaseExpiresAt,
+        })
         .where(
           and(
             eq(twitchEventSubEvents.id, existing.id),
             eq(twitchEventSubEvents.status, existing.status),
-            eq(twitchEventSubEvents.receivedAt, existing.receivedAt)
+            eq(twitchEventSubEvents.leaseGeneration, existing.leaseGeneration),
+            or(
+              eq(twitchEventSubEvents.status, 'failed'),
+              lt(twitchEventSubEvents.leaseExpiresAt, now)
+            )
           )
         )
-        .returning({ id: twitchEventSubEvents.id });
+        .returning({
+          id: twitchEventSubEvents.id,
+          leaseGeneration: twitchEventSubEvents.leaseGeneration,
+        });
       if (!reclaimed) {
         return NextResponse.json({ ok: true, duplicate: true });
       }
       claimedEventId = reclaimed.id;
+      claimedGeneration = reclaimed.leaseGeneration;
     }
 
-    // 2. Apply integration update & mark terminal status atomically inside transaction
+    // 2. Apply integration update & mark terminal status atomically inside transaction, fenced by leaseOwner + leaseGeneration
     const finalStatus = messageType === 'revocation' ? 'revoked' : 'processed';
-    await db.transaction(async (tx) => {
+    const committed = await db.transaction(async (tx) => {
+      const [stillOwned] = await tx
+        .update(twitchEventSubEvents)
+        .set({ status: finalStatus, leaseOwner: null, leaseExpiresAt: null })
+        .where(
+          and(
+            eq(twitchEventSubEvents.id, claimedEventId!),
+            eq(twitchEventSubEvents.leaseOwner, leaseOwner),
+            eq(twitchEventSubEvents.leaseGeneration, claimedGeneration)
+          )
+        )
+        .returning({ id: twitchEventSubEvents.id });
+      if (!stillOwned) return false;
+
       if (broadcasterId) {
         const [intg] = await tx
           .select()
@@ -180,19 +260,26 @@ export async function POST(req: NextRequest) {
             .where(eq(integrations.id, intg.id));
         }
       }
-      await tx
-        .update(twitchEventSubEvents)
-        .set({ status: finalStatus })
-        .where(eq(twitchEventSubEvents.id, claimedEventId!));
+      return true;
     });
+
+    if (!committed) {
+      return NextResponse.json({ ok: true, duplicate: true, leaseSuperseded: true });
+    }
 
     return NextResponse.json({ ok: true, subscriptionType: subType, messageType, status: finalStatus });
   } catch (err) {
     if (claimedEventId !== null) {
       await db
         .update(twitchEventSubEvents)
-        .set({ status: 'failed' })
-        .where(eq(twitchEventSubEvents.id, claimedEventId))
+        .set({ status: 'failed', leaseOwner: null, leaseExpiresAt: null })
+        .where(
+          and(
+            eq(twitchEventSubEvents.id, claimedEventId),
+            eq(twitchEventSubEvents.leaseOwner, leaseOwner),
+            eq(twitchEventSubEvents.leaseGeneration, claimedGeneration)
+          )
+        )
         .catch(() => {});
     }
     if (classifyDatabaseSetupError(err)) {

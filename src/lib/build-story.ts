@@ -78,30 +78,90 @@ export function sanitizeChapters(raw: unknown): BuildStoryChapter[] {
     .slice(0, 30);
 }
 
+export interface SubtitleCue {
+  startSeconds: number;
+  title: string;
+  explicitChapter: boolean;
+}
+
 /**
- * Deterministic SRT/VTT cue parser to propose chapters from creator-uploaded subtitles.
+ * Full deterministic SRT/VTT cue parser supporting both HH:MM:SS[,.]mmm and MM:SS[,.]mmm.
+ * Ignores WebVTT NOTE / STYLE / REGION metadata blocks.
  * Never claims AI or YouTube auto-generated chapters.
  */
-export function parseSubtitleChapters(content: string): BuildStoryChapter[] {
+export function parseSubtitleCues(content: string): SubtitleCue[] {
   const lines = String(content || '').split(/\r?\n/);
-  const chapters: BuildStoryChapter[] = [];
-  const timeRegex = /(\d{2}):(\d{2}):(\d{2})[,.]\d{3}\s*-->/;
+  const cues: SubtitleCue[] = [];
+  const timeRegex = /^(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.]\d{3}\s*-->/;
   let pendingStart: number | null = null;
+  let inIgnoredBlock = false;
+
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    const m = line.match(timeRegex);
-    if (m) {
-      pendingStart = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+    if (!line) {
+      if (pendingStart !== null) pendingStart = null;
+      inIgnoredBlock = false;
       continue;
     }
-    if (pendingStart !== null && line && !/^\d+$/.test(line) && !line.startsWith('WEBVTT')) {
-      const clean = line.replace(/<[^>]+>/g, '').replace(/[\u0000-\u001F]/g, ' ').trim().slice(0, 70);
-      if (clean && (chapters.length === 0 || pendingStart - chapters[chapters.length - 1].startSeconds >= 30)) {
-        chapters.push({ startSeconds: pendingStart, title: clean });
+    if (inIgnoredBlock) continue;
+    if (/^(NOTE(\s|$)|STYLE$|REGION$)/.test(line)) {
+      inIgnoredBlock = true;
+      continue;
+    }
+    if (line.startsWith('WEBVTT') || /^\d+$/.test(line)) {
+      continue;
+    }
+    const m = line.match(timeRegex);
+    if (m) {
+      const hours = m[1] ? Number(m[1]) : 0;
+      const mins = Number(m[2]);
+      const secs = Number(m[3]);
+      if (Number.isFinite(hours) && Number.isFinite(mins) && Number.isFinite(secs)) {
+        pendingStart = hours * 3600 + mins * 60 + secs;
+      }
+      continue;
+    }
+    if (pendingStart !== null) {
+      const clean = line
+        .replace(/<[^>]+>/g, '')
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .trim()
+        .slice(0, 70);
+      if (clean) {
+        const explicitChapter = /^(?:\[chapter\]|chapter\s*:|#\s)/i.test(clean);
+        const normalizedTitle = clean.replace(/^(?:\[chapter\]|chapter\s*:|#\s)\s*/i, '').trim() || clean;
+        cues.push({
+          startSeconds: pendingStart,
+          title: normalizedTitle.slice(0, 70),
+          explicitChapter,
+        });
       }
       pendingStart = null;
-      if (chapters.length >= 30) break;
+      if (cues.length >= 200) break;
     }
+  }
+  return cues;
+}
+
+/**
+ * Proposes chapters from creator-uploaded SRT/VTT cues.
+ * Prefers explicitly marked chapter cues ([chapter] / Chapter: / # );
+ * otherwise returns spaced candidate cues (>=30s apart, capped at 30) for creator review.
+ */
+export function parseSubtitleChapters(content: string): BuildStoryChapter[] {
+  const cues = parseSubtitleCues(content);
+  const explicit = cues.filter((c) => c.explicitChapter);
+  if (explicit.length > 0) {
+    return explicit
+      .slice(0, 30)
+      .map(({ startSeconds, title }) => ({ startSeconds, title }));
+  }
+  const chapters: BuildStoryChapter[] = [];
+  for (const cue of cues) {
+    if (chapters.length === 0 || cue.startSeconds - chapters[chapters.length - 1].startSeconds >= 30) {
+      chapters.push({ startSeconds: cue.startSeconds, title: cue.title });
+    }
+    if (chapters.length >= 30) break;
   }
   return chapters;
 }

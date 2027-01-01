@@ -6,7 +6,7 @@ import {
   follows,
   issueHistory,
   issues,
-  issueVotes,
+  issueWatchers,
   notifications,
   resourceReleases,
   resources,
@@ -345,14 +345,14 @@ export async function POST(req: NextRequest) {
           notes: `Verified ZIP release (${stored.safeFileName}, SHA-256 ${stored.sha256.slice(0, 12)}…).`,
         });
 
-        const voters = await db
-          .select()
-          .from(issueVotes)
-          .where(and(eq(issueVotes.issueId, iss.id), eq(issueVotes.watchUpdates, true)));
+        const watchers = await db
+          .select({ userId: issueWatchers.userId })
+          .from(issueWatchers)
+          .where(eq(issueWatchers.issueId, iss.id));
         const recipients = new Set<number>(
           [
             ...(iss.reporterUserId ? [iss.reporterUserId] : []),
-            ...voters.map((v) => v.userId),
+            ...watchers.map((v) => v.userId),
           ].filter((uid) => uid !== user.id)
         );
         for (const uid of recipients) {

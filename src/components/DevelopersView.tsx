@@ -1475,9 +1475,9 @@ export function DevelopersView({
                       ))}
                     </select>
                   )}
-                  {githubAppStatus.configured && githubAppStatus.slug && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                      <span>Install the SIDEQUEST GitHub App on an organization or repo for fine-grained installation tokens.</span>
+                  {githubAppStatus.configured && githubAppStatus.slug ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+                      <span>GitHub App ready ({githubAppStatus.slug}) — install on an organization or repo for scoped installation tokens.</span>
                       <a
                         href={`https://github.com/apps/${encodeURIComponent(githubAppStatus.slug)}/installations/new`}
                         target="_blank"
@@ -1486,6 +1486,10 @@ export function DevelopersView({
                       >
                         Manage GitHub App Installations ↗
                       </a>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                      GitHub App installation tokens are not yet configured on this server (separate from GitHub OAuth sign-in). Repository links fall back to user OAuth scope until <span className="font-mono">GITHUB_APP_ID</span> / <span className="font-mono">GITHUB_APP_SLUG</span> / private key are set.
                     </div>
                   )}
 

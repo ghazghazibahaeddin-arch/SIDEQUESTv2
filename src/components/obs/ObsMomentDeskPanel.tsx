@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bookmark, Check, Copy, Link2, Trash2 } from 'lucide-react';
 import { useAuth } from '@/src/context/AuthContext';
 import { copyTextToClipboard } from '@/src/lib/clipboard';
@@ -30,6 +30,8 @@ interface ShareRow {
   includeSceneNames: boolean;
   vodUrl: string | null;
   expiresAt: string;
+  revokedAt?: string | null;
+  status?: 'active' | 'expired' | 'revoked';
   createdAt: string;
 }
 
@@ -50,6 +52,13 @@ function fmtOffset(sec: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
 }
 
+function makeIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `web_${crypto.randomUUID()}`;
+  }
+  return `web_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export function ObsMomentDeskPanel({
   pushToast,
 }: {
@@ -59,9 +68,11 @@ export function ObsMomentDeskPanel({
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [markers, setMarkers] = useState<MarkerRow[]>([]);
-  const [shares, setShares] = useState<ShareRow[]>([]);
+  const [activeShares, setActiveShares] = useState<ShareRow[]>([]);
+  const [expiredShares, setExpiredShares] = useState<ShareRow[]>([]);
+  const [revokedShares, setRevokedShares] = useState<ShareRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'mark' | 'share' | 'revoke' | null>(null);
 
   const [category, setCategory] = useState<string>('highlight');
   const [note, setNote] = useState('');
@@ -71,16 +82,31 @@ export function ObsMomentDeskPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Item 8: Keep stable client-generated idempotency key across retries for the same logical marker attempt
+  const pendingMarkerKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const reqSeqRef = useRef(0);
+
   const loadData = useCallback(
     async (sessionId?: number | null) => {
+      const seq = ++reqSeqRef.current;
       setLoading(true);
       setErrorMsg(null);
+      // Item 39: Isolate/clear stale shares whenever switching sessions
+      if (sessionId !== undefined) {
+        setActiveShares([]);
+        setExpiredShares([]);
+        setRevokedShares([]);
+      }
       try {
         const q = sessionId ? `?sessionId=${sessionId}` : '';
         const res = await apiFetch(`/api/integrations/obs/markers${q}`);
         const json = await res.json().catch(() => ({}));
+        if (seq !== reqSeqRef.current) return;
         if (!res.ok) {
           setErrorMsg(json.error || 'Could not load Moment Desk data.');
+          setActiveShares([]);
+          setExpiredShares([]);
+          setRevokedShares([]);
           return;
         }
         setSessions(json.sessions || []);
@@ -90,17 +116,32 @@ export function ObsMomentDeskPanel({
 
         if (sid) {
           const shareRes = await apiFetch(`/api/integrations/obs/shares?sessionId=${sid}`);
+          if (seq !== reqSeqRef.current) return;
           if (shareRes.ok) {
             const shareJson = await shareRes.json().catch(() => ({}));
-            setShares(shareJson.shares || []);
+            setActiveShares(shareJson.activeShares || shareJson.shares || []);
+            setExpiredShares(shareJson.expiredShares || []);
+            setRevokedShares(shareJson.revokedShares || []);
+          } else {
+            // Item 39: Never leave previous session's share links visible on error
+            setActiveShares([]);
+            setExpiredShares([]);
+            setRevokedShares([]);
+            setErrorMsg('Could not load share links for the selected session.');
           }
         } else {
-          setShares([]);
+          setActiveShares([]);
+          setExpiredShares([]);
+          setRevokedShares([]);
         }
       } catch {
+        if (seq !== reqSeqRef.current) return;
+        setActiveShares([]);
+        setExpiredShares([]);
+        setRevokedShares([]);
         setErrorMsg('Network error loading OBS Moment Desk.');
       } finally {
-        setLoading(false);
+        if (seq === reqSeqRef.current) setLoading(false);
       }
     },
     [apiFetch]
@@ -113,33 +154,60 @@ export function ObsMomentDeskPanel({
     return () => clearTimeout(t);
   }, [loadData]);
 
+  const selectedSession = sessions.find((s) => s.id === selectedSessionId) || null;
+
   const handleMarkMoment = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
+    if (busyAction) return;
+    setBusyAction('mark');
     setErrorMsg(null);
+
+    const fingerprint = `${selectedSession?.id ?? 'auto'}|${selectedSession?.connectionId ?? 'auto'}|${category}|${note.trim()}`;
+    if (!pendingMarkerKeyRef.current || pendingMarkerKeyRef.current.fingerprint !== fingerprint) {
+      pendingMarkerKeyRef.current = { fingerprint, key: makeIdempotencyKey() };
+    }
+    const idempotencyKey = pendingMarkerKeyRef.current.key;
+
     try {
       const res = await apiFetch('/api/integrations/obs/markers', {
         method: 'POST',
-        body: JSON.stringify({ category, note }),
+        body: JSON.stringify({
+          category,
+          note,
+          sessionId: selectedSession?.id,
+          connectionId: selectedSession?.connectionId,
+          idempotencyKey,
+        }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(json.error || 'Could not save moment marker.');
-        pushToast(json.error || 'No active OBS stream session.', 'error');
+        const msg = json.error || 'Could not save moment marker.';
+        setErrorMsg(msg);
+        pushToast(msg, 'error');
         return;
       }
+      pendingMarkerKeyRef.current = null;
       setNote('');
-      pushToast(`Saved marker at ${fmtOffset(json.marker?.offsetSeconds || 0)}.`, 'success');
+      pushToast(
+        json.deduplicated
+          ? `Marker already saved at ${fmtOffset(json.marker?.offsetSeconds || 0)} (deduplicated).`
+          : `Saved marker at ${fmtOffset(json.marker?.offsetSeconds || 0)}.`,
+        'success'
+      );
       await loadData(json.marker?.sessionId || selectedSessionId);
+    } catch {
+      const msg = 'Network error saving marker. Retry safely — your idempotency key is preserved.';
+      setErrorMsg(msg);
+      pushToast(msg, 'error');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleCreateShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSessionId) return;
-    setBusy(true);
+    if (!selectedSessionId || busyAction) return;
+    setBusyAction('share');
     setErrorMsg(null);
     setNewShareUrl(null);
     try {
@@ -154,27 +222,44 @@ export function ObsMomentDeskPanel({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(json.error || 'Could not create handoff link.');
+        const msg = json.error || 'Could not create handoff link.';
+        setErrorMsg(msg);
+        pushToast(msg, 'error');
         return;
       }
       setNewShareUrl(json.shareUrl || null);
       pushToast('Read-only Editor Handoff link created (shown once).', 'success');
       await loadData(selectedSessionId);
+    } catch {
+      const msg = 'Network error creating share link.';
+      setErrorMsg(msg);
+      pushToast(msg, 'error');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleRevokeShare = async (id: number) => {
-    setBusy(true);
+    if (busyAction) return;
+    setBusyAction('revoke');
+    setErrorMsg(null);
     try {
       const res = await apiFetch(`/api/integrations/obs/shares?id=${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        pushToast('Share link revoked.', 'info');
-        await loadData(selectedSessionId);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = json.error || 'Failed to revoke share link.';
+        setErrorMsg(msg);
+        pushToast(msg, 'error');
+        return;
       }
+      pushToast('Share link revoked.', 'info');
+      await loadData(selectedSessionId);
+    } catch {
+      const msg = 'Network error revoking share link.';
+      setErrorMsg(msg);
+      pushToast(msg, 'error');
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -186,6 +271,8 @@ export function ObsMomentDeskPanel({
     }
   };
 
+  const isSelectedSessionEnded = Boolean(selectedSession && selectedSession.status !== 'live');
+
   return (
     <div className="space-y-5 text-xs">
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
@@ -195,13 +282,19 @@ export function ObsMomentDeskPanel({
             <span>OBS Moment Desk — Timestamp Bookmarks &amp; Editor Handoff</span>
           </h3>
           <p className="text-slate-500 mt-1">
-            Saves lightweight bookmarks calculated from your active stream session start time on the server. No video is recorded, uploaded, or rendered by SIDEQUEST.
+            Saves lightweight bookmarks calculated from your selected live stream session start time on the server. No video is recorded, uploaded, or rendered by SIDEQUEST.
           </p>
         </div>
 
         {errorMsg && (
           <div className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300">
             {errorMsg}
+          </div>
+        )}
+
+        {isSelectedSessionEnded && (
+          <div className="p-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-500">
+            Viewing ended session #{selectedSession?.id}. New live markers require an active live session — switch back to a LIVE session to mark moments.
           </div>
         )}
 
@@ -227,10 +320,10 @@ export function ObsMomentDeskPanel({
           />
           <button
             type="submit"
-            disabled={busy}
+            disabled={busyAction !== null || isSelectedSessionEnded}
             className="md:col-span-3 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium disabled:opacity-50"
           >
-            Mark Moment
+            {busyAction === 'mark' ? 'Saving...' : 'Mark Moment'}
           </button>
         </form>
 
@@ -249,7 +342,7 @@ export function ObsMomentDeskPanel({
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  #{s.id} · {s.status.toUpperCase()} · {new Date(s.startedAt).toLocaleString()}
+                  #{s.id} · Device #{s.connectionId} · {s.status.toUpperCase()} · {new Date(s.startedAt).toLocaleString()}
                 </option>
               ))}
             </select>
@@ -299,10 +392,10 @@ export function ObsMomentDeskPanel({
               </label>
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busyAction !== null}
                 className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium disabled:opacity-50"
               >
-                Create Share Link
+                {busyAction === 'share' ? 'Creating...' : 'Create Share Link'}
               </button>
             </div>
           </form>
@@ -323,10 +416,12 @@ export function ObsMomentDeskPanel({
             </div>
           )}
 
-          {shares.length > 0 && (
+          {activeShares.length > 0 && (
             <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <p className="text-slate-500 font-medium">Active Share Links ({shares.length})</p>
-              {shares.map((s) => (
+              <p className="text-emerald-600 dark:text-emerald-400 font-medium">
+                Active Share Links ({activeShares.length})
+              </p>
+              {activeShares.map((s) => (
                 <div
                   key={s.id}
                   className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800"
@@ -336,12 +431,51 @@ export function ObsMomentDeskPanel({
                   </span>
                   <button
                     type="button"
+                    disabled={busyAction !== null}
                     onClick={() => handleRevokeShare(s.id)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-500/40 text-rose-500"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-rose-500/40 text-rose-500 disabled:opacity-50"
                   >
                     <Trash2 className="w-3 h-3" />
                     <span>Revoke</span>
                   </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {expiredShares.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <p className="text-amber-600 dark:text-amber-400 font-medium">
+                Expired Share Links ({expiredShares.length})
+              </p>
+              {expiredShares.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-500/5 border border-amber-500/20 text-slate-500"
+                >
+                  <span className="font-mono text-[11px] truncate">
+                    #{s.id} · expired {new Date(s.expiresAt).toLocaleDateString()}
+                  </span>
+                  <span className="font-mono text-[10px] uppercase text-amber-600 dark:text-amber-400">Expired</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {revokedShares.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <p className="text-slate-500 font-medium">
+                Revoked Share Links ({revokedShares.length})
+              </p>
+              {revokedShares.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 text-slate-500"
+                >
+                  <span className="font-mono text-[11px] truncate">
+                    #{s.id} · revoked {s.revokedAt ? new Date(s.revokedAt).toLocaleDateString() : ''}
+                  </span>
+                  <span className="font-mono text-[10px] uppercase text-rose-500">Revoked</span>
                 </div>
               ))}
             </div>

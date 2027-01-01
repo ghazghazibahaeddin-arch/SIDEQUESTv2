@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import { rallyBoards, rallyParticipants } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
@@ -129,17 +129,31 @@ export async function POST(req: NextRequest) {
 
   const maxExpiryMs = Date.now() + RALLY_MAX_EXPIRY_DAYS * 24 * 60 * 60 * 1000;
   let expiresAt = new Date(maxExpiryMs);
-  if (body.expiresAt) {
+  if (body.expiresAt !== undefined && body.expiresAt !== null && String(body.expiresAt).trim() !== '') {
     const parsed = new Date(String(body.expiresAt));
-    if (Number.isFinite(parsed.getTime()) && parsed.getTime() > Date.now() + 5 * 60_000) {
-      expiresAt = new Date(Math.min(parsed.getTime(), maxExpiryMs));
+    if (!Number.isFinite(parsed.getTime())) {
+      return NextResponse.json({ error: 'Invalid expiresAt date format (ISO-8601 required).' }, { status: 400 });
     }
+    if (parsed.getTime() <= Date.now() + 5 * 60_000) {
+      return NextResponse.json({ error: 'expiresAt must be at least 5 minutes in the future.' }, { status: 400 });
+    }
+    expiresAt = new Date(Math.min(parsed.getTime(), maxExpiryMs));
   }
 
   let startsAt: Date | null = null;
-  if (body.startsAt) {
+  if (body.startsAt !== undefined && body.startsAt !== null && String(body.startsAt).trim() !== '') {
     const parsedStart = new Date(String(body.startsAt));
-    if (Number.isFinite(parsedStart.getTime())) startsAt = parsedStart;
+    if (!Number.isFinite(parsedStart.getTime())) {
+      return NextResponse.json({ error: 'Invalid startsAt date format (ISO-8601 required).' }, { status: 400 });
+    }
+    startsAt = parsedStart;
+  }
+
+  if (startsAt && startsAt.getTime() >= expiresAt.getTime()) {
+    return NextResponse.json(
+      { error: 'startsAt must be earlier than expiresAt.' },
+      { status: 400 }
+    );
   }
 
   try {
@@ -178,6 +192,7 @@ export async function POST(req: NextRequest) {
           ownerUserId: user.id,
           publicTokenHash: tokenHash,
           template,
+          templateVersion: 1,
           title,
           description,
           actionLabel,
@@ -190,6 +205,7 @@ export async function POST(req: NextRequest) {
         .returning({
           id: rallyBoards.id,
           template: rallyBoards.template,
+          templateVersion: rallyBoards.templateVersion,
           title: rallyBoards.title,
           description: rallyBoards.description,
           actionLabel: rallyBoards.actionLabel,
@@ -247,24 +263,70 @@ export async function PATCH(req: NextRequest) {
       .limit(1);
     if (!board) return NextResponse.json({ error: 'Rally board not found' }, { status: 404 });
 
-    if (body.action === 'remove_participant') {
+    const action = String(body.action || '').trim();
+    if (action === 'remove_participant') {
       const participantId = Number(body.participantId);
       if (!Number.isSafeInteger(participantId) || participantId <= 0) {
         return NextResponse.json({ error: 'Valid participantId required' }, { status: 400 });
       }
-      await db
-        .update(rallyParticipants)
-        .set({ status: 'left', updatedAt: new Date() })
-        .where(and(eq(rallyParticipants.id, participantId), eq(rallyParticipants.boardId, board.id)));
-      return NextResponse.json({ ok: true });
+      const removeResult = await db.transaction(async (tx) => {
+        const [removed] = await tx
+          .update(rallyParticipants)
+          .set({ status: 'left', updatedAt: new Date() })
+          .where(
+            and(
+              eq(rallyParticipants.id, participantId),
+              eq(rallyParticipants.boardId, board.id),
+              sql`${rallyParticipants.status} <> 'left'`
+            )
+          )
+          .returning({ id: rallyParticipants.id });
+        if (!removed) return { notFound: true as const };
+
+        // Item 19: Atomically promote the oldest waitlisted participant when a seat opens
+        const [nextWaitlisted] = await tx
+          .select({ id: rallyParticipants.id })
+          .from(rallyParticipants)
+          .where(and(eq(rallyParticipants.boardId, board.id), eq(rallyParticipants.status, 'waitlist')))
+          .orderBy(asc(rallyParticipants.createdAt))
+          .limit(1)
+          .for('update', { skipLocked: true });
+
+        let promotedId: number | null = null;
+        if (nextWaitlisted) {
+          const [promoted] = await tx
+            .update(rallyParticipants)
+            .set({ status: 'joined', updatedAt: new Date() })
+            .where(eq(rallyParticipants.id, nextWaitlisted.id))
+            .returning({ id: rallyParticipants.id });
+          promotedId = promoted?.id ?? null;
+        }
+        return { removedId: removed.id, promotedId };
+      });
+      if ('notFound' in removeResult) {
+        return NextResponse.json({ error: 'Active participant not found on this board' }, { status: 404 });
+      }
+      return NextResponse.json({
+        ok: true,
+        removedId: removeResult.removedId,
+        promotedParticipantId: removeResult.promotedId,
+      });
     }
 
-    const [updated] = await db
-      .update(rallyBoards)
-      .set({ status: 'closed', updatedAt: new Date() })
-      .where(eq(rallyBoards.id, board.id))
-      .returning({ id: rallyBoards.id, status: rallyBoards.status });
-    return NextResponse.json({ ok: true, board: updated });
+    if (action === 'close') {
+      const [updated] = await db
+        .update(rallyBoards)
+        .set({ status: 'closed', updatedAt: new Date() })
+        .where(eq(rallyBoards.id, board.id))
+        .returning({ id: rallyBoards.id, status: rallyBoards.status });
+      return NextResponse.json({ ok: true, board: updated });
+    }
+
+    // Item 21: Never treat unknown actions as destructive close
+    return NextResponse.json(
+      { error: `Unknown action "${action || '(empty)'}". Allowed: close, remove_participant.`, code: 'UNKNOWN_ACTION' },
+      { status: 400 }
+    );
   } catch (err) {
     const setupErr = classifyDatabaseSetupError(err);
     if (setupErr) return NextResponse.json(setupErr, { status: 503 });

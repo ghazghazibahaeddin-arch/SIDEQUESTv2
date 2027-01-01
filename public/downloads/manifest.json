@@ -1,0 +1,21 @@
+{
+  "sourceOfTruth": "packages/",
+  "verified": true,
+  "archives": {
+    "public/downloads/sidequest-fivem.zip": {
+      "fileCount": 13,
+      "bytes": 12510,
+      "archiveSha256": "7c1ff224d42203e16c0d56864aec6f593a4ddf93540613bc8984f0b67d077fea"
+    },
+    "public/downloads/sidequest-obs-bridge.zip": {
+      "fileCount": 11,
+      "bytes": 23570,
+      "archiveSha256": "23c58bc6aaf4a5bafd33e8c193d0a12ca51fc860fa2b85667f46c92f61fd76a5"
+    },
+    "public/downloads/sidequest-blender-extension.zip": {
+      "fileCount": 8,
+      "bytes": 16921,
+      "archiveSha256": "80dfd4f1f1da7d1ba555d2a5bea55f3d2ccc9875fc5f7c9e45e7be692b780284"
+    }
+  }
+}

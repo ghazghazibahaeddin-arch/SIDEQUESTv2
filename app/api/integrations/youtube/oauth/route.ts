@@ -231,14 +231,46 @@ export async function DELETE(req: NextRequest) {
       { status: 503 }
     );
   }
-  const rows = await db
+  const connectionIdParam = req.nextUrl.searchParams.get('connectionId');
+  const confirmAll = req.nextUrl.searchParams.get('confirmAll') === 'true';
+  const connectionId =
+    connectionIdParam && /^\d+$/.test(connectionIdParam) ? Number(connectionIdParam) : null;
+  if (connectionIdParam && (!connectionId || connectionId <= 0)) {
+    return NextResponse.json({ error: 'Invalid connectionId parameter.' }, { status: 400 });
+  }
+
+  const allUserRows = await db
     .select()
     .from(youtubeConnections)
     .where(eq(youtubeConnections.userId, user.id));
+  const activeRows = allUserRows.filter((r) => r.status !== 'disconnected');
 
-  for (const r of rows) {
+  if (!connectionId && activeRows.length > 1 && !confirmAll) {
+    return NextResponse.json(
+      {
+        error: 'Multiple YouTube channels are connected. Pass ?connectionId=<id> to disconnect one channel, or ?confirmAll=true to disconnect all.',
+        code: 'CONFIRM_DISCONNECT_ALL_REQUIRED',
+        activeCount: activeRows.length,
+      },
+      { status: 400 }
+    );
+  }
+
+  const targetRows = connectionId
+    ? allUserRows.filter((r) => r.id === connectionId)
+    : allUserRows;
+
+  if (connectionId && targetRows.length === 0) {
+    return NextResponse.json({ error: 'YouTube connection not found.' }, { status: 404 });
+  }
+
+  for (const r of targetRows) {
     await revokeGoogleToken(r.encryptedRefreshToken || r.encryptedAccessToken);
   }
+
+  const targetWhere = connectionId
+    ? and(eq(youtubeConnections.id, connectionId), eq(youtubeConnections.userId, user.id))
+    : eq(youtubeConnections.userId, user.id);
 
   await db
     .update(youtubeConnections)
@@ -249,19 +281,27 @@ export async function DELETE(req: NextRequest) {
       lastError: null,
       updatedAt: new Date(),
     })
-    .where(eq(youtubeConnections.userId, user.id));
+    .where(targetWhere);
 
-  await db
-    .update(integrations)
-    .set({ status: 'disconnected', accessToken: null, refreshToken: null, lastError: null })
-    .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'YouTube OAuth')));
+  const remainingActive = activeRows.filter((r) => !targetRows.some((t) => t.id === r.id));
+  if (remainingActive.length === 0) {
+    await db
+      .update(integrations)
+      .set({ status: 'disconnected', accessToken: null, refreshToken: null, lastError: null })
+      .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'YouTube OAuth')));
+  }
 
   await recordAuditLog({
     actorUserId: user.id,
     action: 'YOUTUBE_DISCONNECTED',
     targetType: 'integration',
-    targetId: 'youtube',
+    targetId: connectionId ? `youtube:${connectionId}` : 'youtube:all',
   });
 
-  return NextResponse.json({ ok: true, disconnected: true });
+  return NextResponse.json({
+    ok: true,
+    disconnected: true,
+    disconnectedConnectionId: connectionId,
+    remainingActiveChannels: remainingActive.length,
+  });
 }

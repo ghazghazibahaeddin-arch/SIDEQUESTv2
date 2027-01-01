@@ -25,9 +25,11 @@ export interface UpgradeModalContext {
   isIncludedSeat?: boolean;
   /** True when Whop checkout credentials are missing / blocked on this environment. */
   checkoutBlocked?: boolean;
-  /** Optional workspace target enabling seat members to submit a real owner upgrade request. */
-  workspaceType?: 'server' | 'community' | 'organization';
+  /** Optional workspace target enabling seat members to submit a real owner upgrade request or tenant-bound billing link. */
+  workspaceType?: 'personal' | 'server' | 'community' | 'organization';
   workspaceId?: number;
+  /** Optional locale for RTL alignment. */
+  locale?: 'en' | 'ar';
 }
 
 export function UpgradeModal({
@@ -71,9 +73,19 @@ export function UpgradeModal({
       ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
       : 'border-blue-500/40 bg-blue-500/10 text-blue-200';
 
+  const isAr = context.locale === 'ar';
+  const billingParams = new URLSearchParams();
+  if (context.workspaceType) billingParams.set('workspaceType', context.workspaceType);
+  if (context.workspaceType && context.workspaceType !== 'personal' && context.workspaceId && context.workspaceId > 0) {
+    billingParams.set('workspaceId', String(context.workspaceId));
+  }
+  if (context.requiredPlanId) billingParams.set('plan', context.requiredPlanId);
+  const billingHref = billingParams.toString() ? `/billing?${billingParams.toString()}` : '/billing';
+
   return (
     <div
       ref={modalRef}
+      dir={isAr ? 'rtl' : 'ltr'}
       role="dialog"
       aria-modal="true"
       aria-labelledby="sq-upgrade-modal-title"
@@ -143,7 +155,9 @@ export function UpgradeModal({
         <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-200 flex items-start gap-2">
           <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
           <span>
-            No automatic charges, no top-ups, and no data deletion. Existing data and Free features stay accessible.
+            {isAr
+              ? 'اشتراك شهري متكرر عبر Whop حتى الإلغاء. لا توجد رسوم شحن تلقائية أو رسوم تجاوز، ولا يتم حذف بياناتك.'
+              : 'Recurring monthly subscription billed via Whop until canceled. No surprise top-ups, no overage fees, and no data deletion.'}
           </span>
         </div>
 
@@ -227,11 +241,11 @@ export function UpgradeModal({
             </button>
           ) : (
             <Link
-              href="/billing"
+              href={billingHref}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-500"
             >
               <CreditCard className="w-3.5 h-3.5" />
-              Review {context.requiredPlanName} in Billing
+              {isAr ? `مراجعة ${context.requiredPlanName} في الفوترة` : `Review ${context.requiredPlanName} in Billing`}
             </Link>
           )}
         </div>

@@ -384,12 +384,13 @@ export async function consumeWorkspaceQuotaAtomicWithTx(
   });
 
   if (triggeredAlert && params.notifyUserId) {
+    const alertHref = buildTenantBillingUrl(params.workspaceType, params.workspaceId, params.metric);
     await tx.insert(notifications).values({
       userId: params.notifyUserId,
       type: 'quota_alert',
       title: `Quota Alert (${triggeredAlert}%): ${params.metric}`,
       body: `Your ${params.workspaceType} workspace (${effectivePlanId}) has used ${updated.usedValue} of ${totalCapacity} (${pct}%). No automatic charge will be made.`,
-      linkPath: '/billing',
+      linkPath: alertHref,
     });
   }
 
@@ -478,10 +479,31 @@ export async function releaseWorkspaceQuotaAtomic(params: {
   }
 }
 
+export function buildTenantBillingUrl(
+  workspaceType: BillingWorkspaceScope,
+  workspaceId: number,
+  metric?: QuotaMetric
+): string {
+  const sp = new URLSearchParams();
+  sp.set('workspaceType', workspaceType);
+  if (workspaceType !== 'personal' && workspaceId > 0) {
+    sp.set('workspaceId', String(workspaceId));
+  }
+  if (metric) {
+    sp.set('metric', metric);
+  }
+  return `/billing?${sp.toString()}`;
+}
+
 export class QuotaExceededError extends Error {
   readonly status: number;
   readonly payload: Record<string, unknown>;
-  constructor(outcome: ConsumeQuotaOutcome, metric: QuotaMetric) {
+  constructor(
+    outcome: ConsumeQuotaOutcome,
+    metric: QuotaMetric,
+    workspaceType?: BillingWorkspaceScope,
+    workspaceId?: number
+  ) {
     super(outcome.decision.reason);
     this.name = 'QuotaExceededError';
     this.status = outcome.decision.httpStatus;
@@ -493,7 +515,9 @@ export class QuotaExceededError extends Error {
       used: outcome.decision.newUsedValue,
       limit: outcome.decision.totalCapacity,
       remaining: outcome.decision.remaining,
-      upgradeUrl: '/billing',
+      upgradeUrl: workspaceType
+        ? buildTenantBillingUrl(workspaceType, workspaceId ?? 0, metric)
+        : `/billing?metric=${encodeURIComponent(metric)}`,
     };
   }
 }
@@ -524,7 +548,9 @@ export async function enforceQuotaGate(
           used: out.decision.newUsedValue,
           limit: out.decision.totalCapacity,
           remaining: out.decision.remaining,
-          upgradeUrl: '/billing',
+          workspaceType: params.workspaceType,
+          workspaceId: params.workspaceId,
+          upgradeUrl: buildTenantBillingUrl(params.workspaceType, params.workspaceId, params.metric),
         },
       };
     }

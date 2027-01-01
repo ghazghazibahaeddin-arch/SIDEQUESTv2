@@ -15,10 +15,15 @@ interface OpsCheck {
 interface OpsSnapshotRow {
   id: number;
   serverId: number;
-  status: 'ready' | 'warning' | 'blocked';
+  status: 'ready' | 'warning' | 'blocked' | 'incomplete' | 'unknown';
   blockerCount: number;
   warningCount: number;
   checks: OpsCheck[];
+  snapshotValid?: boolean;
+  checksExpected?: number;
+  checksReceived?: number;
+  truncated?: boolean;
+  sourceVersion?: string;
   resourceVersion: string;
   fxServerVersion: string;
   framework: string;
@@ -73,8 +78,15 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
   const ageMs =
     latest && nowMs !== null ? Math.max(0, nowMs - new Date(latest.reportedAt).getTime()) : null;
   const isStale = ageMs !== null && ageMs > STALE_AFTER_MS;
+  const ageLabel =
+    ageMs === null ? 'unknown age' : ageMs < 60_000 ? `${Math.round(ageMs / 1000)}s ago` : `${Math.round(ageMs / 60_000)}m ago`;
 
-  const displayStatus: 'ready' | 'warning' | 'blocked' | 'unknown' = !latest || isStale ? 'unknown' : latest.status;
+  const displayStatus: 'ready' | 'warning' | 'blocked' | 'incomplete' | 'unknown' =
+    !latest || isStale
+      ? 'unknown'
+      : latest.truncated || latest.snapshotValid === false || latest.checks.length === 0
+        ? 'incomplete'
+        : latest.status;
 
   // Short diff against previous snapshot
   const diffs: string[] = [];
@@ -132,7 +144,7 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
         <div className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
-              <span className="text-slate-500 block">Status</span>
+              <span className="text-slate-500 block">Current Status</span>
               <span
                 className={`font-mono font-semibold uppercase ${
                   displayStatus === 'ready'
@@ -141,25 +153,50 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
                       ? 'text-amber-500'
                       : displayStatus === 'blocked'
                         ? 'text-rose-500'
-                        : 'text-slate-400'
+                        : displayStatus === 'incomplete'
+                          ? 'text-amber-400'
+                          : 'text-slate-400'
                 }`}
               >
-                {isStale ? 'Unknown — check is stale' : displayStatus}
+                {isStale
+                  ? 'Unknown — stale'
+                  : displayStatus === 'incomplete'
+                    ? 'Incomplete check'
+                    : displayStatus}
               </span>
             </div>
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
-              <span className="text-slate-500 block">Blockers</span>
-              <span className="font-mono font-semibold">{latest.blockerCount}</span>
+              <span className="text-slate-500 block">{isStale ? 'Last Known Blockers' : 'Blockers'}</span>
+              <span className={`font-mono font-semibold ${isStale ? 'text-slate-400' : ''}`}>
+                {isStale ? '—' : latest.blockerCount}
+              </span>
             </div>
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
-              <span className="text-slate-500 block">Warnings</span>
-              <span className="font-mono font-semibold">{latest.warningCount}</span>
+              <span className="text-slate-500 block">{isStale ? 'Last Known Warnings' : 'Warnings'}</span>
+              <span className={`font-mono font-semibold ${isStale ? 'text-slate-400' : ''}`}>
+                {isStale ? '—' : latest.warningCount}
+              </span>
             </div>
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
-              <span className="text-slate-500 block">Checked At</span>
-              <span className="font-mono text-[11px]">{new Date(latest.reportedAt).toLocaleTimeString()}</span>
+              <span className="text-slate-500 block">Freshness / Source</span>
+              <span className="font-mono text-[11px]">
+                {ageLabel} · v{latest.sourceVersion || latest.resourceVersion}
+              </span>
             </div>
           </div>
+
+          {isStale && (
+            <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300">
+              Last known snapshot ({new Date(latest.reportedAt).toLocaleString()}, {ageLabel}) is stale and NOT a current readiness verdict.
+              Previous counts: {latest.blockerCount} blocker(s), {latest.warningCount} warning(s). Re-run <span className="font-mono">/sqready</span> on FXServer.
+            </div>
+          )}
+
+          {!isStale && (latest.truncated || latest.snapshotValid === false) && (
+            <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300">
+              Incomplete snapshot: received {latest.checksReceived ?? latest.checks.length} of {latest.checksExpected ?? latest.checks.length} expected checks. Readiness cannot be marked READY.
+            </div>
+          )}
 
           {diffs.length > 0 && (
             <div className="p-3 rounded-lg border border-blue-500/30 bg-blue-500/5 space-y-1">

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { WORKSPACE_REGISTRY } from '../lib/workspaces';
+import { PLAN_CATALOG, formatMinorUsd } from '../lib/billing/catalog';
 import type { WorkspaceId } from '../types/platform';
 
 const WS_ICONS: Record<WorkspaceId, React.ComponentType<{ className?: string }>> = {
@@ -401,11 +402,13 @@ export function PlatformLandingView() {
               <h3 className="font-display text-lg font-bold">
                 {isAr ? '3. اشتراكات المساحات (SaaS)' : '3. Workspace SaaS Plans'}
               </h3>
-              <p className="font-mono text-xl font-bold text-blue-600 dark:text-blue-400">$0 – $99 / mo</p>
+              <p className="font-mono text-xl font-bold text-blue-600 dark:text-blue-400">
+                {formatMinorUsd(PLAN_CATALOG[0]?.monthlyPriceMinor ?? 0)} – {formatMinorUsd(PLAN_CATALOG[PLAN_CATALOG.length - 1]?.monthlyPriceMinor ?? 0)} / mo
+              </p>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 {isAr
-                  ? 'كل مساحة لها اشتراكها المستقل ($0 Free، $2.99 Player+، $9 Creator، $15 Community، $19 Dev، $29 Server، $99 Business).'
-                  : 'Independent monthly billing per workspace ($0 Free, $2.99 Player+, $9 Creator, $15 Community, $19 Dev, $29 Server, $99 Business).'}
+                  ? `كل مساحة لها اشتراكها المستقل (${PLAN_CATALOG.map((p) => `${formatMinorUsd(p.monthlyPriceMinor)} ${p.name}`).join('، ')}).`
+                  : `Independent monthly billing per workspace (${PLAN_CATALOG.map((p) => `${formatMinorUsd(p.monthlyPriceMinor)} ${p.name}`).join(', ')}).`}
               </p>
             </Link>
           </div>

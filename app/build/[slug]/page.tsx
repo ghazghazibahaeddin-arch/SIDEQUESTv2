@@ -31,7 +31,7 @@ export default async function BuildStoryPage({
     .where(eq(creatorBuildStories.slug, slug))
     .limit(1);
 
-  if (!story || story.status !== 'published') notFound();
+  if (!story || story.status !== 'published' || story.revokedAt || story.unpublishedAt) notFound();
 
   const [project] = await db
     .select()
@@ -47,6 +47,8 @@ export default async function BuildStoryPage({
   if (!project || !version) notFound();
 
   const isPublicApproved = canPublishBuildStory(project, version);
+  // Strictly hide the entire Build Story page and metadata if project/version is unpublished or unapproved (Item 30).
+  if (!isPublicApproved) notFound();
   const [owner] = await db
     .select({ displayName: users.displayName, handle: users.handle, playerPassSlug: users.playerPassSlug })
     .from(users)

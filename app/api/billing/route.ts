@@ -826,8 +826,81 @@ export async function POST(req: NextRequest) {
       const whopPlanId = getWhopPlanIdForPlan(plan.planId)!;
       const isPlanChangeOrder =
         dedup.orderType === 'upgrade' || dedup.orderType === 'downgrade' || dedup.orderType === 'lateral';
-      const persistedOrderType =
-        dedup.orderType === 'subscription' ? 'subscription' : 'upgrade';
+      const effectiveTiming =
+        dedup.changeKind === 'downgrade' ? 'period_end_scheduled' : 'immediate';
+      const effectiveAt =
+        dedup.changeKind === 'downgrade' && existingSub?.currentPeriodEnd
+          ? new Date(existingSub.currentPeriodEnd)
+          : null;
+
+      // Item 4: Never open a competing immediate checkout for a scheduled period-end downgrade.
+      if (dedup.changeKind === 'downgrade' && existingSub) {
+        const [scheduledOrder] = await db
+          .insert(billingOrders)
+          .values({
+            orderRef,
+            ownerUserId: user.id,
+            subscriptionId: existingSub.id,
+            workspaceType,
+            workspaceId,
+            orderType: 'downgrade',
+            changeKind: 'downgrade',
+            effectiveTiming: 'period_end_scheduled',
+            effectiveAt,
+            catalogPriceId: plan.planId,
+            priceVersion: plan.priceVersion,
+            quantity: 1,
+            amountMinor: plan.monthlyPriceMinor,
+            currency: 'USD',
+            provider: existingSub.provider || 'whop',
+            status: 'scheduled',
+            fulfillmentStatus: 'pending',
+            idempotencyKey,
+            metadata: {
+              planId: plan.planId,
+              whopPlanId,
+              workspaceType,
+              workspaceId,
+              orderKind: 'downgrade',
+              planChangeKind: 'downgrade',
+              effectiveTiming: 'period_end_scheduled',
+              effectiveAt: effectiveAt ? effectiveAt.toISOString() : null,
+              previousSubscriptionId: existingSub.id,
+              previousMembershipId: existingSub.providerSubscriptionRef ?? null,
+            },
+          })
+          .returning();
+
+        await recordAuditLog({
+          actorUserId: user.id,
+          action: 'BILLING_DOWNGRADE_SCHEDULED',
+          targetType: 'billing_order',
+          targetId: String(scheduledOrder.id),
+          metadata: {
+            orderRef,
+            fromPlan: existingSub.catalogPriceId,
+            toPlan: plan.planId,
+            effectiveAt: effectiveAt ? effectiveAt.toISOString() : null,
+            workspaceType,
+            workspaceId,
+          },
+        });
+
+        return NextResponse.json(
+          {
+            ok: true,
+            scheduled: true,
+            orderRef,
+            changeKind: 'downgrade',
+            effectiveTiming: 'period_end_scheduled',
+            effectiveAt: effectiveAt ? effectiveAt.toISOString() : null,
+            notice: 'Downgrade scheduled for the end of the current billing period. No immediate checkout was created.',
+          },
+          { status: 200 }
+        );
+      }
+
+      const persistedOrderType = dedup.orderType;
       let order: typeof billingOrders.$inferSelect;
       try {
         [order] = await db
@@ -840,6 +913,9 @@ export async function POST(req: NextRequest) {
             workspaceType,
             workspaceId,
             orderType: persistedOrderType,
+            changeKind: dedup.changeKind,
+            effectiveTiming,
+            effectiveAt,
             catalogPriceId: plan.planId,
             priceVersion: plan.priceVersion,
             quantity: 1,
@@ -859,7 +935,8 @@ export async function POST(req: NextRequest) {
               priceSnapshotMinor: plan.monthlyPriceMinor,
               orderKind: dedup.orderType,
               planChangeKind: dedup.changeKind,
-              effectiveTiming: dedup.changeKind === 'downgrade' ? 'period_end_scheduled' : 'immediate',
+              effectiveTiming,
+              effectiveAt: effectiveAt ? effectiveAt.toISOString() : null,
               previousSubscriptionId: existingSub?.id ?? null,
               previousMembershipId: existingSub?.providerSubscriptionRef ?? null,
             },
@@ -1001,6 +1078,42 @@ export async function POST(req: NextRequest) {
         metadata: { planId: sub.catalogPriceId, workspaceType: sub.workspaceType, workspaceId: sub.workspaceId },
       });
       return NextResponse.json({ subscription: updated });
+    }
+
+    if (action === 'resume_subscription') {
+      const subscriptionId = parsePositiveInt(body.subscriptionId);
+      if (!subscriptionId) {
+        return NextResponse.json({ error: 'Valid subscriptionId required' }, { status: 400 });
+      }
+      const [sub] = await db
+        .select()
+        .from(billingSubscriptions)
+        .where(eq(billingSubscriptions.id, subscriptionId))
+        .limit(1);
+      if (!sub) {
+        return NextResponse.json({ error: 'Subscription not found' }, { status: 404 });
+      }
+      if (sub.ownerUserId !== user.id && !isPlatformAdmin(user.roles)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+      if (!sub.cancelAtPeriodEnd) {
+        return NextResponse.json({ ok: true, subscription: sub, alreadyActive: true });
+      }
+      // For Whop-backed memberships, direct the user to Whop portal honestly rather than claiming renewal resumed locally
+      if (sub.providerSubscriptionRef && sub.providerSubscriptionRef.startsWith('mem_')) {
+        return NextResponse.json({
+          ok: false,
+          requiresProviderPortal: true,
+          portalUrl: `https://whop.com/hub/${encodeURIComponent(sub.providerSubscriptionRef)}`,
+          error: 'Manage or resume auto-renewal directly in your Whop Billing Portal. SIDEQUEST updates automatically once confirmed by webhook.',
+        }, { status: 409 });
+      }
+      const [updated] = await db
+        .update(billingSubscriptions)
+        .set({ cancelAtPeriodEnd: false, canceledAt: null, updatedAt: new Date() })
+        .where(eq(billingSubscriptions.id, subscriptionId))
+        .returning();
+      return NextResponse.json({ ok: true, subscription: updated });
     }
 
     return NextResponse.json({ error: 'Unsupported billing action' }, { status: 400 });

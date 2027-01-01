@@ -99,7 +99,8 @@ describe('Feature 1: OBS Moment Desk', () => {
     assert.ok(bridge.includes("app.on('will-quit'"));
     assert.ok(bridge.includes('markerOutbox'));
     assert.ok(bridge.includes('res.status === 409'));
-    assert.ok(bridge.includes('.slice(-50)'));
+    assert.ok(bridge.includes('MAX_MARKER_OUTBOX_SIZE'));
+    assert.equal(bridge.includes('.slice(-50)'), false);
   });
 });
 
@@ -121,7 +122,8 @@ describe('Feature 2: FiveM Restart Readiness', () => {
     assert.ok(api.includes('sv_licenseKey'));
     assert.ok(api.includes('onConflictDoNothing'));
     const card = readFileSync('src/components/fivem/RestartReadinessCard.tsx', 'utf8');
-    assert.ok(card.includes('Unknown — check is stale'));
+    assert.ok(card.includes('Unknown — stale'));
+    assert.ok(card.includes('Last known snapshot'));
   });
 });
 

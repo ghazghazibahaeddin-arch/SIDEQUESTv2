@@ -11,6 +11,9 @@ import {
 } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
 import {
+  isCommunityBoardPubliclyAccessible,
+  PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES,
+  resolveCommunityLinkedServerId,
   resolvePublicServerState,
   sanitizeDiscordInviteUrl,
 } from '@/src/lib/community-board.ts';
@@ -51,11 +54,11 @@ export async function GET(req: NextRequest) {
       .where(and(eq(communities.slug, slug), eq(communities.visibility, 'public'), eq(communities.isDemoData, false)))
       .limit(1);
 
-    if (!community) {
-      return NextResponse.json({ error: 'Public community board not found' }, { status: 404 });
+    if (!isCommunityBoardPubliclyAccessible(community)) {
+      return NextResponse.json({ error: 'Public community board not found or disabled' }, { status: 404 });
     }
 
-    const linkedServerId = Number(community.discordConfig?.linkedServerId || 0);
+    const linkedServerId = resolveCommunityLinkedServerId(community.discordConfig as Record<string, unknown> | null);
     const [server] = linkedServerId
       ? await db
           .select({
@@ -141,14 +144,14 @@ export async function GET(req: NextRequest) {
           and(
             eq(issues.serverId, server.id),
             eq(issues.isPublic, true),
-            notInArray(issues.status, ['Duplicate', "Won't Fix"])
+            notInArray(issues.status, [...PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES])
           )
         )
         .orderBy(desc(issues.createdAt))
         .limit(3);
 
       const [{ released }] = await db
-        .select({ released: sql<number>`count(*)::int` })
+        .select({ released: sql<number>`count(distinct ${fixVerifications.issueId})::int` })
         .from(fixVerifications)
         .where(
           and(
@@ -159,7 +162,7 @@ export async function GET(req: NextRequest) {
       releasedFixesCount = released;
 
       const [{ verified }] = await db
-        .select({ verified: sql<number>`count(*)::int` })
+        .select({ verified: sql<number>`count(distinct ${fixVerifications.issueId})::int` })
         .from(fixVerifications)
         .where(
           and(
@@ -177,7 +180,14 @@ export async function GET(req: NextRequest) {
         startsAt: communityEvents.startsAt,
       })
       .from(communityEvents)
-      .where(and(eq(communityEvents.communityId, community.id), gte(communityEvents.startsAt, new Date())))
+      .where(
+        and(
+          eq(communityEvents.communityId, community.id),
+          eq(communityEvents.isPublished, true),
+          eq(communityEvents.isDemoData, false),
+          gte(communityEvents.startsAt, new Date())
+        )
+      )
       .orderBy(asc(communityEvents.startsAt))
       .limit(1);
 

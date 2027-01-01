@@ -33,7 +33,8 @@ Config.OpsReadiness = {
     Command = 'sqready',
     RequiredResources = { 'oxmysql' },
     OptionalResources = { 'qb-core' },
-    RequiredConvars = { 'sv_projectName', 'sv_maxclients' },
+    RequiredConvars = { 'sv_maxclients' },
+    RecommendedConvars = { 'sv_projectName' },
     PublishPublicSummary = false,
-    MaxSnapshotResources = 120,
+    MaxSnapshotResources = 120, -- Validated to range [10..200]; lower values mark check incomplete
 }

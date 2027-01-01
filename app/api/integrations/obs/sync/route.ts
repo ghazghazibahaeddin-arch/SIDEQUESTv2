@@ -119,15 +119,9 @@ export async function POST(req: NextRequest) {
         if (liveSession) {
           const scenesSet = new Set(liveSession.scenesUsed || []);
           if (currentScene) scenesSet.add(currentScene);
-          const sessionAny = liveSession as unknown as {
-            fpsSampleSum?: number;
-            fpsSampleCount?: number;
-            bitrateSampleSum?: number;
-            bitrateSampleCount?: number;
-          };
           const prevFps = Number(liveSession.avgFps || 0) || 0;
-          const prevFpsCount = Math.max(0, Number(sessionAny.fpsSampleCount || (prevFps > 0 ? 1 : 0)));
-          const prevFpsSum = Number(sessionAny.fpsSampleSum || (prevFps > 0 ? prevFps * prevFpsCount : 0));
+          const prevFpsCount = Math.max(0, Number(liveSession.fpsSampleCount || (prevFps > 0 ? 1 : 0)));
+          const prevFpsSum = Number(liveSession.fpsSampleSum || (prevFps > 0 ? prevFps * prevFpsCount : 0));
           const nextFpsCount = fpsSample !== null ? prevFpsCount + 1 : prevFpsCount;
           const nextFpsSum = fpsSample !== null ? prevFpsSum + fpsSample : prevFpsSum;
           const nextFps =
@@ -137,8 +131,8 @@ export async function POST(req: NextRequest) {
           const nextCpu = cpuSample !== null ? Math.max(prevCpu, cpuSample) : prevCpu;
 
           const prevBitrate = Number(liveSession.avgBitrateKbps || 0) || 0;
-          const prevBitrateCount = Math.max(0, Number(sessionAny.bitrateSampleCount || (prevBitrate > 0 ? 1 : 0)));
-          const prevBitrateSum = Number(sessionAny.bitrateSampleSum || (prevBitrate > 0 ? prevBitrate * prevBitrateCount : 0));
+          const prevBitrateCount = Math.max(0, Number(liveSession.bitrateSampleCount || (prevBitrate > 0 ? 1 : 0)));
+          const prevBitrateSum = Number(liveSession.bitrateSampleSum || (prevBitrate > 0 ? prevBitrate * prevBitrateCount : 0));
           const nextBitrateCount = bitrateSample > 0 ? prevBitrateCount + 1 : prevBitrateCount;
           const nextBitrateSum = bitrateSample > 0 ? prevBitrateSum + bitrateSample : prevBitrateSum;
           const nextBitrate =
@@ -154,7 +148,11 @@ export async function POST(req: NextRequest) {
             .set({
               durationSec: elapsedSec,
               avgFps: String(nextFps),
+              fpsSampleSum: nextFpsSum,
+              fpsSampleCount: nextFpsCount,
               avgBitrateKbps: nextBitrate,
+              bitrateSampleSum: nextBitrateSum,
+              bitrateSampleCount: nextBitrateCount,
               peakDroppedFrames: Math.max(liveSession.peakDroppedFrames, droppedNow),
               peakCpuUsage: String(nextCpu),
               scenesUsed: Array.from(scenesSet).slice(0, 40),
@@ -162,7 +160,7 @@ export async function POST(req: NextRequest) {
             })
             .where(eq(obsStreamSessions.id, liveSession.id));
         } else {
-          // Item #29: Use a true UUID per distinct OBS stream session instead of approximate start hour
+          // Item #29: Use a true persistent UUID per distinct OBS stream session
           const sessionUuid =
             typeof body?.sessionId === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(body.sessionId.trim())
               ? body.sessionId.trim()
@@ -185,10 +183,15 @@ export async function POST(req: NextRequest) {
               await tx.insert(obsStreamSessions).values({
                 userId: conn.userId,
                 connectionId: conn.id,
+                sessionUuid,
                 status: 'live',
                 durationSec: toNonNeg(telemetry?.streamDurationSec),
                 avgFps: String(fpsSample ?? 0),
+                fpsSampleSum: fpsSample ?? 0,
+                fpsSampleCount: fpsSample !== null ? 1 : 0,
                 avgBitrateKbps: bitrateSample,
+                bitrateSampleSum: bitrateSample,
+                bitrateSampleCount: bitrateSample > 0 ? 1 : 0,
                 peakDroppedFrames: droppedNow,
                 peakCpuUsage: String(cpuSample ?? 0),
                 scenesUsed: currentScene ? [currentScene] : [],

@@ -254,60 +254,111 @@ local function buildOpsSnapshot()
     local required = type(ops.RequiredResources) == 'table' and ops.RequiredResources or {}
     local optional = type(ops.OptionalResources) == 'table' and ops.OptionalResources or {}
     local requiredConvars = type(ops.RequiredConvars) == 'table' and ops.RequiredConvars or {}
-    local maxChecks = math.min(tonumber(ops.MaxSnapshotResources) or 120, 120)
+    local recommendedConvars = type(ops.RecommendedConvars) == 'table' and ops.RecommendedConvars or {}
+    local rawMax = tonumber(ops.MaxSnapshotResources) or 120
+    local maxChecks = math.max(10, math.min(math.floor(rawMax), 200))
+    if rawMax < 10 then
+        print(('[SIDEQUEST] WARNING: Config.OpsReadiness.MaxSnapshotResources (%s) is too small; clamping to 10.'):format(tostring(rawMax)))
+    end
+    local totalExpected = #required + #optional + #requiredConvars + #recommendedConvars
     local checks = {}
     local blockers, warnings = 0, 0
+    local skippedCount = 0
 
     for _, name in ipairs(required) do
-        if #checks >= maxChecks then break end
-        local state = safeResourceState(name)
-        local ok = state == 'started'
-        checks[#checks + 1] = {
-            kind = 'resource',
-            name = tostring(name):sub(1, 80),
-            required = true,
-            state = state,
-            passed = ok
-        }
-        if not ok then blockers = blockers + 1 end
+        if #checks >= maxChecks then
+            skippedCount = skippedCount + 1
+        else
+            local state = safeResourceState(name)
+            local ok = state == 'started'
+            checks[#checks + 1] = {
+                kind = 'resource',
+                name = tostring(name):sub(1, 80),
+                required = true,
+                state = state,
+                passed = ok
+            }
+            if not ok then blockers = blockers + 1 end
+        end
     end
 
     for _, name in ipairs(optional) do
-        if #checks >= maxChecks then break end
-        local state = safeResourceState(name)
-        local ok = state == 'started'
-        checks[#checks + 1] = {
-            kind = 'resource',
-            name = tostring(name):sub(1, 80),
-            required = false,
-            state = state,
-            passed = ok
-        }
-        if not ok then warnings = warnings + 1 end
+        if #checks >= maxChecks then
+            skippedCount = skippedCount + 1
+        else
+            local state = safeResourceState(name)
+            local ok = state == 'started'
+            checks[#checks + 1] = {
+                kind = 'resource',
+                name = tostring(name):sub(1, 80),
+                required = false,
+                state = state,
+                passed = ok
+            }
+            if not ok then warnings = warnings + 1 end
+        end
     end
 
     for _, name in ipairs(requiredConvars) do
-        if #checks >= 160 then break end
-        local key = tostring(name or ''):sub(1, 80)
-        local value = key ~= '' and GetConvar(key, '') or ''
-        local ok = value ~= nil and tostring(value) ~= ''
-        checks[#checks + 1] = {
-            kind = 'convar_presence',
-            name = key,
-            required = true,
-            passed = ok
-            -- Never transmit convar values.
-        }
-        if not ok then blockers = blockers + 1 end
+        if #checks >= (maxChecks + 40) then
+            skippedCount = skippedCount + 1
+        else
+            local key = tostring(name or ''):sub(1, 80)
+            local value = key ~= '' and GetConvar(key, '') or ''
+            local ok = value ~= nil and tostring(value) ~= ''
+            checks[#checks + 1] = {
+                kind = 'convar_presence',
+                name = key,
+                required = true,
+                passed = ok
+                -- Never transmit convar values.
+            }
+            if not ok then blockers = blockers + 1 end
+        end
     end
 
-    local status = blockers > 0 and 'blocked' or (warnings > 0 and 'warning' or 'ready')
+    for _, name in ipairs(recommendedConvars) do
+        if #checks >= (maxChecks + 40) then
+            skippedCount = skippedCount + 1
+        else
+            local key = tostring(name or ''):sub(1, 80)
+            local value = key ~= '' and GetConvar(key, '') or ''
+            local ok = value ~= nil and tostring(value) ~= ''
+            checks[#checks + 1] = {
+                kind = 'convar_presence',
+                name = key,
+                required = false,
+                passed = ok
+                -- Never transmit convar values.
+            }
+            if not ok then warnings = warnings + 1 end
+        end
+    end
+
+    local truncated = skippedCount > 0 or (#checks < totalExpected)
+    local snapshotValid = (totalExpected > 0) and (#checks == totalExpected) and (not truncated)
+    local status = 'ready'
+    if blockers > 0 then
+        status = 'blocked'
+    elseif truncated or not snapshotValid then
+        status = 'incomplete'
+    elseif warnings > 0 then
+        status = 'warning'
+    end
+
+    local resVersion = GetResourceMetadata(GetCurrentResourceName(), 'version', 0) or 'unknown'
     return {
         status = status,
         blockers = blockers,
         warnings = warnings,
         checks = checks,
-        resourceVersion = GetResourceMetadata(GetCurrentResourceName(), 'version', 0) or 'unknown',
+        checksExpected = totalExpected,
+        checksReceived = #checks,
+        skippedCount = skippedCount,
+        truncated = truncated,
+        snapshotValid = snapshotValid,
+        sourceVersion = resVersion,
+        resourceVersion = resVersion,
         fxServerVersion = GetConvar('version', ''):sub(1, 80),
         framework = SidequestAdapters and SidequestAdapters.DetectFramework
             and SidequestAdapters.DetectFramework() or 'Standalone',

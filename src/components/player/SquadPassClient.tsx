@@ -69,9 +69,11 @@ export function SquadPassClient({
       setJoinedMessage('Joined the squad (RSVP recorded — does not confirm FXServer connection).');
       const refreshRes = await fetch(`/api/player/squads/${encodeURIComponent(token)}`, { cache: 'no-store' });
       if (refreshRes.ok) {
-        const refreshed = await refreshRes.json();
+        const refreshed = await refreshRes.json().catch(() => ({}));
         if (refreshed.squad) setSquad(refreshed.squad);
       }
+    } catch {
+      setError('Network error while joining squad. Please retry.');
     } finally {
       setBusy(false);
     }
@@ -161,7 +163,7 @@ export function SquadPassClient({
               </span>
             ) : !isAuthenticated ? (
               <Link
-                href="/"
+                href={`/?returnTo=${encodeURIComponent(`/squad/${token}`)}`}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium"
               >
                 <Users className="w-3.5 h-3.5" />

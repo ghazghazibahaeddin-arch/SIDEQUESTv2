@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
-import { playerSquadInvites, playerSquadMembers } from '@/src/db/schema.ts';
+import { playerSquadInvites, playerSquadMembers, servers } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
 import { hashSquadToken } from '@/src/lib/player-squad.ts';
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
@@ -55,6 +55,24 @@ export async function POST(
       if (!invite || invite.closedAt || new Date(invite.expiresAt).getTime() <= Date.now()) {
         return { error: 'This Squad Pass has expired or closed', status: 410 as const };
       }
+
+      // Item 45: Re-verify linked server privacy & demo flags at join time inside the transaction
+      const [srv] = await tx
+        .select({
+          id: servers.id,
+          publicStatusEnabled: servers.publicStatusEnabled,
+          isDemoData: servers.isDemoData,
+        })
+        .from(servers)
+        .where(eq(servers.id, invite.serverId))
+        .limit(1);
+      if (!srv || !srv.publicStatusEnabled || srv.isDemoData) {
+        return {
+          error: 'This server is no longer public. Joining via this Squad Pass is disabled.',
+          status: 403 as const,
+        };
+      }
+
       if (invite.hostUserId === user.id) {
         return { ok: true, alreadyJoined: true, statusLabel: 'Joined the squad' };
       }

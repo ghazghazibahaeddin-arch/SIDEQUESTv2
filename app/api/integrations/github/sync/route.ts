@@ -5,7 +5,7 @@ import {
   integrations,
   issueHistory,
   issues,
-  issueVotes,
+  issueWatchers,
   notifications,
   resources,
   resourceReleases,
@@ -782,9 +782,9 @@ export async function POST(req: NextRequest) {
               });
 
               const watchers = await db
-                .select({ userId: issueVotes.userId })
-                .from(issueVotes)
-                .where(and(eq(issueVotes.issueId, iss.id), eq(issueVotes.watchUpdates, true)));
+                .select({ userId: issueWatchers.userId })
+                .from(issueWatchers)
+                .where(eq(issueWatchers.issueId, iss.id));
               const fixNotifyIds = new Set<number>();
               if (iss.reporterUserId && iss.reporterUserId !== user.id) {
                 fixNotifyIds.add(iss.reporterUserId);

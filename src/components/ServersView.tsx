@@ -37,6 +37,8 @@ import { RestartReadinessCard } from './fivem/RestartReadinessCard';
 import { SquadPassCreatorCard } from './player/SquadPassCreatorCard';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { isValidSemVer } from '../lib/semver';
+import { QuotaLimitNotice } from './billing/QuotaLimitNotice';
+import { PLAN_CATALOG, formatMinorUsd } from '../lib/billing/catalog';
 
 interface ServersViewProps {
   data: BootstrapPayload;
@@ -382,6 +384,13 @@ export function ServersView({
   } | null>(null);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [quotaLimitError, setQuotaLimitError] = useState<{
+    metric: string;
+    used: number;
+    limit: number;
+    workspaceType?: 'personal' | 'server' | 'organization' | 'community';
+    workspaceId?: number;
+  } | null>(null);
   const [oneTimeKey, setOneTimeKey] = useState<{ serverId: number; serverName: string; key: string } | null>(null);
   const [testingLiveConn, setTestingLiveConn] = useState(false);
   const [liveConnStatus, setLiveConnStatus] = useState<{ ok: boolean; state: string; message: string } | null>(null);
@@ -494,6 +503,7 @@ export function ServersView({
     if (creatingServer) return;
     setCreatingServer(true);
     setFeedback(null);
+    setQuotaLimitError(null);
     try {
       const res = await apiFetch('/api/servers', {
         method: 'POST',
@@ -509,6 +519,15 @@ export function ServersView({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (json.quotaExceeded && typeof json.limit === 'number') {
+          setQuotaLimitError({
+            metric: String(json.metric || 'servers'),
+            used: Number(json.used ?? json.limit),
+            limit: Number(json.limit),
+            workspaceType: json.workspaceType || 'server',
+            workspaceId: typeof json.workspaceId === 'number' ? json.workspaceId : undefined,
+          });
+        }
         setFeedback(json.error || 'Sign in to create a server workspace.');
         return;
       }
@@ -1000,6 +1019,27 @@ export function ServersView({
           )}
         </div>
       )}
+
+      {quotaLimitError && (() => {
+        const recommended =
+          PLAN_CATALOG.filter(
+            (p) => (p.quotas as unknown as Record<string, number>)[quotaLimitError.metric] > quotaLimitError.limit
+          ).sort((a, b) => a.monthlyPriceMinor - b.monthlyPriceMinor)[0] ||
+          PLAN_CATALOG.find((p) => p.planId === 'server') ||
+          PLAN_CATALOG[PLAN_CATALOG.length - 1];
+        return (
+          <QuotaLimitNotice
+            metricLabel={quotaLimitError.metric === 'servers' ? 'Servers' : quotaLimitError.metric}
+            used={quotaLimitError.used}
+            limit={quotaLimitError.limit}
+            recommendedPlanId={recommended.planId}
+            recommendedPlanName={recommended.name}
+            recommendedPlanPrice={formatMinorUsd(recommended.monthlyPriceMinor)}
+            workspaceType={quotaLimitError.workspaceType || 'server'}
+            workspaceId={quotaLimitError.workspaceId}
+          />
+        );
+      })()}
 
       {/* Sub Tabs */}
       <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-[#111827] border border-slate-200 dark:border-slate-800 w-fit max-w-full overflow-x-auto">

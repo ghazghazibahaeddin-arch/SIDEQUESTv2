@@ -4,7 +4,7 @@ import {
   fixVerifications,
   issueHistory,
   issues,
-  issueVotes,
+  issueWatchers,
   notifications,
   resourceReleases,
   resources,
@@ -209,9 +209,9 @@ export async function POST(req: NextRequest) {
             notes: `Webhook release ${rawTag}`,
           });
           const watchers = await db
-            .select({ userId: issueVotes.userId })
-            .from(issueVotes)
-            .where(and(eq(issueVotes.issueId, iss.id), eq(issueVotes.watchUpdates, true)));
+            .select({ userId: issueWatchers.userId })
+            .from(issueWatchers)
+            .where(eq(issueWatchers.issueId, iss.id));
           const fixNotifyIds = new Set<number>();
           if (iss.reporterUserId && iss.reporterUserId !== resRow.developerId) {
             fixNotifyIds.add(iss.reporterUserId);

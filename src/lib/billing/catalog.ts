@@ -132,6 +132,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
     includedRoles: ['Player'],
     highlights: [
       'Player Pass, Discover & Social Hub',
+      '1 personal seat (no team seat sharing)',
       'Messages & Notifications',
       '5 FIXLOOP reports/mo & 100 MB storage',
       'Public resource downloads',
@@ -171,6 +172,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
     includedRoles: ['Player'],
     highlights: [
       'Separate personal plan (coexists with workspace plans)',
+      '1 personal seat (no team seat sharing)',
       '30 FIXLOOP reports/mo & 300 downloads/mo',
       '1 GB personal storage',
       '5,000 API calls/mo (planned metering)',
@@ -210,6 +212,7 @@ export const PLAN_CATALOG: ReadonlyArray<PlanDefinition> = [
     includedRoles: ['Creator', 'Streamer'],
     highlights: [
       'Creator Hub & 15 active campaigns/mo',
+      '2 personal collaborator slots (owner + 1 helper)',
       '60 OBS Bridge sessions/mo',
       'Clip Studio framing guides & .srt export (no server MP4 render)',
       '5 GB storage & 25,000 API calls/mo (planned metering)',

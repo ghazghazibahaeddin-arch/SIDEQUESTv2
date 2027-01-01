@@ -119,7 +119,12 @@ export async function GET(req: NextRequest) {
         .limit(2),
     ]);
 
-    const latest = heartbeats[0] || null;
+    const isOwnerDiagnostic = (hb: (typeof heartbeats)[number]) => {
+      const meta = hb.metadata && typeof hb.metadata === 'object' ? (hb.metadata as Record<string, unknown>) : {};
+      return meta.authSource === 'owner_diagnostic' || meta.source === 'owner_diagnostic';
+    };
+    const latest = heartbeats.find((hb) => !isOwnerDiagnostic(hb)) || null;
+    const latestOwnerDiagnostic = heartbeats.find((hb) => isOwnerDiagnostic(hb)) || null;
     const ageSec = latest ? Math.round((Date.now() - new Date(latest.receivedAt).getTime()) / 1000) : null;
     const hasActiveKey = keys.some((k) => k.status === 'active');
 
@@ -135,6 +140,8 @@ export async function GET(req: NextRequest) {
       activeKeyCount: keys.filter((k) => k.status === 'active').length,
       keys,
       latestHeartbeat: latest,
+      manualTestPassedAt: latestOwnerDiagnostic?.receivedAt ?? null,
+      manualTestLabel: latestOwnerDiagnostic ? 'Manual test passed (not live FXServer)' : null,
       recentHeartbeats: heartbeats,
       latestOpsSnapshot: opsSnapshots[0] || null,
       previousOpsSnapshot: opsSnapshots[1] || null,
@@ -226,7 +233,7 @@ export async function POST(req: NextRequest) {
       const latestHb =
         recentHbs.find((hb) => {
           const meta = hb.metadata && typeof hb.metadata === 'object' ? (hb.metadata as Record<string, unknown>) : {};
-          return meta.authSource !== 'owner_diagnostic';
+          return meta.authSource !== 'owner_diagnostic' && meta.source !== 'owner_diagnostic';
         }) || null;
       const ageSec = latestHb ? Math.round((Date.now() - new Date(latestHb.receivedAt).getTime()) / 1000) : null;
       const connected = Boolean(latestHb && ageSec !== null && ageSec < 300);
@@ -303,11 +310,30 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // Always recompute blockers, warnings, and status on the server from sanitized checks.
+      // Always recompute blockers, warnings, completeness, and status on the server from sanitized checks.
+      const checksReceived = cleanChecks.length;
+      const rawExpected = Number(snapObj.checksExpected);
+      const checksExpected =
+        Number.isFinite(rawExpected) && rawExpected >= 0 ? Math.trunc(rawExpected) : checksReceived;
+      const truncated = snapObj.truncated === true || checksReceived < checksExpected;
+      const snapshotValid = checksReceived > 0 && checksExpected > 0 && !truncated;
+      const sourceVersion = String(snapObj.sourceVersion || snapObj.resourceVersion || 'unknown').slice(0, 32);
+
       const blockerCount = cleanChecks.filter((x) => x.required && !x.passed).length;
       const warningCount = cleanChecks.filter((x) => !x.required && !x.passed).length;
-      const status: 'ready' | 'warning' | 'blocked' =
-        blockerCount > 0 ? 'blocked' : warningCount > 0 ? 'warning' : 'ready';
+      let status: 'ready' | 'warning' | 'blocked' | 'incomplete' | 'unknown' = 'unknown';
+      if (checksReceived === 0) {
+        status = 'unknown';
+      } else if (blockerCount > 0) {
+        status = 'blocked';
+      } else if (truncated || !snapshotValid) {
+        status = 'incomplete';
+      } else if (warningCount > 0) {
+        status = 'warning';
+      } else {
+        status = 'ready';
+      }
+
       const playerCount = Math.max(0, Math.min(4096, Math.trunc(Number(snapObj.playerCount) || 0)));
       const maxPlayers = Math.max(1, Math.min(4096, Math.trunc(Number(snapObj.maxPlayers) || 64)));
 
@@ -320,7 +346,12 @@ export async function POST(req: NextRequest) {
           blockerCount,
           warningCount,
           checks: cleanChecks,
-          resourceVersion: String(snapObj.resourceVersion || 'unknown').slice(0, 32),
+          snapshotValid,
+          checksExpected,
+          checksReceived,
+          truncated,
+          sourceVersion,
+          resourceVersion: String(snapObj.resourceVersion || sourceVersion || 'unknown').slice(0, 32),
           fxServerVersion: String(snapObj.fxServerVersion || '').slice(0, 80),
           framework: String(snapObj.framework || '').slice(0, 40),
           playerCount,

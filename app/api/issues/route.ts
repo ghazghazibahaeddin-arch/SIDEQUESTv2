@@ -15,6 +15,7 @@ import {
   servers,
   users,
   issueVotes,
+  issueWatchers,
 } from '@/src/db/schema.ts';
 import { verifyBearerUser, recordAuditLog, emitPlatformEvent, generateUniqueIssueRef } from '@/src/lib/auth.ts';
 import { correlateIssueWithNetwork } from '@/src/lib/correlation.ts';
@@ -981,11 +982,49 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Issue is private' }, { status: 403 });
     }
 
-    // 0. Toggle "I Have This Issue Too" Impact Vote & Fix Alert Watch
+    // 0. Toggle "I Have This Issue Too" Impact Vote OR separate Watchers subscription (Item 3)
     if (body.action === 'toggle_vote') {
       if (!user) {
         return NextResponse.json({ error: 'Sign in to upvote and watch issue fixes.' }, { status: 401 });
       }
+      if (body.watchOnly === true) {
+        const existingWatcher = await db
+          .select({ id: issueWatchers.id })
+          .from(issueWatchers)
+          .where(and(eq(issueWatchers.issueId, issueId), eq(issueWatchers.userId, user.id)))
+          .limit(1);
+
+        let watching = false;
+        if (existingWatcher.length > 0) {
+          await db.delete(issueWatchers).where(eq(issueWatchers.id, existingWatcher[0].id));
+          watching = false;
+        } else {
+          await db
+            .insert(issueWatchers)
+            .values({ issueId, userId: user.id })
+            .onConflictDoNothing({ target: [issueWatchers.issueId, issueWatchers.userId] });
+          watching = true;
+        }
+
+        const [existingVote, allVotesForIssue, allWatchersForIssue] = await Promise.all([
+          db
+            .select({ id: issueVotes.id })
+            .from(issueVotes)
+            .where(and(eq(issueVotes.issueId, issueId), eq(issueVotes.userId, user.id)))
+            .limit(1),
+          db.select({ id: issueVotes.id }).from(issueVotes).where(eq(issueVotes.issueId, issueId)),
+          db.select({ id: issueWatchers.id }).from(issueWatchers).where(eq(issueWatchers.issueId, issueId)),
+        ]);
+
+        return NextResponse.json({
+          voted: existingVote.length > 0,
+          watchUpdates: watching,
+          watching,
+          voteCount: allVotesForIssue.length,
+          watcherCount: allWatchersForIssue.length,
+        });
+      }
+
       const existingVote = await db
         .select()
         .from(issueVotes)
@@ -993,39 +1032,37 @@ export async function PATCH(req: NextRequest) {
         .limit(1);
 
       let voted = false;
-      let watchUpdates = true;
+      let watchUpdates = false;
       if (existingVote.length > 0) {
-        if (body.watchOnly === true) {
-          const nextWatch = !existingVote[0].watchUpdates;
-          await db
-            .update(issueVotes)
-            .set({ watchUpdates: nextWatch })
-            .where(eq(issueVotes.id, existingVote[0].id));
-          voted = true;
-          watchUpdates = nextWatch;
-        } else {
-          await db.delete(issueVotes).where(eq(issueVotes.id, existingVote[0].id));
-          voted = false;
-          watchUpdates = false;
-        }
+        await db.delete(issueVotes).where(eq(issueVotes.id, existingVote[0].id));
+        voted = false;
+        watchUpdates = false;
       } else {
+        const wantWatch = body.watchUpdates !== false;
         await db.insert(issueVotes).values({
           issueId,
           userId: user.id,
-          watchUpdates: body.watchUpdates !== false,
+          watchUpdates: wantWatch,
         });
+        if (wantWatch) {
+          await db
+            .insert(issueWatchers)
+            .values({ issueId, userId: user.id })
+            .onConflictDoNothing({ target: [issueWatchers.issueId, issueWatchers.userId] });
+        }
         voted = true;
-        watchUpdates = body.watchUpdates !== false;
+        watchUpdates = wantWatch;
       }
 
-      const allVotesForIssue = await db
-        .select()
-        .from(issueVotes)
-        .where(eq(issueVotes.issueId, issueId));
+      const [allVotesForIssue, allWatchersForIssue] = await Promise.all([
+        db.select({ id: issueVotes.id }).from(issueVotes).where(eq(issueVotes.issueId, issueId)),
+        db.select({ id: issueWatchers.id }).from(issueWatchers).where(eq(issueWatchers.issueId, issueId)),
+      ]);
       return NextResponse.json({
         voted,
         watchUpdates,
         voteCount: allVotesForIssue.length,
+        watcherCount: allWatchersForIssue.length,
       });
     }
 
@@ -1101,13 +1138,21 @@ export async function PATCH(req: NextRequest) {
         if (!user) {
           return NextResponse.json({ error: 'Authentication required to record independent verification.' }, { status: 401 });
         }
-        const [voterRow] = await db
-          .select({ id: issueVotes.id })
-          .from(issueVotes)
-          .where(and(eq(issueVotes.issueId, issueId), eq(issueVotes.userId, user.id)))
-          .limit(1);
+        const [[voterRow], [watcherRow]] = await Promise.all([
+          db
+            .select({ id: issueVotes.id })
+            .from(issueVotes)
+            .where(and(eq(issueVotes.issueId, issueId), eq(issueVotes.userId, user.id)))
+            .limit(1),
+          db
+            .select({ id: issueWatchers.id })
+            .from(issueWatchers)
+            .where(and(eq(issueWatchers.issueId, issueId), eq(issueWatchers.userId, user.id)))
+            .limit(1),
+        ]);
         const hasAnyStake = Boolean(
           voterRow ||
+            watcherRow ||
             isGlobalModeratorOrAdmin(user.roles) ||
             (existing.serverId !== null && userScope.ownedServerIds.has(existing.serverId)) ||
             (existing.resourceId !== null && userScope.ownedResourceIds.has(existing.resourceId))
@@ -1204,9 +1249,9 @@ export async function PATCH(req: NextRequest) {
       if (existing.assignedStaffId) verifyRecipients.add(existing.assignedStaffId);
       const [verifyWatchers, linkedSrvRow, linkedResRow] = await Promise.all([
         db
-          .select({ userId: issueVotes.userId })
-          .from(issueVotes)
-          .where(and(eq(issueVotes.issueId, issueId), eq(issueVotes.watchUpdates, true))),
+          .select({ userId: issueWatchers.userId })
+          .from(issueWatchers)
+          .where(eq(issueWatchers.issueId, issueId)),
         existing.serverId
           ? db.select({ ownerId: servers.ownerId }).from(servers).where(eq(servers.id, existing.serverId)).limit(1)
           : Promise.resolve([]),
@@ -1437,9 +1482,9 @@ export async function PATCH(req: NextRequest) {
       if (['Fix Released', 'Resolved', 'Awaiting Verification', 'Reopened'].includes(nextStatus)) {
         const [watchers, srvOwnerRows, resOwnerRows] = await Promise.all([
           db
-            .select()
-            .from(issueVotes)
-            .where(and(eq(issueVotes.issueId, issueId), eq(issueVotes.watchUpdates, true))),
+            .select({ userId: issueWatchers.userId })
+            .from(issueWatchers)
+            .where(eq(issueWatchers.issueId, issueId)),
           existing.serverId
             ? db.select({ ownerId: servers.ownerId }).from(servers).where(eq(servers.id, existing.serverId)).limit(1)
             : Promise.resolve([]),

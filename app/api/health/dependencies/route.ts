@@ -4,6 +4,7 @@ import { getAssetStorageBackendMode } from '@/src/lib/asset-storage.ts';
 import { validateWhopPricesJsonEnv } from '@/src/lib/billing/catalog.ts';
 import { getLiveDevProductBundles } from '@/src/lib/dev-products/catalog.ts';
 import { getRateLimitBackendStatus } from '@/src/lib/rate-limit.ts';
+import { evaluateSchemaReadiness, SCHEMA_READINESS_REGISTRY } from '@/src/lib/schema-readiness.ts';
 import { getSecretConfigurationStatus } from '@/src/lib/secrets.ts';
 
 export const dynamic = 'force-dynamic';
@@ -26,67 +27,62 @@ export async function GET() {
   }));
   const whopMappedCount = bundleMatrix.filter((b) => b.whopVariantMapped).length;
 
-  let migration0021Ready = false;
-  let missing0021Items: string[] = [];
-  let migration0022Ready = false;
-  let missing0022Items: string[] = [];
   let dbReachable = false;
+  let schemaReadiness: ReturnType<typeof evaluateSchemaReadiness> = {
+    overall: 'blocked',
+    mandatoryReady: false,
+    migrations: Object.fromEntries(
+      SCHEMA_READINESS_REGISTRY.map((r) => [
+        r.id,
+        { ready: false, mandatory: r.mandatory, label: r.label, missingItems: [] },
+      ])
+    ),
+  };
 
   if (isDatabaseConfigured()) {
     try {
       const pool = createPool();
+      const allTables = Array.from(
+        new Set(
+          SCHEMA_READINESS_REGISTRY.flatMap((r) => [
+            ...r.tables,
+            ...r.columns.map((c) => c.split('.')[0]),
+          ])
+        )
+      );
+      const allFunctions = Array.from(new Set(SCHEMA_READINESS_REGISTRY.flatMap((r) => r.functions)));
+
       const [tblRes, colRes, fnRes] = await Promise.all([
         pool.query<{ table_name: string }>(
           `SELECT table_name FROM information_schema.tables
            WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
-          [['billing_membership_cancellations', 'workspace_upgrade_requests', 'policy_consents', 'account_deletion_jobs', 'webhook_deliveries']]
+          [allTables]
         ),
         pool.query<{ table_name: string; column_name: string }>(
           `SELECT table_name, column_name FROM information_schema.columns
            WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
-          [['billing_webhook_events', 'billing_orders', 'dev_product_licenses']]
+          [allTables]
         ),
         pool.query<{ proname: string; proconfig: string[] | null }>(
           `SELECT p.proname, p.proconfig
            FROM pg_proc p
            JOIN pg_namespace n ON n.oid = p.pronamespace
            WHERE n.nspname = 'public' AND p.proname = ANY($1::text[])`,
-          [['is_sq_admin', 'is_sq_org_resource_reader']]
+          [allFunctions]
         ),
       ]);
       dbReachable = true;
-      const tbls = new Set(tblRes.rows.map((r) => r.table_name));
-      const cols = new Set(colRes.rows.map((r) => `${r.table_name}.${r.column_name}`));
-      const requiredTbls = [
-        'billing_membership_cancellations',
-        'workspace_upgrade_requests',
-        'policy_consents',
-        'account_deletion_jobs',
-      ];
-      const requiredCols = [
-        'billing_webhook_events.attempt_count',
-        'billing_webhook_events.lease_owner',
-        'billing_webhook_events.lease_expires_at',
-        'billing_orders.fulfillment_status',
-        'billing_orders.idempotency_key',
-        'dev_product_licenses.encrypted_key_once',
-        'dev_product_licenses.key_version',
-      ];
-      missing0021Items = [
-        ...requiredTbls.filter((t) => !tbls.has(t)),
-        ...requiredCols.filter((c) => !cols.has(c)),
-      ];
-      migration0021Ready = missing0021Items.length === 0;
+      const existingTables = new Set(tblRes.rows.map((r) => r.table_name));
+      const existingColumns = new Set(colRes.rows.map((r) => `${r.table_name}.${r.column_name}`));
+      const pinnedFunctions = new Set(
+        fnRes.rows
+          .filter((r) =>
+            (r.proconfig || []).some((entry) => entry.replace(/\s+/g, '').toLowerCase() === 'search_path=public')
+          )
+          .map((r) => r.proname)
+      );
 
-      const fnByName = new Map(fnRes.rows.map((r) => [r.proname, r.proconfig || []]));
-      const hasPinnedSearchPath = (name: string) =>
-        (fnByName.get(name) || []).some((entry) => entry.replace(/\s+/g, '').toLowerCase() === 'search_path=public');
-      missing0022Items = [
-        ...(!tbls.has('webhook_deliveries') ? ['table:webhook_deliveries'] : []),
-        ...(!hasPinnedSearchPath('is_sq_admin') ? ['fn:is_sq_admin(search_path=public)'] : []),
-        ...(!hasPinnedSearchPath('is_sq_org_resource_reader') ? ['fn:is_sq_org_resource_reader(search_path=public)'] : []),
-      ];
-      migration0022Ready = missing0022Items.length === 0;
+      schemaReadiness = evaluateSchemaReadiness({ existingTables, existingColumns, pinnedFunctions });
     } catch {
       dbReachable = false;
     }
@@ -101,6 +97,7 @@ export async function GET() {
 
   const dependencies = {
     database: { status: dbReachable ? 'ok' : isDatabaseConfigured() ? 'unreachable' : 'unconfigured' },
+    schemaReadiness,
     supabaseAuth: {
       status:
         secrets.supabaseUrlConfigured &&
@@ -126,14 +123,8 @@ export async function GET() {
         ? 'secret_configured'
         : 'admin_session_only',
     },
-    migration0021: {
-      ready: migration0021Ready,
-      missingItems: missing0021Items,
-    },
-    migration0022: {
-      ready: migration0022Ready,
-      missingItems: missing0022Items,
-    },
+    migration0021: schemaReadiness.migrations['0021'],
+    migration0022: schemaReadiness.migrations['0022'],
     oauthProviders: {
       discord: Boolean((process.env.DISCORD_CLIENT_ID || '').trim() && (process.env.DISCORD_CLIENT_SECRET || '').trim()),
       github: Boolean((process.env.GITHUB_CLIENT_ID || '').trim() && (process.env.GITHUB_CLIENT_SECRET || '').trim()),
@@ -157,13 +148,15 @@ export async function GET() {
     },
   };
 
+  const healthy = dbReachable && schemaReadiness.mandatoryReady;
   return NextResponse.json(
     {
-      ok: dbReachable,
+      ok: healthy,
+      status: schemaReadiness.overall,
       timestamp,
       environment: secrets.mode,
       dependencies,
     },
-    { status: dbReachable ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }
+    { status: healthy ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }
   );
 }

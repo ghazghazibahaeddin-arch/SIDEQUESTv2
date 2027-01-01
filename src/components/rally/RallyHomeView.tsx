@@ -32,6 +32,9 @@ export function RallyHomeView() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [maxParticipants, setMaxParticipants] = useState(12);
+  const [startsAtInput, setStartsAtInput] = useState('');
+  const [expiresAtInput, setExpiresAtInput] = useState('');
+  const [contextNote, setContextNote] = useState('');
   const [createdShareUrl, setCreatedShareUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -70,6 +73,20 @@ export function RallyHomeView() {
     setError(null);
     setCreatedShareUrl(null);
     try {
+      const startsAtIso = startsAtInput ? new Date(startsAtInput).toISOString() : undefined;
+      const expiresAtIso = expiresAtInput ? new Date(expiresAtInput).toISOString() : undefined;
+      if (startsAtInput && Number.isNaN(new Date(startsAtInput).getTime())) {
+        setError('Start date is invalid.');
+        return;
+      }
+      if (expiresAtInput && Number.isNaN(new Date(expiresAtInput).getTime())) {
+        setError('Expiry date is invalid.');
+        return;
+      }
+      if (startsAtIso && expiresAtIso && new Date(startsAtIso).getTime() >= new Date(expiresAtIso).getTime()) {
+        setError('Start time must be before expiry time.');
+        return;
+      }
       const res = await apiFetch('/api/rally', {
         method: 'POST',
         body: JSON.stringify({
@@ -77,7 +94,9 @@ export function RallyHomeView() {
           title,
           description,
           maxParticipants,
-          context: { template },
+          startsAt: startsAtIso,
+          expiresAt: expiresAtIso,
+          context: contextNote.trim() ? { template, notes: contextNote.trim() } : { template },
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -87,8 +106,13 @@ export function RallyHomeView() {
       }
       setTitle('');
       setDescription('');
+      setStartsAtInput('');
+      setExpiresAtInput('');
+      setContextNote('');
       setCreatedShareUrl(json.shareUrl || null);
       await loadBoards();
+    } catch {
+      setError('Network error creating Rally board. Please retry.');
     } finally {
       setBusy(false);
     }
@@ -96,12 +120,20 @@ export function RallyHomeView() {
 
   const handleClose = async (boardId: number) => {
     setBusy(true);
+    setError(null);
     try {
-      await apiFetch('/api/rally', {
+      const res = await apiFetch('/api/rally', {
         method: 'PATCH',
         body: JSON.stringify({ boardId, action: 'close' }),
       });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json.error || 'Could not close Rally board.');
+        return;
+      }
       await loadBoards();
+    } catch {
+      setError('Network error closing Rally board.');
     } finally {
       setBusy(false);
     }
@@ -109,9 +141,17 @@ export function RallyHomeView() {
 
   const handleDelete = async (boardId: number) => {
     setBusy(true);
+    setError(null);
     try {
-      await apiFetch(`/api/rally?id=${boardId}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/rally?id=${boardId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json.error || 'Could not delete Rally board.');
+        return;
+      }
       await loadBoards();
+    } catch {
+      setError('Network error deleting Rally board.');
     } finally {
       setBusy(false);
     }
@@ -227,6 +267,37 @@ export function RallyHomeView() {
                 placeholder="Goal, steps, time, or notes (plain text, max 800 chars)..."
                 className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-slate-100"
               />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="space-y-1 text-slate-400">
+                  <span>Starts at (optional)</span>
+                  <input
+                    type="datetime-local"
+                    value={startsAtInput}
+                    onChange={(e) => setStartsAtInput(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-slate-400">
+                  <span>Expires at (optional, max 14d)</span>
+                  <input
+                    type="datetime-local"
+                    value={expiresAtInput}
+                    onChange={(e) => setExpiresAtInput(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-slate-400">
+                  <span>Context note (optional)</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={contextNote}
+                    onChange={(e) => setContextNote(e.target.value)}
+                    placeholder="e.g. Server EU-1 / SQ-1024"
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-slate-100"
+                  />
+                </label>
+              </div>
               <button
                 type="submit"
                 disabled={busy || activeCount >= maxActive}

@@ -24,7 +24,7 @@ import {
   DISCORD_CHANNEL_PURPOSES,
   SIDEQUEST_DISCORD_COMMANDS,
 } from '../../lib/discord-commands';
-import type { CentralIntegrationHealthItem } from '../../types/platform';
+import type { CentralIntegrationHealthItem, IntegrationEntityHealthItem } from '../../types/platform';
 
 interface QuotaResponse {
   ok: boolean;
@@ -36,20 +36,40 @@ interface QuotaResponse {
   alertLevel: 'healthy' | 'warning' | 'critical';
   cacheHitsToday: number;
   setupRequired?: boolean;
+  usageTelemetryDelayed?: boolean;
 }
 
 interface EventSubResponse {
   ok: boolean;
   eventsubConfigured: boolean;
+  eventsubState?: 'not_configured' | 'secret_configured' | 'delivery_verified';
+  endpointVerified?: boolean;
+  lastEventReceivedAt?: string | null;
+  verifiedEventsCount?: number;
   supportedSubscriptions: string[];
   verificationMethod: string;
 }
 
-function StatusBadge({ state }: { state: string }) {
+function StatusBadge({ state, detailedState }: { state: string; detailedState?: string }) {
+  const label = detailedState?.toUpperCase();
   if (state === 'connected') {
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-        <CheckCircle2 className="w-3 h-3" /> CONNECTED
+        <CheckCircle2 className="w-3 h-3" /> {label === 'CONNECTED AND VERIFIED' ? 'VERIFIED' : label || 'CONNECTED'}
+      </span>
+    );
+  }
+  if (state === 'secret_configured' || detailedState === 'Secret Configured') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+        <Clock className="w-3 h-3" /> SECRET CONFIGURED
+      </span>
+    );
+  }
+  if (detailedState === 'Authorized') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded font-mono text-[10px] border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300">
+        <Clock className="w-3 h-3" /> AUTHORIZED
       </span>
     );
   }
@@ -89,7 +109,10 @@ export function IntegrationsCenterView() {
   const [quota, setQuota] = useState<QuotaResponse | null>(null);
   const [eventsub, setEventsub] = useState<EventSubResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [verifyingAll, setVerifyingAll] = useState(false);
+  const [lastVerifiedAt, setLastVerifiedAt] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [confirmDisconnectAllKey, setConfirmDisconnectAllKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'discord' | 'streaming' | 'separation'>('overview');
 
@@ -125,41 +148,143 @@ export function IntegrationsCenterView() {
     return () => window.clearTimeout(t);
   }, [loadAll]);
 
-  const handleTest = async (key: string) => {
-    setBusyKey(key);
+  // Item 67: real live batch verification button with verifiedAt timestamp
+  const handleReverifyLive = async () => {
+    if (!isAuthenticated) {
+      await loadAll();
+      return;
+    }
+    setVerifyingAll(true);
     setFeedback(null);
     try {
       const res = await apiFetch('/api/integrations/status', {
         method: 'POST',
-        body: JSON.stringify({ key, action: 'test' }),
+        body: JSON.stringify({ action: 'reverify_live' }),
       });
-      const json = (await res.json().catch(() => ({}))) as { message?: string; error?: string; integrations?: CentralIntegrationHealthItem[] };
+      const json = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        error?: string;
+        verifiedAt?: string;
+        integrations?: CentralIntegrationHealthItem[];
+      };
+      if (json.integrations) setItems(json.integrations);
+      if (json.verifiedAt) setLastVerifiedAt(json.verifiedAt);
+      setFeedback(json.message || json.error || 'Live re-verification finished.');
+      await loadAll();
+    } catch {
+      setFeedback(isAr ? 'تعذر إتمام الفحص الحي حالياً.' : 'Could not complete live re-verification right now.');
+    } finally {
+      setVerifyingAll(false);
+    }
+  };
+
+  // Item 65 & 69-74: route testEndpoint cards properly and scope tests to connectionId/entityId
+  const handleTest = async (
+    item: CentralIntegrationHealthItem,
+    entity?: IntegrationEntityHealthItem
+  ) => {
+    const opKey = entity ? `${item.key}:${entity.entityId}` : item.key;
+    setBusyKey(opKey);
+    setFeedback(null);
+    try {
+      const targetEndpoint = entity?.testEndpoint || item.testEndpoint;
+      if (targetEndpoint === '/api/integrations/discord/webhook') {
+        const res = await apiFetch('/api/integrations/discord/webhook', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'test',
+            connectionId: entity?.connectionId ?? item.connectionId,
+            serverId: entity?.metadata?.serverId ? Number(entity.metadata.serverId) : undefined,
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { message?: string; error?: string; ok?: boolean };
+        setFeedback(json.message || json.error || (res.ok ? 'Webhook test sent.' : 'Webhook test failed.'));
+        await loadAll();
+        return;
+      }
+
+      const res = await apiFetch('/api/integrations/status', {
+        method: 'POST',
+        body: JSON.stringify({
+          key: item.key,
+          action: 'test',
+          connectionId: entity?.connectionId ?? item.connectionId,
+          entityId: entity?.entityId ?? item.entityId,
+          serverId: entity?.entityType === 'server' ? Number(entity.entityId) : undefined,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        error?: string;
+        integrations?: CentralIntegrationHealthItem[];
+      };
       setFeedback(json.message || json.error || 'Connection check finished.');
       if (json.integrations) setItems(json.integrations);
+    } catch {
+      setFeedback(isAr ? 'فشل طلب الاختبار الحي.' : 'Live test request failed.');
     } finally {
       setBusyKey(null);
     }
   };
 
-  const handleDisconnect = async (key: string) => {
-    setBusyKey(key);
+  // Items 70, 73, 100: per-entity disconnect + confirm guard for multi-entity disconnect all
+  const handleDisconnect = async (
+    item: CentralIntegrationHealthItem,
+    entity?: IntegrationEntityHealthItem,
+    confirmAll = false
+  ) => {
+    const activeEntities = (item.entities || []).filter((e) => e.canDisconnect);
+    if (!entity && activeEntities.length > 1 && !confirmAll) {
+      setConfirmDisconnectAllKey(item.key);
+      return;
+    }
+    const opKey = entity ? `${item.key}:${entity.entityId}` : item.key;
+    setBusyKey(opKey);
+    setConfirmDisconnectAllKey(null);
     setFeedback(null);
     try {
       const res = await apiFetch('/api/integrations/status', {
         method: 'POST',
-        body: JSON.stringify({ key, action: 'disconnect' }),
+        body: JSON.stringify({
+          key: item.key,
+          action: 'disconnect',
+          connectionId: entity?.connectionId,
+          entityId: entity?.entityId,
+          serverId: entity?.entityType === 'server' ? Number(entity.entityId) : undefined,
+          confirmDisconnectAll: confirmAll,
+        }),
       });
-      const json = (await res.json().catch(() => ({}))) as { integrations?: CentralIntegrationHealthItem[]; error?: string };
+      const json = (await res.json().catch(() => ({}))) as {
+        integrations?: CentralIntegrationHealthItem[];
+        error?: string;
+      };
       if (res.ok && json.integrations) {
         setItems(json.integrations);
-        setFeedback(isAr ? 'تم فصل الربط وإلغاء الصلاحية بنجاح.' : 'Integration disconnected and revoked.');
+        setFeedback(
+          entity
+            ? isAr
+              ? `تم فصل "${entity.label}" بنجاح.`
+              : `Disconnected "${entity.label}".`
+            : isAr
+              ? 'تم فصل الربط وإلغاء الصلاحية بنجاح.'
+              : 'Integration disconnected and revoked.'
+        );
       } else {
         setFeedback(json.error || 'Failed to disconnect.');
       }
+    } catch {
+      setFeedback(isAr ? 'فشل فصل الربط.' : 'Disconnect request failed.');
     } finally {
       setBusyKey(null);
     }
   };
+
+  const eventsubBadgeState =
+    eventsub?.eventsubState === 'delivery_verified'
+      ? 'connected'
+      : eventsub?.eventsubState === 'secret_configured' || eventsub?.eventsubConfigured
+        ? 'secret_configured'
+        : 'not_configured';
 
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
@@ -192,7 +317,6 @@ export function IntegrationsCenterView() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        {/* Hero */}
         <section className="rounded-2xl border border-blue-500/30 bg-white dark:bg-[#111827] p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
@@ -206,16 +330,22 @@ export function IntegrationsCenterView() {
               <p className="text-xs text-slate-600 dark:text-slate-400 max-w-3xl">
                 {isAr
                   ? 'لا نعتبر وجود صف في قاعدة البيانات اتصالاً حياً. تسجيل الدخول عبر Google أو Discord لا يمنح تلقائياً صلاحيات YouTube أو البوت أو FXServer.'
-                  : 'We never mark an integration CONNECTED from a DB row alone. Signing in via Google or Discord NEVER auto-grants YouTube Channel, Bot, or FXServer management permissions.'}
+                  : 'We never mark an integration VERIFIED from a DB row or secret alone. OAuth login NEVER auto-grants YouTube Channel, Bot, GitHub App, or FXServer management permissions.'}
               </p>
+              {lastVerifiedAt && (
+                <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                  {isAr ? 'آخر فحص حي:' : 'Last live verification:'} {lastVerifiedAt}
+                </p>
+              )}
             </div>
             <button
               type="button"
-              onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium"
+              disabled={verifyingAll || loading}
+              onClick={() => void handleReverifyLive()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>{isAr ? 'إعادة الفحص الحي' : 'Re-verify Live'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${verifyingAll || loading ? 'animate-spin' : ''}`} />
+              <span>{verifyingAll ? (isAr ? 'جارٍ التحقق الحي...' : 'Verifying Live...') : isAr ? 'إعادة الفحص الحي' : 'Re-verify Live'}</span>
             </button>
           </div>
 
@@ -269,54 +399,146 @@ export function IntegrationsCenterView() {
           <div className="space-y-6">
             {items.length > 0 && (
               <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {items.map((item) => (
-                  <article key={item.key} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-[10px] font-mono uppercase text-slate-500">
-                          {item.category}
-                          {item.scopeLevel ? ` · ${item.scopeLevel === 'entity' ? (isAr ? 'نطاق الكيان' : 'Entity-scoped') : item.scopeLevel === 'hybrid' ? (isAr ? 'حساب + هدف سيرفر' : 'Account + Target') : (isAr ? 'نطاق الحساب' : 'Account-level')}` : ''}
-                        </p>
-                        <h3 className="font-display text-sm font-bold">{item.name}</h3>
+                {items.map((item) => {
+                  const activeEntities = (item.entities || []).filter((e) => e.canDisconnect);
+                  const hasMultiEntity = (item.entities?.length || 0) > 0;
+                  return (
+                    <article key={item.key} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] font-mono uppercase text-slate-500">
+                            {item.category}
+                            {item.scopeLevel ? ` · ${item.scopeLevel === 'entity' ? (isAr ? 'نطاق الكيان' : 'Entity-scoped') : item.scopeLevel === 'hybrid' ? (isAr ? 'حساب + هدف سيرفر' : 'Account + Target') : (isAr ? 'نطاق الحساب' : 'Account-level')}` : ''}
+                          </p>
+                          <h3 className="font-display text-sm font-bold">{item.name}</h3>
+                        </div>
+                        <StatusBadge state={item.state} detailedState={item.detailedState} />
                       </div>
-                      <StatusBadge state={item.state} />
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400">{item.statusReason}</p>
-                    {item.scopeDisclosure && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.scopeDisclosure}</p>
-                    )}
-                    {item.connectedAccount && (
-                      <p className="text-[11px] font-mono text-blue-600 dark:text-blue-400 truncate">
-                        {item.connectedAccount}
+                      <p className="text-xs text-slate-600 dark:text-slate-400">{item.statusReason}</p>
+                      {item.scopeDisclosure && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.scopeDisclosure}</p>
+                      )}
+                      {item.connectedAccount && (
+                        <p className="text-[11px] font-mono text-blue-600 dark:text-blue-400 truncate">
+                          {item.connectedAccount}
+                        </p>
+                      )}
+                      {item.verifiedAt && (
+                        <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                          {isAr ? 'موثق في:' : 'Verified:'} {item.verifiedAt}
+                        </p>
+                      )}
+
+                      {/* Per-entity list (Items 68, 69, 70, 71, 73, 74, 100) */}
+                      {hasMultiEntity && item.entities && (
+                        <ul className="space-y-2 border-t border-slate-200/70 dark:border-slate-800 pt-2.5">
+                          {item.entities.map((ent) => {
+                            const entBusy = busyKey === `${item.key}:${ent.entityId}`;
+                            return (
+                              <li
+                                key={`${item.key}:${ent.entityId}`}
+                                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] p-2.5 text-[11px] space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                    {ent.label}
+                                  </span>
+                                  <StatusBadge state={ent.state} detailedState={ent.detailedState} />
+                                </div>
+                                <p className="text-slate-500 dark:text-slate-400">{ent.statusReason}</p>
+                                {ent.lastSeenAt && (
+                                  <p className="font-mono text-[10px] text-slate-400">
+                                    {isAr ? 'آخر ظهور:' : 'Last seen:'} {ent.lastSeenAt}
+                                  </p>
+                                )}
+                                {(ent.canTest || ent.canDisconnect) && (
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {ent.canTest && (
+                                      <button
+                                        type="button"
+                                        disabled={entBusy}
+                                        onClick={() => void handleTest(item, ent)}
+                                        className="px-2 py-1 rounded border border-blue-500/40 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 disabled:opacity-50"
+                                      >
+                                        {entBusy ? (isAr ? 'جارٍ...' : 'Testing...') : isAr ? 'اختبار' : 'Test'}
+                                      </button>
+                                    )}
+                                    {ent.canDisconnect && (
+                                      <button
+                                        type="button"
+                                        disabled={entBusy}
+                                        onClick={() => void handleDisconnect(item, ent)}
+                                        className="px-2 py-1 rounded border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
+                                      >
+                                        {isAr ? 'فصل هذا العنصر' : 'Disconnect'}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+
+                      <p className="text-[11px] text-slate-500 border-t border-slate-200/70 dark:border-slate-800 pt-2">
+                        {item.privacyNote}
                       </p>
-                    )}
-                    <p className="text-[11px] text-slate-500 border-t border-slate-200/70 dark:border-slate-800 pt-2">
-                      {item.privacyNote}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {item.canTest && (
-                        <button
-                          type="button"
-                          disabled={busyKey === item.key}
-                          onClick={() => void handleTest(item.key)}
-                          className="px-3 py-1.5 rounded-lg border border-blue-500/40 text-blue-600 dark:text-blue-400 text-xs font-medium hover:bg-blue-500/10 disabled:opacity-50"
-                        >
-                          {busyKey === item.key ? (isAr ? 'جارٍ الفحص...' : 'Testing...') : isAr ? 'اختبار حي' : 'Test Live'}
-                        </button>
-                      )}
-                      {item.canDisconnect && (
-                        <button
-                          type="button"
-                          disabled={busyKey === item.key}
-                          onClick={() => void handleDisconnect(item.key)}
-                          className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 text-xs font-medium hover:bg-rose-500/10 disabled:opacity-50"
-                        >
-                          {isAr ? 'فصل وإلغاء' : 'Disconnect'}
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
+                      <div className="flex flex-wrap gap-2">
+                        {item.canTest && !hasMultiEntity && (
+                          <button
+                            type="button"
+                            disabled={busyKey === item.key}
+                            onClick={() => void handleTest(item)}
+                            className="px-3 py-1.5 rounded-lg border border-blue-500/40 text-blue-600 dark:text-blue-400 text-xs font-medium hover:bg-blue-500/10 disabled:opacity-50"
+                          >
+                            {busyKey === item.key ? (isAr ? 'جارٍ الفحص...' : 'Testing...') : isAr ? 'اختبار حي' : 'Test Live'}
+                          </button>
+                        )}
+                        {item.canDisconnect && (!hasMultiEntity || activeEntities.length > 1) && (
+                          confirmDisconnectAllKey === item.key ? (
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] bg-rose-500/10 border border-rose-500/35 rounded-lg px-2.5 py-1.5">
+                              <span className="text-rose-700 dark:text-rose-300 font-medium">
+                                {isAr
+                                  ? `فصل جميع (${activeEntities.length}) اتصالات؟`
+                                  : `Disconnect all ${activeEntities.length}?`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleDisconnect(item, undefined, true)}
+                                className="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold"
+                              >
+                                {isAr ? 'تأكيد' : 'Confirm All'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDisconnectAllKey(null)}
+                                className="px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700"
+                              >
+                                {isAr ? 'إلغاء' : 'Cancel'}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyKey === item.key}
+                              onClick={() => void handleDisconnect(item)}
+                              className="px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 text-xs font-medium hover:bg-rose-500/10 disabled:opacity-50"
+                            >
+                              {activeEntities.length > 1
+                                ? isAr
+                                  ? `فصل الكل (${activeEntities.length})`
+                                  : `Disconnect All (${activeEntities.length})`
+                                : isAr
+                                  ? 'فصل وإلغاء'
+                                  : 'Disconnect'}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </section>
             )}
 
@@ -399,10 +621,19 @@ export function IntegrationsCenterView() {
                   <Radio className="w-4 h-4 text-purple-500" />
                   <span>Twitch EventSub</span>
                 </h3>
-                <StatusBadge state={eventsub?.eventsubConfigured ? 'connected' : 'not_configured'} />
+                <StatusBadge
+                  state={eventsubBadgeState}
+                  detailedState={
+                    eventsub?.eventsubState === 'delivery_verified'
+                      ? 'Connected and Verified'
+                      : eventsub?.eventsubState === 'secret_configured' || eventsub?.eventsubConfigured
+                        ? 'Secret Configured'
+                        : undefined
+                  }
+                />
               </div>
               <p className="text-slate-600 dark:text-slate-400">
-                {eventsub?.verificationMethod || 'HMAC-SHA256 + 10m replay window + message-id deduplication'}
+                {eventsub?.verificationMethod || 'HMAC-SHA256 + 10m replay window + message-id deduplication + atomic lease'}
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {(eventsub?.supportedSubscriptions || ['stream.online', 'stream.offline', 'channel.update']).map((sub) => (
@@ -411,7 +642,19 @@ export function IntegrationsCenterView() {
                   </code>
                 ))}
               </div>
-              {!eventsub?.eventsubConfigured && (
+              {eventsub?.eventsubState === 'delivery_verified' && eventsub.lastEventReceivedAt ? (
+                <p className="text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2.5 font-mono text-[11px]">
+                  {isAr
+                    ? `تم استلام ${eventsub.verifiedEventsCount ?? 0} حدث موثّق — آخر حدث: ${eventsub.lastEventReceivedAt}`
+                    : `${eventsub.verifiedEventsCount ?? 0} verified delivery(ies) received — latest: ${eventsub.lastEventReceivedAt}`}
+                </p>
+              ) : eventsub?.eventsubConfigured ? (
+                <p className="text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5">
+                  {isAr
+                    ? 'تم ضبط TWITCH_EVENTSUB_SECRET فقط — لم يتم التحقق من اشتراك أو استلام حدث موقع حي بعد.'
+                    : 'Secret configured only — no live signed EventSub delivery or subscription has been verified yet.'}
+                </p>
+              ) : (
                 <p className="text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5">
                   {isAr
                     ? 'يلزم ضبط متغير TWITCH_EVENTSUB_SECRET على السيرفر لتفعيل استقبال تنبيهات البث الموقعة.'
@@ -437,6 +680,13 @@ export function IntegrationsCenterView() {
                   <div className="h-full bg-rose-500" style={{ width: `${quota?.budgetPct ?? 0}%` }} />
                 </div>
               </div>
+              {quota?.usageTelemetryDelayed && (
+                <p className="text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
+                  {isAr
+                    ? 'تنبيه: تسجيل قياس الحصة متأخر مؤقتًا — قد لا يعكس العداد آخر عملية بحث.'
+                    : 'Warning: usage telemetry logging is temporarily delayed — the meter may lag behind recent API calls.'}
+                </p>
+              )}
               <p className="text-slate-600 dark:text-slate-400">
                 {isAr
                   ? 'سياسة الترجمة: لا يوجد سحب (Scraping) أبداً — نقبل فقط ملفات SRT/VTT المرفوعة أو صلاحيات رسمية. رفع الفيديو يتم عبر قائمة تحقق تنقلك إلى YouTube Studio.'

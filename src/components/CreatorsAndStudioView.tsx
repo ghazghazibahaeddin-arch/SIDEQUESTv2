@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Video,
   Trophy,
@@ -73,13 +74,27 @@ export function CreatorsView({
   const [selectedCampId, setSelectedCampId] = useState<number>(
     focusedCampaignId || data.campaigns[0]?.id || 0
   );
-  const [tab, setTab] = useState<'campaigns' | 'overlay' | 'clips' | 'youtube' | 'create'>('campaigns');
+  const [tab, setTab] = useState<'campaigns' | 'live_center' | 'overlay' | 'youtube' | 'clips' | 'create'>('campaigns');
+  const [obsInitialSubTab, setObsInitialSubTab] = useState<'bridge' | 'moments'>('bridge');
+  const [upgradeNotice, setUpgradeNotice] = useState<string | null>(null);
+  const [renderClockMs, setRenderClockMs] = useState<number>(0);
+
+  useEffect(() => {
+    const tick = () => setRenderClockMs(Date.now());
+    const raf = window.requestAnimationFrame(tick);
+    const timer = window.setInterval(tick, 30_000);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearInterval(timer);
+    };
+  }, []);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [campaignBusy, setCampaignBusy] = useState(false);
   const [ytPopupUrl, setYtPopupUrl] = useState<string | null>(null);
   const [copiedSlug, setCopiedSlug] = useState(false);
 
   // YouTube OAuth & Transcript Search state
+  const [selectedYtConnId, setSelectedYtConnId] = useState<number>(0);
   const [ytLoading, setYtLoading] = useState(false);
   const [ytTesting, setYtTesting] = useState(false);
   const [ytTestResult, setYtTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -118,7 +133,7 @@ export function CreatorsView({
   const [twitchSyncing, setTwitchSyncing] = useState(false);
   const [twitchLiveData, setTwitchLiveData] = useState<{
     profile: { login: string; displayName: string; broadcasterType: string; channelUrl: string };
-    stream: { live: boolean; title: string; gameName: string; viewerCount: number };
+    stream: { live: boolean; stale?: boolean; title: string; gameName: string; viewerCount: number };
     clips: { id: string; title: string; url: string; broadcasterName: string; duration: number; viewCount: number }[];
   } | null>(null);
   const [twitchAnnouncing, setTwitchAnnouncing] = useState(false);
@@ -248,9 +263,13 @@ export function CreatorsView({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (json.upgradeRequired) {
+          setUpgradeNotice(json.error || 'Creator plan required for Clip Studio imports.');
+        }
         setFeedback(json.error || 'Could not send YouTube video to Clip Studio.');
         return;
       }
+      setUpgradeNotice(null);
       if (json.clipProject) {
         handleLoadClipIntoEditor(json.clipProject);
       }
@@ -656,9 +675,13 @@ export function CreatorsView({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (json.upgradeRequired) {
+          setUpgradeNotice(json.error || 'Creator plan required for Twitch clip imports.');
+        }
         setFeedback(json.error || 'Could not import Twitch clip.');
         return;
       }
+      setUpgradeNotice(null);
       if (json.clipProject) {
         handleLoadClipIntoEditor(json.clipProject);
       }
@@ -710,9 +733,10 @@ export function CreatorsView({
     setYtTesting(true);
     setYtTestResult(null);
     try {
+      const activeYtId = selectedYtConnId || (data.youtubeConnections || []).find((c) => c.status !== 'disconnected')?.id || undefined;
       const res = await apiFetch('/api/integrations/status', {
         method: 'POST',
-        body: JSON.stringify({ key: 'youtube_oauth', action: 'test' }),
+        body: JSON.stringify({ key: 'youtube_oauth', action: 'test', connectionId: activeYtId }),
       });
       const json = await res.json().catch(() => ({}));
       const message = json.message || json.error || 'YouTube OAuth connection check failed.';
@@ -822,22 +846,28 @@ export function CreatorsView({
     });
   };
 
-  const handleDisconnectYoutube = async () => {
+  const handleDisconnectYoutube = async (connectionIdOverride?: number) => {
     setYtLoading(true);
     setFeedback(null);
     try {
-      const res = await apiFetch('/api/integrations/youtube/oauth', { method: 'DELETE' });
+      const targetId = connectionIdOverride || selectedYtConnId || (data.youtubeConnections || []).find((c) => c.status !== 'disconnected')?.id;
+      const qs = targetId ? `?connectionId=${encodeURIComponent(String(targetId))}` : '';
+      const res = await apiFetch(`/api/integrations/youtube/oauth${qs}`, { method: 'DELETE' });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         setYtVideos([]);
-        setFeedback('YouTube disconnected and Google OAuth token revoked.');
+        setSelectedYtConnId(0);
+        setFeedback('YouTube channel disconnected and Google OAuth token revoked.');
         await onRefresh();
+      } else {
+        setFeedback(json.error || 'Could not disconnect YouTube channel.');
       }
     } finally {
       setYtLoading(false);
     }
   };
 
-  const handleSyncYoutube = async (queryText = ytSearchQuery) => {
+  const handleSyncYoutube = async (queryText = ytSearchQuery, connectionIdOverride?: number) => {
     if (!data.currentUser) {
       openAuthModal('signin');
       return;
@@ -845,7 +875,11 @@ export function CreatorsView({
     setYtLoading(true);
     setFeedback(null);
     try {
-      const qs = queryText.trim() ? `?q=${encodeURIComponent(queryText.trim())}` : '';
+      const sp = new URLSearchParams();
+      if (queryText.trim()) sp.set('q', queryText.trim());
+      const targetConnId = connectionIdOverride || selectedYtConnId || 0;
+      if (targetConnId > 0) sp.set('connectionId', String(targetConnId));
+      const qs = sp.toString() ? `?${sp.toString()}` : '';
       const res = await apiFetch(`/api/integrations/youtube${qs}`);
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -854,6 +888,9 @@ export function CreatorsView({
       }
       setYtVideos(json.videos || []);
       setYtSearchResults(json.searchResults || []);
+      if (json.usageTelemetryDelayed) {
+        pushToast('YouTube quota usage logging is temporarily delayed.', 'info');
+      }
       if (json.apiError) setFeedback(json.apiError);
       else if (queryText.trim()) setFeedback(`Found ${(json.searchResults || []).length} YouTube video(s) for "${queryText.trim()}".`);
       else setFeedback(`Synced ${(json.videos || []).length} channel uploads.`);
@@ -966,18 +1003,34 @@ export function CreatorsView({
         </div>
       )}
 
+      {upgradeNotice && (
+        <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3">
+          <span>{upgradeNotice}</span>
+          <a
+            href="/billing?workspaceType=personal&plan=creator"
+            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold shrink-0"
+          >
+            View Creator Plan ($9/mo) →
+          </a>
+        </div>
+      )}
+
       <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-[#111827] border border-slate-200 dark:border-slate-800 w-fit max-w-full overflow-x-auto">
         {(
           [
             { id: 'campaigns', label: 'Campaigns & Leaderboard' },
-            { id: 'overlay', label: 'OBS Bridge & Browser Overlay' },
+            { id: 'live_center', label: 'Live Center / Streaming' },
+            { id: 'overlay', label: 'OBS Bridge & Overlay' },
             { id: 'youtube', label: 'YouTube & Captions' },
             { id: 'clips', label: 'Creator Clip Studio' },
           ] as const
         ).map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              if (t.id === 'overlay') setObsInitialSubTab('bridge');
+              setTab(t.id);
+            }}
             className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
               tab === t.id
                 ? 'bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-sm'
@@ -987,14 +1040,79 @@ export function CreatorsView({
             {t.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => {
+            setObsInitialSubTab('moments');
+            setTab('overlay');
+          }}
+          className="px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap text-blue-600 dark:text-blue-400 hover:bg-blue-500/10"
+        >
+          Moment Desk ↗
+        </button>
       </div>
 
+      {/* Item 92: Unified Live Center / Streaming view */}
+      {tab === 'live_center' && (() => {
+        const twitchIntg = data.integrations.find((i) => i.provider === 'Twitch OAuth');
+        const obsConn = (data.obsConnections || [])[0] || null;
+        const obsFresh = Boolean(
+          obsConn?.obsConnected &&
+            obsConn.lastHeartbeatAt &&
+            renderClockMs > 0 &&
+            renderClockMs - new Date(obsConn.lastHeartbeatAt).getTime() < 300_000
+        );
+        const esHealth = (data.integrationHealth || []).find((h) => h.key === 'twitch_eventsub');
+        const dHook = data.integrations.find((i) => i.provider === 'Discord Webhook');
+        return (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+            <div className="rounded-xl border border-purple-500/30 bg-white dark:bg-[#111827] p-4 space-y-2">
+              <p className="font-mono text-[10px] uppercase text-purple-500">Twitch Helix</p>
+              <p className="font-display font-bold text-sm">{twitchIntg?.status === 'connected' ? `@${twitchIntg.providerUsername}` : 'Not Connected'}</p>
+              <p className="text-slate-500">
+                {twitchLiveData?.stream?.stale ? 'UNKNOWN / STALE — re-sync required.' : twitchLiveData?.stream?.live ? 'Verified LIVE via Helix' : 'Sync below to verify live state.'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-blue-500/30 bg-white dark:bg-[#111827] p-4 space-y-2">
+              <p className="font-mono text-[10px] uppercase text-blue-500">OBS Studio Bridge</p>
+              <p className="font-display font-bold text-sm">{obsFresh ? `${obsConn?.deviceName} Online` : obsConn ? `${obsConn.deviceName} (Offline/Stale)` : 'Not Paired'}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setObsInitialSubTab('moments');
+                  setTab('overlay');
+                }}
+                className="text-blue-500 hover:underline font-medium"
+              >
+                Open Moment Desk →
+              </button>
+            </div>
+            <div className="rounded-xl border border-amber-500/30 bg-white dark:bg-[#111827] p-4 space-y-2">
+              <p className="font-mono text-[10px] uppercase text-amber-500">Twitch EventSub</p>
+              <p className="font-display font-bold text-sm">{esHealth?.detailedState || 'Check Hub'}</p>
+              <a href="/integrations" className="text-blue-500 hover:underline font-medium">
+                Inspect in Integrations Center →
+              </a>
+            </div>
+            <div className="rounded-xl border border-indigo-500/30 bg-white dark:bg-[#111827] p-4 space-y-2">
+              <p className="font-mono text-[10px] uppercase text-indigo-500">Discord Destination</p>
+              <p className="font-display font-bold text-sm">{dHook?.status === 'connected' ? dHook.config?.target || 'Webhook Active' : 'Optional / Not Set'}</p>
+              <a href="/integrations" className="text-blue-500 hover:underline font-medium">
+                Manage Webhooks →
+              </a>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Twitch Live Telemetry, Go-Live Relay & Clip Importer */}
-      {(tab === 'campaigns' || tab === 'clips') && (() => {
+      {(tab === 'campaigns' || tab === 'clips' || tab === 'live_center') && (() => {
         const twitchIntg = data.integrations.find((i) => i.provider === 'Twitch OAuth');
         const twitchConnected = twitchIntg?.status === 'connected';
-        const isLive =
-          twitchLiveData?.stream?.live || twitchIntg?.config?.streamLive === 'true';
+        const lastSyncMs = twitchIntg?.lastSyncAt ? new Date(twitchIntg.lastSyncAt).getTime() : 0;
+        const isFresh = lastSyncMs > 0 && renderClockMs > 0 && renderClockMs - lastSyncMs <= 180_000;
+        const isStale = Boolean(twitchLiveData?.stream?.stale) || (twitchConnected && !twitchLiveData && !isFresh);
+        const isLive = !isStale && Boolean(twitchLiveData ? twitchLiveData.stream.live : isFresh && twitchIntg?.config?.streamLive === 'true');
         const channelHandle =
           twitchLiveData?.profile?.login || twitchIntg?.providerUsername || '';
         return (
@@ -1002,12 +1120,17 @@ export function CreatorsView({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Radio className={`w-4 h-4 ${isLive ? 'text-rose-600 dark:text-rose-400' : 'text-purple-600 dark:text-purple-400'}`} />
+                  <Radio className={`w-4 h-4 ${isLive ? 'text-rose-600 dark:text-rose-400' : isStale ? 'text-amber-500' : 'text-purple-600 dark:text-purple-400'}`} />
                   <span>Twitch Creator Live Telemetry &amp; Clip Importer</span>
                 </h2>
                 {twitchConnected && (
                   <p className="text-xs font-mono tabular-nums text-purple-600 dark:text-purple-400 mt-0.5">
-                    @{channelHandle} · {isLive ? `LIVE (${twitchLiveData?.stream?.viewerCount ?? twitchIntg?.config?.viewerCount ?? 0} viewers)` : 'Offline / Ready'}
+                    @{channelHandle} ·{' '}
+                    {isStale
+                      ? 'UNKNOWN / STALE (Sync to verify)'
+                      : isLive
+                        ? `LIVE (${twitchLiveData?.stream?.viewerCount ?? twitchIntg?.config?.viewerCount ?? 0} viewers)`
+                        : 'Offline / Ready'}
                   </p>
                 )}
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1501,6 +1624,7 @@ export function CreatorsView({
             openAuthModal={openAuthModal}
             pushToast={pushToast}
             setFeedback={setFeedback}
+            initialSubTab={obsInitialSubTab}
           />
 
           {activeCamp && (
@@ -1542,7 +1666,11 @@ export function CreatorsView({
       )}
 
       {tab === 'youtube' && (() => {
-        const ytConn = (data.youtubeConnections || []).find((c) => c.status !== 'disconnected') || null;
+        const activeYtConns = (data.youtubeConnections || []).filter((c) => c.status !== 'disconnected');
+        const ytConn =
+          (selectedYtConnId > 0 ? activeYtConns.find((c) => c.id === selectedYtConnId) : null) ||
+          activeYtConns[0] ||
+          null;
         const ytHealth = (data.integrationHealth || []).find((h) => h.key === 'youtube_oauth');
         const ytCredsConfigured = ytHealth ? ytHealth.envConfigured : false;
         const ytVerifiedConnected = Boolean(ytConn && ytConn.status === 'connected');
@@ -1553,7 +1681,38 @@ export function CreatorsView({
         const transcripts = data.youtubeTranscripts || [];
         return (
           <div className="space-y-6">
-            <BuildStoryKitPanel pushToast={pushToast} />
+            <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-700 dark:text-slate-300">
+                <strong>Build Story Kit</strong> (for 3D / MLO assets) now lives inside <strong>3D Asset Studio</strong> where approved assets and versions are managed.
+              </span>
+              <Link
+                href="/?nav=workspace&tab=assets"
+                className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline shrink-0"
+              >
+                Open in Asset Studio →
+              </Link>
+            </div>
+            {activeYtConns.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <label className="font-medium text-slate-600 dark:text-slate-300">Active YouTube Channel:</label>
+                <select
+                  aria-label="Select active YouTube channel"
+                  value={ytConn?.id || ''}
+                  onChange={(e) => {
+                    const id = Number(e.target.value) || 0;
+                    setSelectedYtConnId(id);
+                    if (id > 0) void handleSyncYoutube(ytSearchQuery, id);
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] px-2.5 py-1.5"
+                >
+                  {activeYtConns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.channelTitle} ({c.channelId})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -1601,7 +1760,7 @@ export function CreatorsView({
                       <button
                         type="button"
                         disabled={ytLoading}
-                        onClick={handleDisconnectYoutube}
+                        onClick={() => void handleDisconnectYoutube(ytConn?.id)}
                         className="px-3 py-2 rounded-lg border border-rose-500/40 text-rose-500 text-xs font-medium"
                       >
                         Disconnect
@@ -2866,6 +3025,7 @@ export function WorkspaceStudioView({
       {/* TAB: 3D CREATOR STUDIO */}
       {tab === 'assets' && (
         <div className="space-y-6">
+        <BuildStoryKitPanel pushToast={pushToast} />
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
             onSubmit={handleCreateAsset}

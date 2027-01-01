@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
-import { rallyBoards, rallyParticipants } from '@/src/db/schema.ts';
+import { rallyBoards, rallyParticipants, rallyReports } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 import {
@@ -159,14 +159,59 @@ export async function POST(
   if (!body) return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
 
   const action = String(body.action || 'join');
-  if (action === 'report') {
-    // Lightweight abuse report acknowledgement without storing raw visitor IP.
-    return NextResponse.json({ ok: true, reported: true });
-  }
-
   const authUser = await verifyBearerUser(req).catch(() => null);
   const existingCookie = req.cookies.get(RALLY_GUEST_COOKIE_NAME)?.value || '';
   const existingGuestHash = existingCookie ? hashRallyGuestToken(existingCookie) : null;
+
+  if (action === 'report') {
+    const reason = cleanText(body.reason, 400) || 'Reported via public Rally page';
+    const participantId =
+      Number.isSafeInteger(Number(body.participantId)) && Number(body.participantId) > 0
+        ? Number(body.participantId)
+        : null;
+    try {
+      const [board] = await db
+        .select({ id: rallyBoards.id })
+        .from(rallyBoards)
+        .where(eq(rallyBoards.publicTokenHash, tokenHash))
+        .limit(1);
+      if (!board) {
+        return NextResponse.json({ error: 'Rally board not found' }, { status: 404 });
+      }
+      const inserted = await db
+        .insert(rallyReports)
+        .values({
+          boardId: board.id,
+          participantId,
+          reporterUserId: authUser ? authUser.id : null,
+          reporterGuestHash: authUser ? null : existingGuestHash,
+          reason,
+          status: 'open',
+        })
+        .returning({ id: rallyReports.id, status: rallyReports.status });
+      return NextResponse.json({
+        ok: true,
+        reported: true,
+        reportId: inserted[0].id,
+        status: inserted[0].status,
+      });
+    } catch (err) {
+      const pgCode =
+        (err as { code?: string; cause?: { code?: string } })?.code ||
+        (err as { cause?: { code?: string } })?.cause?.code;
+      if (pgCode === '23505') {
+        return NextResponse.json({
+          ok: true,
+          reported: true,
+          duplicate: true,
+          message: 'Your report for this board is already recorded.',
+        });
+      }
+      const setupErr = classifyDatabaseSetupError(err);
+      if (setupErr) return NextResponse.json(setupErr, { status: 503 });
+      return NextResponse.json({ error: 'Could not save report.' }, { status: 500 });
+    }
+  }
 
   try {
     const txResult = await db.transaction(async (tx) => {
@@ -186,13 +231,42 @@ export async function POST(
           return { error: 'No active participation found', status: 403 as const };
         }
         const cond = authUser
-          ? and(eq(rallyParticipants.boardId, board.id), eq(rallyParticipants.userId, authUser.id))
-          : and(eq(rallyParticipants.boardId, board.id), eq(rallyParticipants.guestTokenHash, existingGuestHash!));
-        await tx
+          ? and(
+              eq(rallyParticipants.boardId, board.id),
+              eq(rallyParticipants.userId, authUser.id),
+              ne(rallyParticipants.status, 'left')
+            )
+          : and(
+              eq(rallyParticipants.boardId, board.id),
+              eq(rallyParticipants.guestTokenHash, existingGuestHash!),
+              ne(rallyParticipants.status, 'left')
+            );
+        const [leftRow] = await tx
           .update(rallyParticipants)
           .set({ status: 'left', updatedAt: new Date() })
-          .where(cond);
-        return { ok: true, left: true };
+          .where(cond)
+          .returning({ id: rallyParticipants.id, status: rallyParticipants.status });
+
+        // Item 19: Atomically promote oldest waitlisted participant when a seat is released
+        let promotedId: number | null = null;
+        if (leftRow) {
+          const [nextWaitlisted] = await tx
+            .select({ id: rallyParticipants.id })
+            .from(rallyParticipants)
+            .where(and(eq(rallyParticipants.boardId, board.id), eq(rallyParticipants.status, 'waitlist')))
+            .orderBy(asc(rallyParticipants.createdAt))
+            .limit(1)
+            .for('update', { skipLocked: true });
+          if (nextWaitlisted) {
+            const [promoted] = await tx
+              .update(rallyParticipants)
+              .set({ status: 'joined', updatedAt: new Date() })
+              .where(eq(rallyParticipants.id, nextWaitlisted.id))
+              .returning({ id: rallyParticipants.id });
+            promotedId = promoted?.id ?? null;
+          }
+        }
+        return { ok: true, left: Boolean(leftRow), promotedParticipantId: promotedId };
       }
 
       if (action !== 'join') {
@@ -214,9 +288,9 @@ export async function POST(
         return { error: 'Selected role is not allowed for this board.', status: 400 as const };
       }
 
-      // Check existing participation for same authenticated user OR same guest cookie token on THIS board.
+      // Item 18: Check existing participation for authenticated user AND merge any prior guest cookie row so a user never holds two seats
       if (authUser) {
-        const [existing] = await tx
+        const [existingByUser] = await tx
           .select()
           .from(rallyParticipants)
           .where(
@@ -227,17 +301,58 @@ export async function POST(
             )
           )
           .limit(1);
-        if (existing) {
+
+        const [existingByGuest] = existingGuestHash
+          ? await tx
+              .select()
+              .from(rallyParticipants)
+              .where(
+                and(
+                  eq(rallyParticipants.boardId, board.id),
+                  eq(rallyParticipants.guestTokenHash, existingGuestHash),
+                  ne(rallyParticipants.status, 'left')
+                )
+              )
+              .limit(1)
+          : [undefined];
+
+        if (existingByUser) {
+          // If the guest cookie also matched a separate row, retire the duplicate guest row atomically
+          if (existingByGuest && existingByGuest.id !== existingByUser.id) {
+            await tx
+              .update(rallyParticipants)
+              .set({ status: 'left', guestTokenHash: null, updatedAt: new Date() })
+              .where(eq(rallyParticipants.id, existingByGuest.id));
+          }
           const [updated] = await tx
             .update(rallyParticipants)
             .set({ displayName, roleKey, updatedAt: new Date() })
-            .where(eq(rallyParticipants.id, existing.id))
+            .where(eq(rallyParticipants.id, existingByUser.id))
             .returning({
               displayName: rallyParticipants.displayName,
               roleKey: rallyParticipants.roleKey,
               status: rallyParticipants.status,
             });
           return { ok: true, updated: true, participant: updated };
+        }
+
+        if (existingByGuest) {
+          const [merged] = await tx
+            .update(rallyParticipants)
+            .set({
+              userId: authUser.id,
+              guestTokenHash: null,
+              displayName,
+              roleKey,
+              updatedAt: new Date(),
+            })
+            .where(eq(rallyParticipants.id, existingByGuest.id))
+            .returning({
+              displayName: rallyParticipants.displayName,
+              roleKey: rallyParticipants.roleKey,
+              status: rallyParticipants.status,
+            });
+          return { ok: true, updated: true, merged: true, participant: merged };
         }
       } else if (existingGuestHash) {
         const [existing] = await tx

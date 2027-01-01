@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import { obsSessionShares, obsStreamSessions } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
@@ -26,24 +26,45 @@ export async function GET(req: NextRequest) {
 
   const sessionId = Number(req.nextUrl.searchParams.get('sessionId') || 0);
   try {
-    const conditions = [eq(obsSessionShares.ownerUserId, user.id), isNull(obsSessionShares.revokedAt)];
+    const conditions = [eq(obsSessionShares.ownerUserId, user.id)];
     if (Number.isSafeInteger(sessionId) && sessionId > 0) {
       conditions.push(eq(obsSessionShares.sessionId, sessionId));
     }
-    const shares = await db
+    const rows = await db
       .select({
         id: obsSessionShares.id,
         sessionId: obsSessionShares.sessionId,
         includeSceneNames: obsSessionShares.includeSceneNames,
         vodUrl: obsSessionShares.vodUrl,
         expiresAt: obsSessionShares.expiresAt,
+        revokedAt: obsSessionShares.revokedAt,
         createdAt: obsSessionShares.createdAt,
       })
       .from(obsSessionShares)
       .where(and(...conditions))
       .orderBy(desc(obsSessionShares.createdAt))
-      .limit(20);
-    return NextResponse.json({ shares });
+      .limit(50);
+
+    const nowMs = Date.now();
+    const classified = rows.map((row) => {
+      const status: 'active' | 'expired' | 'revoked' = row.revokedAt
+        ? 'revoked'
+        : new Date(row.expiresAt).getTime() <= nowMs
+          ? 'expired'
+          : 'active';
+      return { ...row, status };
+    });
+
+    const activeShares = classified.filter((s) => s.status === 'active');
+    const expiredShares = classified.filter((s) => s.status === 'expired');
+    const revokedShares = classified.filter((s) => s.status === 'revoked');
+
+    return NextResponse.json({
+      shares: activeShares,
+      activeShares,
+      expiredShares,
+      revokedShares,
+    });
   } catch (err) {
     const setupErr = classifyDatabaseSetupError(err);
     if (setupErr) return NextResponse.json(setupErr, { status: 503 });

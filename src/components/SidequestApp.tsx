@@ -31,7 +31,7 @@ import { PlatformLandingView } from './PlatformLandingView';
 import { applyIsolatedDemoWorkspace } from '../lib/demo-workspace';
 import { createSupabaseBrowserClient } from '../lib/supabase/client';
 import { safeReadJson } from '../lib/safe-json';
-import { getWorkspaceDef, parseTenantContextFromParams } from '../lib/workspaces';
+import { getWorkspaceDef, getWorkspaceEligibility, parseTenantContextFromParams } from '../lib/workspaces';
 
 const VALID_NAVS: NavSection[] = [
   'home',
@@ -77,7 +77,7 @@ function computeUnreadMessagesCount(
 }
 
 export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection }) {
-  const { authReady, authUser, locale, apiFetch, pushToast } = useAuth();
+  const { authReady, authUser, locale, apiFetch, pushToast, openAuthModal } = useAuth();
   const isAr = locale === 'ar';
   const [activeNav, setActiveNav] = useState<NavSection>(initialNav);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('player');
@@ -761,6 +761,64 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
         </div>
       )}
 
+      {!demoMode && (() => {
+        const wsEligibility = getWorkspaceEligibility(activeWorkspace, viewData.currentUser?.roles, {
+          isSignedIn: Boolean(viewData.currentUser),
+        });
+        if (wsEligibility.accessState === 'active') return null;
+        const isRestricted = wsEligibility.accessState === 'restricted';
+        return (
+          <div
+            data-testid="workspace-preview-banner"
+            className={`mb-5 rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+              isRestricted
+                ? 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+                : 'border-sky-500/40 bg-sky-500/10 text-sky-900 dark:text-sky-200'
+            }`}
+          >
+            <div className="space-y-0.5">
+              <p className="font-mono font-bold uppercase tracking-wider text-[11px]">
+                {isRestricted
+                  ? isAr
+                    ? 'مساحة مقيدة — تتطلب صلاحية الطاقم'
+                    : 'RESTRICTED WORKSPACE'
+                  : isAr
+                    ? 'وضع المعاينة للقراءة فقط — Preview Mode'
+                    : 'PREVIEW MODE — Read-Only View'}
+              </p>
+              <p>
+                {isAr
+                  ? wsEligibility.reasonAr
+                  : wsEligibility.reasonEn}
+                {!isRestricted
+                  ? isAr
+                    ? ' قد يتم رفض عمليات الإنشاء أو التعديل (403) ما لم تكن تملك الدور أو الكيان المطلوب.'
+                    : ' Mutations may be rejected (403) until you hold the required role or own a matching entity.'
+                  : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!viewData.currentUser && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signin')}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold"
+                >
+                  {isAr ? 'تسجيل الدخول' : 'Sign In'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleSelectWorkspace('player')}
+                className="px-3 py-1.5 rounded-lg border border-current/30 hover:bg-white/10 font-medium"
+              >
+                {isAr ? 'العودة إلى Player OS' : 'Switch to Player OS'}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       <motion.div
         key={activeNav}
         initial={{ opacity: 0.92, y: 3 }}
@@ -817,6 +875,70 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
         />
       )}
 
+      {(() => {
+        const wsEligibility = getWorkspaceEligibility(activeWorkspace, viewData.currentUser?.roles, {
+          isSignedIn: Boolean(viewData.currentUser),
+        });
+        const isOperationalTab =
+          activeNav === 'servers' ||
+          activeNav === 'developers' ||
+          activeNav === 'creators' ||
+          activeNav === 'communities' ||
+          activeNav === 'workspace';
+        const showReadOnlyPreviewShell =
+          !demoMode && wsEligibility.accessState !== 'active' && isOperationalTab;
+        if (showReadOnlyPreviewShell) {
+          const isRestricted = wsEligibility.accessState === 'restricted';
+          return (
+            <section
+              data-testid="workspace-readonly-preview-shell"
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 sm:p-8 space-y-5"
+            >
+              <div className="space-y-2 max-w-2xl">
+                <p className={`font-mono text-[11px] font-bold uppercase tracking-wider ${isRestricted ? 'text-rose-500' : 'text-sky-500'}`}>
+                  {isRestricted
+                    ? isAr ? 'مساحة مقيدة — وصول للقراءة فقط' : 'RESTRICTED WORKSPACE — Read-Only'
+                    : isAr ? 'معاينة آمنة — لا توجد نماذج تعديل مفعّلة' : 'SAFE PREVIEW SHELL — Mutations Disabled'}
+                </p>
+                <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                  {isAr
+                    ? 'تم إخفاء نماذج التعديل لمنع أخطاء الصلاحيات (403)'
+                    : 'Operational forms are hidden until you hold the required role or entity'}
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {isAr ? wsEligibility.reasonAr : wsEligibility.reasonEn}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {!viewData.currentUser && (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signin')}
+                    className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
+                  >
+                    {isAr ? 'تسجيل الدخول' : 'Sign In'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => toggleDemoMode(true)}
+                  className="px-4 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-500/20"
+                >
+                  {isAr ? 'فتح المعاينة التجريبية (بيانات نموذجية)' : 'Explore Sample Preview Data'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSelectWorkspace('player')}
+                  className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  {isAr ? 'العودة إلى Player OS' : 'Switch to Player OS'}
+                </button>
+              </div>
+            </section>
+          );
+        }
+        return (
+          <>
       {activeNav === 'servers' && (
         <ServersView
           key={focusedServerId || 'default'}
@@ -907,6 +1029,9 @@ export function SidequestApp({ initialNav = 'home' }: { initialNav?: NavSection 
           onOpenUserProfile={(uid) => setProfileModalUserId(uid)}
         />
       )}
+          </>
+        );
+      })()}
 
       {activeNav === 'settings' && (
         <SettingsView

@@ -91,6 +91,127 @@ export async function POST(req: NextRequest) {
     }
     const key = String(body.key || '');
     const action = String(body.action || 'test');
+    const confirmDisconnectAll = body.confirmDisconnectAll === true;
+
+    const isOwnerDiagnosticHb = (hb: { metadata?: Record<string, unknown> | null }) => {
+      const m = hb.metadata || {};
+      return m.authSource === 'owner_diagnostic' || m.source === 'owner_diagnostic';
+    };
+
+    if (action === 'reverify_live') {
+      const verifiedAt = new Date().toISOString();
+      const results: Array<{ key: string; ok: boolean; message: string }> = [];
+      const [oauthRows, ytRows, obsRows, accessScope] = await Promise.all([
+        db.select().from(integrations).where(eq(integrations.userId, user.id)),
+        db.select().from(youtubeConnections).where(eq(youtubeConnections.userId, user.id)),
+        db.select().from(obsConnections).where(eq(obsConnections.userId, user.id)),
+        resolveUserAccessScope(user.id),
+      ]);
+
+      for (const row of oauthRows) {
+        if (row.status !== 'connected' || !row.accessToken) continue;
+        if (row.provider === 'Discord OAuth2') {
+          const tok = await ensureValidOAuthAccessToken(row, 'discord');
+          if (!tok.accessToken) {
+            results.push({ key: 'discord_oauth', ok: false, message: tok.error || 'Token invalid' });
+            continue;
+          }
+          const r = await fetch('https://discord.com/api/users/@me', {
+            headers: { Authorization: `Bearer ${tok.accessToken}` },
+            signal: AbortSignal.timeout(6000),
+          }).catch(() => null);
+          if (r?.ok) {
+            await db.update(integrations).set({ lastSyncAt: new Date(), lastError: null }).where(eq(integrations.id, row.id));
+            results.push({ key: 'discord_oauth', ok: true, message: 'Reachability verified' });
+          } else {
+            const st = r ? `HTTP ${r.status}` : 'Network error';
+            await db.update(integrations).set({ status: r?.status === 401 ? 'expired' : 'error', lastError: st }).where(eq(integrations.id, row.id));
+            results.push({ key: 'discord_oauth', ok: false, message: st });
+          }
+        } else if (row.provider === 'GitHub OAuth') {
+          let ghToken = '';
+          try { ghToken = decryptSecret(row.accessToken); } catch { ghToken = ''; }
+          if (!ghToken) {
+            results.push({ key: 'github_oauth', ok: false, message: 'Token unreadable' });
+            continue;
+          }
+          const r = await fetch('https://api.github.com/user', {
+            headers: { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github+json', 'User-Agent': 'SIDEQUEST-NETWORK' },
+            signal: AbortSignal.timeout(6000),
+          }).catch(() => null);
+          if (r?.ok) {
+            await db.update(integrations).set({ lastSyncAt: new Date(), lastError: null }).where(eq(integrations.id, row.id));
+            results.push({ key: 'github_oauth', ok: true, message: 'Reachability verified' });
+          } else {
+            const st = r ? `HTTP ${r.status}` : 'Network error';
+            await db.update(integrations).set({ status: r?.status === 401 ? 'expired' : 'error', lastError: st }).where(eq(integrations.id, row.id));
+            results.push({ key: 'github_oauth', ok: false, message: st });
+          }
+        } else if (row.provider === 'Twitch OAuth') {
+          const creds = getProviderCredentials('twitch');
+          const tok = await ensureValidOAuthAccessToken(row, 'twitch');
+          if (!tok.accessToken || !creds.configured) {
+            results.push({ key: 'twitch_oauth', ok: false, message: tok.error || 'Not configured' });
+            continue;
+          }
+          const r = await fetch('https://api.twitch.tv/helix/users', {
+            headers: { Authorization: `Bearer ${tok.accessToken}`, 'Client-Id': creds.clientId },
+            signal: AbortSignal.timeout(6000),
+          }).catch(() => null);
+          if (r?.ok) {
+            await db.update(integrations).set({ lastSyncAt: new Date(), lastError: null }).where(eq(integrations.id, row.id));
+            results.push({ key: 'twitch_oauth', ok: true, message: 'Reachability verified' });
+          } else {
+            const st = r ? `HTTP ${r.status}` : 'Network error';
+            await db.update(integrations).set({ status: r?.status === 401 ? 'expired' : 'error', lastError: st }).where(eq(integrations.id, row.id));
+            results.push({ key: 'twitch_oauth', ok: false, message: st });
+          }
+        }
+      }
+
+      for (const yc of ytRows) {
+        if (yc.status !== 'connected') continue;
+        try {
+          let accessToken = yc.encryptedAccessToken ? decryptSecret(yc.encryptedAccessToken) : '';
+          const exp = Boolean(yc.tokenExpiresAt) && new Date(yc.tokenExpiresAt!).getTime() - Date.now() < 60_000;
+          if (!accessToken || exp) {
+            const ref = await refreshYoutubeAccessToken(yc.encryptedRefreshToken);
+            if (!ref.ok || !ref.accessToken) throw new Error('Token expired');
+            accessToken = ref.accessToken;
+            await db.update(youtubeConnections).set({ encryptedAccessToken: encryptSecret(accessToken), tokenExpiresAt: new Date(Date.now() + (ref.expiresInSec || 3600) * 1000) }).where(eq(youtubeConnections.id, yc.id));
+          }
+          await fetchMyYoutubeChannel(accessToken);
+          await db.update(youtubeConnections).set({ lastSyncAt: new Date(), lastError: null, updatedAt: new Date() }).where(eq(youtubeConnections.id, yc.id));
+          results.push({ key: `youtube_oauth:${yc.id}`, ok: true, message: 'Channel verified' });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'YouTube verification failed';
+          await db.update(youtubeConnections).set({ status: /401|expired|revoked/i.test(msg) ? 'expired' : 'error', lastError: msg.slice(0, 200), updatedAt: new Date() }).where(eq(youtubeConnections.id, yc.id));
+          results.push({ key: `youtube_oauth:${yc.id}`, ok: false, message: msg.slice(0, 120) });
+        }
+      }
+
+      const activeObs = obsRows.filter((o) => o.status !== 'disconnected');
+      for (const oc of activeObs) {
+        const fresh = Boolean(oc.obsConnected && oc.lastHeartbeatAt && Date.now() - new Date(oc.lastHeartbeatAt).getTime() < 300_000);
+        results.push({ key: `obs_bridge:${oc.id}`, ok: fresh, message: fresh ? `${oc.deviceName} online` : `${oc.deviceName} stale` });
+      }
+
+      const srvIds = Array.from(accessScope.ownedServerIds);
+      if (srvIds.length > 0) {
+        const hbs = await db.select().from(fivemHeartbeats).where(inArray(fivemHeartbeats.serverId, srvIds)).orderBy(desc(fivemHeartbeats.receivedAt)).limit(100);
+        const liveReal = hbs.find((hb) => !isOwnerDiagnosticHb(hb) && Date.now() - new Date(hb.receivedAt).getTime() < 300_000);
+        results.push({ key: 'fivem_resource', ok: Boolean(liveReal), message: liveReal ? 'Live FXServer heartbeat verified' : 'No fresh FXServer heartbeat' });
+      }
+
+      const updated = await getCentralIntegrationsHealth(user.id);
+      return NextResponse.json({
+        ok: true,
+        verifiedAt,
+        checks: results,
+        message: `Live re-verification completed (${results.filter((r) => r.ok).length}/${results.length} passed).`,
+        integrations: updated,
+      });
+    }
 
     if (action === 'disconnect') {
       const connectionId = Number.isInteger(Number(body.connectionId)) && Number(body.connectionId) > 0
@@ -108,6 +229,23 @@ export async function POST(req: NextRequest) {
           github_oauth: 'github',
           twitch_oauth: 'twitch',
         };
+        if (key === 'discord_webhook' && !connectionId && !confirmDisconnectAll) {
+          const activeHooks = await db
+            .select({ id: integrations.id })
+            .from(integrations)
+            .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'Discord Webhook')));
+          const activeCount = activeHooks.length;
+          if (activeCount > 1) {
+            return NextResponse.json(
+              {
+                error: 'Specify connectionId to disconnect one webhook, or set confirmDisconnectAll: true to disconnect all webhooks.',
+                code: 'CONFIRM_DISCONNECT_ALL_REQUIRED',
+                count: activeCount,
+              },
+              { status: 400 }
+            );
+          }
+        }
         const matchWhere = connectionId
           ? and(
               eq(integrations.id, connectionId),
@@ -135,21 +273,52 @@ export async function POST(req: NextRequest) {
           })
           .where(matchWhere);
       } else if (key === 'fivem_resource') {
-        await db
-          .update(fivemServerKeys)
-          .set({ status: 'revoked', revokedAt: new Date() })
-          .where(
-            connectionId
-              ? and(eq(fivemServerKeys.id, connectionId), eq(fivemServerKeys.createdByUserId, user.id))
-              : and(eq(fivemServerKeys.createdByUserId, user.id), eq(fivemServerKeys.status, 'active'))
-          );
-        if (!connectionId) {
+        const entityServerId = Number.isInteger(Number(body.entityId || body.serverId)) && Number(body.entityId || body.serverId) > 0
+          ? Number(body.entityId || body.serverId)
+          : null;
+        if (entityServerId) {
+          const accessScope = await resolveUserAccessScope(user.id);
+          if (!accessScope.ownedServerIds.has(entityServerId)) {
+            return NextResponse.json({ error: 'Server not found or unauthorized.' }, { status: 404 });
+          }
           await db
-            .update(integrations)
-            .set({ status: 'disconnected', lastError: null })
-            .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'FiveM Server Resource')));
+            .update(fivemServerKeys)
+            .set({ status: 'revoked', revokedAt: new Date() })
+            .where(and(eq(fivemServerKeys.serverId, entityServerId), eq(fivemServerKeys.status, 'active')));
+        } else {
+          await db
+            .update(fivemServerKeys)
+            .set({ status: 'revoked', revokedAt: new Date() })
+            .where(
+              connectionId
+                ? and(eq(fivemServerKeys.id, connectionId), eq(fivemServerKeys.createdByUserId, user.id))
+                : and(eq(fivemServerKeys.createdByUserId, user.id), eq(fivemServerKeys.status, 'active'))
+            );
+          if (!connectionId) {
+            await db
+              .update(integrations)
+              .set({ status: 'disconnected', lastError: null })
+              .where(and(eq(integrations.userId, user.id), eq(integrations.provider, 'FiveM Server Resource')));
+          }
         }
       } else if (key === 'obs_bridge') {
+        if (!connectionId && !confirmDisconnectAll) {
+          const activeObs = await db
+            .select({ id: obsConnections.id, status: obsConnections.status })
+            .from(obsConnections)
+            .where(eq(obsConnections.userId, user.id));
+          const activeCount = activeObs.filter((r) => r.status !== 'disconnected').length;
+          if (activeCount > 1) {
+            return NextResponse.json(
+              {
+                error: 'Specify connectionId to revoke one OBS device, or pass confirmDisconnectAll: true to revoke all devices.',
+                code: 'CONFIRM_DISCONNECT_ALL_REQUIRED',
+                count: activeCount,
+              },
+              { status: 400 }
+            );
+          }
+        }
         await db
           .update(obsConnections)
           .set({
@@ -181,10 +350,30 @@ export async function POST(req: NextRequest) {
               : and(eq(blenderSessions.userId, user.id), eq(blenderSessions.status, 'active'))
           );
       } else if (key === 'youtube_oauth') {
+        if (!connectionId && !confirmDisconnectAll) {
+          const activeYt = await db
+            .select({ id: youtubeConnections.id, status: youtubeConnections.status })
+            .from(youtubeConnections)
+            .where(eq(youtubeConnections.userId, user.id));
+          const activeCount = activeYt.filter((r) => r.status !== 'disconnected').length;
+          if (activeCount > 1) {
+            return NextResponse.json(
+              {
+                error: 'Specify connectionId to disconnect one YouTube channel, or pass confirmDisconnectAll: true to disconnect all channels.',
+                code: 'CONFIRM_DISCONNECT_ALL_REQUIRED',
+                count: activeCount,
+              },
+              { status: 400 }
+            );
+          }
+        }
         const ytWhere = connectionId
           ? and(eq(youtubeConnections.id, connectionId), eq(youtubeConnections.userId, user.id))
           : eq(youtubeConnections.userId, user.id);
         const rows = await db.select().from(youtubeConnections).where(ytWhere);
+        if (connectionId && rows.length === 0) {
+          return NextResponse.json({ error: 'YouTube connection not found.' }, { status: 404 });
+        }
         for (const r of rows) {
           await revokeGoogleToken(r.encryptedRefreshToken || r.encryptedAccessToken);
         }
@@ -351,12 +540,23 @@ export async function POST(req: NextRequest) {
         message = `Twitch Helix returned HTTP ${res.status}`;
       }
     } else if (key === 'youtube_oauth') {
+      const requestedConnectionId =
+        Number.isInteger(Number(body.connectionId)) && Number(body.connectionId) > 0
+          ? Number(body.connectionId)
+          : null;
       const [conn] = await db
         .select()
         .from(youtubeConnections)
-        .where(eq(youtubeConnections.userId, user.id))
+        .where(
+          requestedConnectionId
+            ? and(eq(youtubeConnections.id, requestedConnectionId), eq(youtubeConnections.userId, user.id))
+            : eq(youtubeConnections.userId, user.id)
+        )
         .orderBy(desc(youtubeConnections.updatedAt))
         .limit(1);
+      if (requestedConnectionId && (!conn || conn.status === 'disconnected')) {
+        return NextResponse.json({ ok: false, error: 'Requested YouTube channel connection was not found.' }, { status: 404 });
+      }
       if (!conn || conn.status === 'disconnected') {
         return NextResponse.json({ ok: false, error: 'YouTube is not connected.' }, { status: 400 });
       }
@@ -425,28 +625,48 @@ export async function POST(req: NextRequest) {
       if (managedServerIds.length === 0) {
         return NextResponse.json({ ok: false, error: 'Create or join a FiveM server organization in Server Hub first.' }, { status: 400 });
       }
-      const [hb] = await db
+      const requestedServerId =
+        Number.isInteger(Number(body.serverId || body.entityId)) && Number(body.serverId || body.entityId) > 0
+          ? Number(body.serverId || body.entityId)
+          : null;
+      if (requestedServerId && !managedServerIds.includes(requestedServerId)) {
+        return NextResponse.json({ ok: false, error: 'Server not found or unauthorized.' }, { status: 404 });
+      }
+      const targetIds = requestedServerId ? [requestedServerId] : managedServerIds;
+      const hbs = await db
         .select()
         .from(fivemHeartbeats)
-        .where(inArray(fivemHeartbeats.serverId, managedServerIds))
+        .where(inArray(fivemHeartbeats.serverId, targetIds))
         .orderBy(desc(fivemHeartbeats.receivedAt))
-        .limit(1);
+        .limit(50);
+      const hb = hbs.find((row) => !isOwnerDiagnosticHb(row)) || null;
       if (hb) {
         const ageSec = Math.round((Date.now() - new Date(hb.receivedAt).getTime()) / 1000);
         testOk = ageSec < 300;
         message = testOk
           ? `Live FXServer heartbeat received ${ageSec}s ago (${hb.playerCount}/${hb.maxPlayers} players, v${hb.resourceVersion}).`
-          : `Last FXServer heartbeat was ${ageSec}s ago (>5m). Ensure 'ensure sidequest' is running in server.cfg.`;
+          : `Last real FXServer heartbeat was ${ageSec}s ago (>5m). Ensure 'ensure sidequest' is running in server.cfg.`;
       } else {
-        message = 'No FXServer heartbeat received yet. Install sidequest-fivem.zip and run ensure sidequest.';
+        message = 'No real FXServer heartbeat received yet (owner diagnostics excluded). Install sidequest-fivem.zip and run ensure sidequest.';
       }
     } else if (key === 'obs_bridge') {
+      const requestedConnectionId =
+        Number.isInteger(Number(body.connectionId)) && Number(body.connectionId) > 0
+          ? Number(body.connectionId)
+          : null;
       const [conn] = await db
         .select()
         .from(obsConnections)
-        .where(eq(obsConnections.userId, user.id))
+        .where(
+          requestedConnectionId
+            ? and(eq(obsConnections.id, requestedConnectionId), eq(obsConnections.userId, user.id))
+            : eq(obsConnections.userId, user.id)
+        )
         .orderBy(desc(obsConnections.updatedAt))
         .limit(1);
+      if (requestedConnectionId && !conn) {
+        return NextResponse.json({ ok: false, error: 'Requested OBS Bridge device not found.' }, { status: 404 });
+      }
       if (!conn) {
         return NextResponse.json({ ok: false, error: 'Pair SIDEQUEST OBS Bridge first.' }, { status: 400 });
       }

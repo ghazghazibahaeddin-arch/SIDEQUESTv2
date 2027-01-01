@@ -56,6 +56,7 @@ const runtimeState = {
   markerHotkey: '',
   markerStatus: 'idle', // 'idle' | 'Queued locally' | 'Syncing' | 'Saved' | 'Failed'
   markerOutboxCount: 0,
+  markerRejectedCount: 0,
   lastMarkerMessage: '',
 };
 
@@ -181,64 +182,110 @@ function registerMarkerHotkey(accelerator) {
   }
 }
 
+const MAX_MARKER_OUTBOX_SIZE = 50;
+const MAX_REJECTED_HISTORY = 50;
+let markerOutboxChain = Promise.resolve();
+
+function withMarkerOutboxLock(fn) {
+  const run = markerOutboxChain.then(fn, fn);
+  markerOutboxChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 async function flushMarkerOutbox() {
-  const creds = store.load();
-  const outbox = Array.isArray(creds.markerOutbox) ? creds.markerOutbox : [];
-  if (outbox.length === 0 || !creds.bridgeToken || !creds.sidequestUrl) {
-    runtimeState.markerOutboxCount = outbox.length;
-    return { ok: true, sent: 0, remaining: outbox.length };
-  }
-  runtimeState.markerStatus = 'Syncing';
-  emitState();
-
-  const remaining = [];
-  let sent = 0;
-  let lastError = '';
-  const endpoint = `${creds.sidequestUrl.replace(/\/+$/, '')}/api/integrations/obs/markers`;
-
-  for (const marker of outbox) {
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${creds.bridgeToken}`,
-        },
-        body: JSON.stringify(marker),
-      });
-      if (res.ok) {
-        sent += 1;
-        continue;
-      }
-      if (res.status === 409) {
-        // Explicit policy: 409 means no active live session — do NOT save or silently retry as a valid timestamp.
-        lastError = 'No active OBS stream session — marker was rejected.';
-        continue;
-      }
-      if (res.status === 400 || res.status === 401) {
-        lastError = `Marker rejected (HTTP ${res.status}).`;
-        continue;
-      }
-      remaining.push(marker);
-    } catch {
-      remaining.push(marker);
+  return withMarkerOutboxLock(async () => {
+    const creds = store.load();
+    const outbox = Array.isArray(creds.markerOutbox) ? [...creds.markerOutbox] : [];
+    const rejectedHistory = Array.isArray(creds.markerRejected) ? [...creds.markerRejected] : [];
+    if (outbox.length === 0 || !creds.bridgeToken || !creds.sidequestUrl) {
+      runtimeState.markerOutboxCount = outbox.length;
+      runtimeState.markerRejectedCount = rejectedHistory.length;
+      return {
+        ok: true,
+        sent: 0,
+        queued: outbox.length,
+        rejected: 0,
+        remaining: outbox.length,
+        rejectedItems: rejectedHistory,
+        error: null,
+      };
     }
-  }
 
-  store.save({ ...store.load(), markerOutbox: remaining.slice(-50) });
-  runtimeState.markerOutboxCount = remaining.length;
-  if (lastError && sent === 0) {
-    runtimeState.markerStatus = 'Failed';
-    runtimeState.lastMarkerMessage = lastError;
-  } else if (remaining.length > 0) {
-    runtimeState.markerStatus = 'Queued locally';
-    runtimeState.lastMarkerMessage = `${remaining.length} marker(s) queued locally awaiting connection.`;
-  } else if (sent > 0) {
-    runtimeState.markerStatus = 'Saved';
-    runtimeState.lastMarkerMessage = `Saved ${sent} marker(s) to SIDEQUEST.`;
-  }
-  emitState();
-  return { ok: remaining.length === 0 && !lastError, sent, remaining: remaining.length, error: lastError || null };
+    runtimeState.markerStatus = 'Syncing';
+    emitState();
+
+    const remaining = [];
+    const newlyRejected = [];
+    let sent = 0;
+    let lastError = '';
+    const endpoint = `${creds.sidequestUrl.replace(/\/+$/, '')}/api/integrations/obs/markers`;
+
+    for (const marker of outbox) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${creds.bridgeToken}`,
+          },
+          body: JSON.stringify(marker),
+        });
+        if (res.ok) {
+          sent += 1;
+          continue;
+        }
+        if (res.status === 409) {
+          const reason = 'No active OBS stream session — marker rejected by server (HTTP 409).';
+          lastError = reason;
+          newlyRejected.push({ ...marker, httpStatus: 409, reason, rejectedAt: new Date().toISOString() });
+          continue;
+        }
+        if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+          const reason = `Marker permanently rejected by server (HTTP ${res.status}).`;
+          lastError = reason;
+          newlyRejected.push({ ...marker, httpStatus: res.status, reason, rejectedAt: new Date().toISOString() });
+          continue;
+        }
+        remaining.push(marker);
+      } catch (err) {
+        lastError = err?.message || 'Network error syncing marker.';
+        remaining.push(marker);
+      }
+    }
+
+    // Re-read latest store inside lock so concurrent edits to other keys are preserved.
+    const latest = store.load();
+    const combinedRejected = [...rejectedHistory, ...newlyRejected].slice(-MAX_REJECTED_HISTORY);
+    store.save({ ...latest, markerOutbox: remaining, markerRejected: combinedRejected });
+
+    runtimeState.markerOutboxCount = remaining.length;
+    runtimeState.markerRejectedCount = combinedRejected.length;
+
+    if (newlyRejected.length > 0 && sent === 0) {
+      runtimeState.markerStatus = 'Failed';
+      runtimeState.lastMarkerMessage = `${newlyRejected.length} marker(s) rejected: ${lastError}`;
+    } else if (remaining.length > 0) {
+      runtimeState.markerStatus = 'Queued locally';
+      runtimeState.lastMarkerMessage = `${remaining.length} marker(s) queued locally awaiting connection${newlyRejected.length ? ` (${newlyRejected.length} rejected)` : ''}.`;
+    } else if (sent > 0) {
+      runtimeState.markerStatus = 'Saved';
+      runtimeState.lastMarkerMessage = `Saved ${sent} marker(s) to SIDEQUEST${newlyRejected.length ? ` (${newlyRejected.length} rejected — kept in history)` : ''}.`;
+    }
+    emitState();
+
+    return {
+      ok: remaining.length === 0 && newlyRejected.length === 0 && !lastError,
+      sent,
+      queued: remaining.length,
+      rejected: newlyRejected.length,
+      remaining: remaining.length,
+      rejectedItems: newlyRejected,
+      error: lastError || null,
+    };
+  });
 }
 
 async function submitMarker(input = {}) {
@@ -252,14 +299,30 @@ async function submitMarker(input = {}) {
     category,
     note,
     sceneName,
+    capturedAt: new Date().toISOString(),
   };
-  const current = store.load();
-  const outbox = Array.isArray(current.markerOutbox) ? current.markerOutbox : [];
-  const queued = [...outbox, marker].slice(-50);
-  store.save({ ...current, markerOutbox: queued });
-  runtimeState.markerStatus = 'Queued locally';
-  runtimeState.markerOutboxCount = queued.length;
-  emitState();
+
+  const enqueueResult = await withMarkerOutboxLock(async () => {
+    const current = store.load();
+    const outbox = Array.isArray(current.markerOutbox) ? [...current.markerOutbox] : [];
+    // Backpressure: never silently drop queued markers via slice(-50) (Item 37).
+    if (outbox.length >= MAX_MARKER_OUTBOX_SIZE) {
+      const msg = `Marker outbox is full (${outbox.length}/${MAX_MARKER_OUTBOX_SIZE}). Sync or clear rejected items before adding more.`;
+      runtimeState.markerStatus = 'Failed';
+      runtimeState.lastMarkerMessage = msg;
+      runtimeState.markerOutboxCount = outbox.length;
+      emitState();
+      return { ok: false, sent: 0, queued: outbox.length, rejected: 0, remaining: outbox.length, error: msg };
+    }
+    const nextOutbox = [...outbox, marker];
+    store.save({ ...current, markerOutbox: nextOutbox });
+    runtimeState.markerStatus = 'Queued locally';
+    runtimeState.markerOutboxCount = nextOutbox.length;
+    emitState();
+    return null;
+  });
+
+  if (enqueueResult) return enqueueResult;
   return flushMarkerOutbox();
 }
 
@@ -472,6 +535,7 @@ app.whenReady().then(() => {
   if (saved.obsHost) runtimeState.obsHost = saved.obsHost;
   if (saved.obsPort) runtimeState.obsPort = saved.obsPort;
   runtimeState.markerOutboxCount = Array.isArray(saved.markerOutbox) ? saved.markerOutbox.length : 0;
+  runtimeState.markerRejectedCount = Array.isArray(saved.markerRejected) ? saved.markerRejected.length : 0;
   // Hotkey is DISABLED by default so it never conflicts with game bindings unless user explicitly enables it.
   if (saved.markerHotkeyEnabled && saved.markerHotkey) {
     registerMarkerHotkey(saved.markerHotkey);

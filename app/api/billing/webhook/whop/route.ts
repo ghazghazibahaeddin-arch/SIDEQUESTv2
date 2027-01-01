@@ -702,6 +702,59 @@ export async function POST(req: NextRequest) {
             typeof orderMeta.previousMembershipId === 'string' && orderMeta.previousMembershipId.startsWith('mem_')
               ? orderMeta.previousMembershipId
               : null;
+          const isPeriodEndScheduledDowngrade =
+            order.orderType === 'downgrade' &&
+            orderMeta.effectiveTiming === 'period_end_scheduled' &&
+            Boolean(
+              existingSub &&
+                existingSub.status === 'active' &&
+                existingSub.currentPeriodEnd &&
+                new Date(existingSub.currentPeriodEnd).getTime() > Date.now()
+            );
+
+          if (isPeriodEndScheduledDowngrade && existingSub) {
+            const effectiveAtIso = new Date(existingSub.currentPeriodEnd!).toISOString();
+            const existingMeta =
+              existingSub.metadata && typeof existingSub.metadata === 'object'
+                ? (existingSub.metadata as Record<string, unknown>)
+                : {};
+            await tx
+              .update(billingSubscriptions)
+              .set({
+                cancelAtPeriodEnd: true,
+                metadata: {
+                  ...existingMeta,
+                  scheduledChangeKind: 'downgrade',
+                  scheduledPlanId: planId,
+                  scheduledEffectiveAt: effectiveAtIso,
+                  scheduledOrderId: order.id,
+                  scheduledOrderRef: order.orderRef,
+                },
+                updatedAt: new Date(),
+              })
+              .where(eq(billingSubscriptions.id, existingSub.id));
+
+            await tx
+              .update(billingOrders)
+              .set({
+                subscriptionId: existingSub.id,
+                fulfillmentStatus: 'scheduled',
+                updatedAt: new Date(),
+              })
+              .where(eq(billingOrders.id, order.id));
+
+            await tx.insert(notifications).values({
+              userId: order.ownerUserId,
+              type: 'billing_info',
+              title: `Downgrade Scheduled: ${planId}`,
+              body: `Your plan change to ${planId} is scheduled for the end of your current billing period (${effectiveAtIso.slice(0, 10)}). Your current plan remains active until then.`,
+              linkPath: `/billing?workspaceType=${encodeURIComponent(order.workspaceType)}&workspaceId=${encodeURIComponent(String(order.workspaceId))}`,
+            });
+
+            savedSubId = existingSub.id;
+            return;
+          }
+
           if (isMidCyclePlanChange) {
             const candidateOld =
               existingSub?.providerSubscriptionRef && existingSub.providerSubscriptionRef.startsWith('mem_')

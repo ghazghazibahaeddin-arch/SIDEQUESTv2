@@ -694,6 +694,8 @@ export type IntegrationStatusState =
 export type IntegrationDetailedState =
   | 'Not Configured'
   | 'Configuration Incomplete'
+  | 'Secret Configured'
+  | 'Authorized'
   | 'Awaiting Authorization'
   | 'Connected and Verified'
   | 'Connection Failed'
@@ -940,12 +942,32 @@ export interface YoutubeTranscriptItem {
   createdAt: string;
 }
 
+export interface IntegrationEntityHealthItem {
+  connectionId?: number;
+  entityType: 'server' | 'device' | 'channel' | 'webhook' | 'session' | 'guild' | 'repo' | 'subscription';
+  entityId: string | number;
+  label: string;
+  state: IntegrationStatusState;
+  detailedState?: IntegrationDetailedState;
+  statusReason: string;
+  lastSeenAt?: string | null;
+  verifiedAt?: string | null;
+  canTest?: boolean;
+  canDisconnect?: boolean;
+  testEndpoint?: string;
+  permissions?: string[];
+  metadata?: Record<string, string | number | boolean | null>;
+}
+
 export interface CentralIntegrationHealthItem {
   key:
     | 'discord_oauth'
+    | 'discord_bot'
     | 'discord_webhook'
     | 'github_oauth'
+    | 'github_app'
     | 'twitch_oauth'
+    | 'twitch_eventsub'
     | 'fivem_resource'
     | 'obs_bridge'
     | 'blender_connect'
@@ -968,6 +990,13 @@ export interface CentralIntegrationHealthItem {
   /** Discloses whether this connection is stored at the user account level, per entity (server/org), or hybrid. */
   scopeLevel?: 'account' | 'entity' | 'hybrid';
   scopeDisclosure?: string;
+  connectionId?: number;
+  entityType?: string;
+  entityId?: string | number;
+  testEndpoint?: string;
+  verifiedAt?: string | null;
+  lastSeenAt?: string | null;
+  entities?: IntegrationEntityHealthItem[];
 }
 
 export interface BootstrapPayload {
@@ -1011,6 +1040,7 @@ export interface BootstrapPayload {
   recentEvents: { id: number; eventType: string; entityType: string; entityId: string; createdAt: string }[];
   resourceBenchmarks: ResourceBenchmarkItem[];
   issueVotes: IssueVoteItem[];
+  issueWatchers?: { id: number; issueId: number; userId: number; createdAt: string }[];
   fivemServerKeys?: FivemServerKeySummary[];
   fivemHeartbeats?: FivemHeartbeatItem[];
   obsConnections?: ObsConnectionSummary[];

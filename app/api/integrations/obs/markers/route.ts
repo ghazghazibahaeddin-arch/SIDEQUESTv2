@@ -12,7 +12,6 @@ import {
 } from '@/src/lib/obs-bridge-auth.ts';
 import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src/lib/rate-limit.ts';
 import { parseJsonBody } from '@/src/lib/validation.ts';
-import { randomBytes } from 'node:crypto';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,6 +100,7 @@ export async function POST(req: NextRequest) {
     const bridgeConn = await findBridgeByBearer(req);
     let conn = bridgeConn;
     let authSource: 'bridge' | 'web' = 'bridge';
+    let webUserId: number | null = null;
 
     if (!conn) {
       const user = await verifyBearerUser(req);
@@ -108,16 +108,80 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Valid OBS Bridge token or user session required' }, { status: 401 });
       }
       authSource = 'web';
-      const [latestConn] = await db
-        .select()
-        .from(obsConnections)
-        .where(and(eq(obsConnections.userId, user.id), eq(obsConnections.status, 'connected')))
-        .orderBy(desc(obsConnections.lastHeartbeatAt))
-        .limit(1);
-      if (!latestConn) {
-        return NextResponse.json({ error: 'No connected OBS Bridge device found' }, { status: 409 });
+      webUserId = user.id;
+    }
+
+    const body = await parseJsonBody(req);
+    if (!body) {
+      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    }
+
+    const requestedSessionId = Number(body.sessionId || 0);
+    const requestedConnectionId = Number(body.connectionId || 0);
+    let explicitSession: typeof obsStreamSessions.$inferSelect | null = null;
+
+    if (authSource === 'web' && webUserId !== null) {
+      if (Number.isSafeInteger(requestedSessionId) && requestedSessionId > 0) {
+        const [sess] = await db
+          .select()
+          .from(obsStreamSessions)
+          .where(and(eq(obsStreamSessions.id, requestedSessionId), eq(obsStreamSessions.userId, webUserId)))
+          .limit(1);
+        if (!sess) {
+          return NextResponse.json({ error: 'Selected OBS stream session not found' }, { status: 404 });
+        }
+        if (sess.status !== 'live') {
+          return NextResponse.json(
+            { error: 'Selected OBS stream session has already ended. Switch to an active live session.' },
+            { status: 409 }
+          );
+        }
+        if (
+          Number.isSafeInteger(requestedConnectionId) &&
+          requestedConnectionId > 0 &&
+          sess.connectionId !== requestedConnectionId
+        ) {
+          return NextResponse.json(
+            { error: 'Selected session does not belong to the specified OBS device.' },
+            { status: 400 }
+          );
+        }
+        explicitSession = sess;
+        const [sessionConn] = await db
+          .select()
+          .from(obsConnections)
+          .where(and(eq(obsConnections.id, sess.connectionId), eq(obsConnections.userId, webUserId)))
+          .limit(1);
+        if (!sessionConn) {
+          return NextResponse.json({ error: 'OBS device for selected session not found' }, { status: 404 });
+        }
+        conn = sessionConn;
+      } else if (Number.isSafeInteger(requestedConnectionId) && requestedConnectionId > 0) {
+        const [targetConn] = await db
+          .select()
+          .from(obsConnections)
+          .where(and(eq(obsConnections.id, requestedConnectionId), eq(obsConnections.userId, webUserId)))
+          .limit(1);
+        if (!targetConn) {
+          return NextResponse.json({ error: 'Selected OBS Bridge device not found' }, { status: 404 });
+        }
+        conn = targetConn;
+      } else {
+        const [latestConn] = await db
+          .select()
+          .from(obsConnections)
+          .where(and(eq(obsConnections.userId, webUserId), eq(obsConnections.status, 'connected')))
+          .orderBy(desc(obsConnections.lastHeartbeatAt))
+          .limit(1);
+        if (!latestConn) {
+          return NextResponse.json({ error: 'No connected OBS Bridge device found' }, { status: 409 });
+        }
+        conn = latestConn;
       }
-      conn = latestConn;
+    }
+
+    if (!conn) {
+      return NextResponse.json({ error: 'OBS connection unavailable' }, { status: 409 });
     }
 
     const rl = await checkEndpointRateLimit({
@@ -137,11 +201,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await parseJsonBody(req);
-    if (!body) {
-      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
-    }
-
     const category = String(body.category || 'highlight');
     if (!OBS_MARKER_CATEGORY_SET.has(category)) {
       return NextResponse.json({ error: 'Unsupported marker category' }, { status: 400 });
@@ -150,25 +209,31 @@ export async function POST(req: NextRequest) {
     const rawKey =
       typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
         ? body.idempotencyKey.trim()
-        : authSource === 'web'
-          ? `web_${randomBytes(12).toString('base64url')}`
-          : '';
+        : '';
     if (!isValidObsIdempotencyKey(rawKey)) {
-      return NextResponse.json({ error: 'Invalid idempotency key' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'A valid client-generated idempotencyKey is required.' },
+        { status: 400 }
+      );
     }
 
-    const [session] = await db
-      .select()
-      .from(obsStreamSessions)
-      .where(
-        and(
-          eq(obsStreamSessions.connectionId, conn.id),
-          eq(obsStreamSessions.userId, conn.userId),
-          eq(obsStreamSessions.status, 'live')
-        )
-      )
-      .orderBy(desc(obsStreamSessions.startedAt))
-      .limit(1);
+    const session =
+      explicitSession ||
+      (
+        await db
+          .select()
+          .from(obsStreamSessions)
+          .where(
+            and(
+              eq(obsStreamSessions.connectionId, conn.id),
+              eq(obsStreamSessions.userId, conn.userId),
+              eq(obsStreamSessions.status, 'live')
+            )
+          )
+          .orderBy(desc(obsStreamSessions.startedAt))
+          .limit(1)
+      )[0] ||
+      null;
 
     if (!session) {
       return NextResponse.json({ error: 'No active OBS stream session' }, { status: 409 });

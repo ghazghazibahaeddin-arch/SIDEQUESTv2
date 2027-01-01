@@ -41,6 +41,7 @@ import {
   Share2,
   TrendingUp,
   PlugZap,
+  Flag,
 } from 'lucide-react';
 import type {
   BootstrapPayload,
@@ -655,6 +656,17 @@ export function AppShell({
                   </div>
                 )}
                 {secondaryItems.length > 0 && collapsed && secondaryItems.map(renderNavButton)}
+                <Link
+                  href="/rally"
+                  title={collapsed ? 'Rally' : undefined}
+                  aria-label="Rally"
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-100 ${
+                    collapsed ? 'justify-center' : ''
+                  }`}
+                >
+                  <Flag className="w-4 h-4 shrink-0 text-blue-500" />
+                  {!collapsed && <span className="flex-1 text-start truncate">{isAr ? 'رالي' : 'Rally'}</span>}
+                </Link>
               </>
             );
           })()}
@@ -662,7 +674,7 @@ export function AppShell({
 
         {/* Quick Ecosystem Links + Billing + Theme & Language Controls + Account Footer */}
         <div className="p-3 border-t border-slate-200 dark:border-slate-800/90 space-y-2.5">
-          {!collapsed && (
+          {!collapsed ? (
             <div className="grid grid-cols-2 gap-1.5">
               <Link
                 href="/integrations"
@@ -691,6 +703,41 @@ export function AppShell({
               >
                 <TrendingUp className="w-3 h-3 text-amber-500 shrink-0" />
                 <span className="truncate">{isAr ? 'النمو' : 'Growth'}</span>
+              </Link>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5">
+              <Link
+                href="/integrations"
+                title={isAr ? 'التكاملات' : 'Integrations'}
+                aria-label={isAr ? 'التكاملات' : 'Integrations'}
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-blue-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <PlugZap className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                href="/links"
+                title={isAr ? 'الروابط الذكية و QR' : 'Smart Links & QR'}
+                aria-label={isAr ? 'الروابط الذكية و QR' : 'Smart Links & QR'}
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-indigo-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                href="/distribution"
+                title={isAr ? 'مركز النشر' : 'Distribution'}
+                aria-label={isAr ? 'مركز النشر' : 'Distribution'}
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-emerald-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+              </Link>
+              <Link
+                href="/growth"
+                title={isAr ? 'النمو والإحالات' : 'Growth'}
+                aria-label={isAr ? 'النمو والإحالات' : 'Growth'}
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
               </Link>
             </div>
           )}
@@ -1039,7 +1086,7 @@ export function AppShell({
                                   return;
                                 }
                                 if (path === 'billing') {
-                                  window.location.assign(billingHref);
+                                  window.location.assign(queryPart ? `/billing?${queryPart}` : billingHref);
                                   return;
                                 }
                                 const validNav =
@@ -1275,36 +1322,73 @@ export function AppShell({
               </div>
             </div>
             <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeNav === item.id;
+              {(() => {
+                const mobilePrimaryIds = new Set(activeWsDef.primaryNav || NAV_ITEMS.map((i) => i.id));
+                mobilePrimaryIds.add(activeNav);
+                const mobilePrimary = NAV_ITEMS.filter((item) => mobilePrimaryIds.has(item.id));
+                const mobileSecondary = NAV_ITEMS.filter((item) => !mobilePrimaryIds.has(item.id));
+                const renderMobileItem = (item: (typeof NAV_ITEMS)[number]) => {
+                  const Icon = item.icon;
+                  const active = activeNav === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => {
+                        onSelectNav(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                        active
+                          ? 'bg-blue-600/10 text-blue-500'
+                          : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Icon className="w-4 h-4" />
+                        <span>{t(locale, item.labelKey)}</span>
+                      </span>
+                      {item.id === 'messages' && unreadMessages > 0 && (
+                        <span className="text-xs font-mono tabular-nums text-blue-500">{unreadMessages}</span>
+                      )}
+                      {item.id === 'notifications' && unreadNotifications > 0 && (
+                        <span className="text-xs font-mono tabular-nums text-blue-500">{unreadNotifications}</span>
+                      )}
+                    </button>
+                  );
+                };
                 return (
-                  <button
-                    key={item.id}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => {
-                      onSelectNav(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                      active
-                        ? 'bg-blue-600/10 text-blue-500'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <span className="flex items-center gap-3">
-                      <Icon className="w-4 h-4" />
-                      <span>{t(locale, item.labelKey)}</span>
-                    </span>
-                    {item.id === 'messages' && unreadMessages > 0 && (
-                      <span className="text-xs font-mono tabular-nums text-blue-500">{unreadMessages}</span>
+                  <>
+                    {mobilePrimary.map(renderMobileItem)}
+                    <Link
+                      href="/rally"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                    >
+                      <Flag className="w-4 h-4 text-blue-500" />
+                      <span>{isAr ? 'رالي (Rally)' : 'Rally'}</span>
+                    </Link>
+                    {mobileSecondary.length > 0 && (
+                      <div className="pt-2 mt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+                        <button
+                          type="button"
+                          onClick={() => setShowOtherTools((prev) => !prev)}
+                          aria-expanded={showOtherTools}
+                          className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400"
+                        >
+                          <span>{isAr ? 'أقسام أخرى' : 'Other Tools'}</span>
+                          <span className="font-mono text-[10px]">
+                            {showOtherTools ? '−' : `+${mobileSecondary.length}`}
+                          </span>
+                        </button>
+                        {showOtherTools && (
+                          <div className="mt-0.5 space-y-0.5">{mobileSecondary.map(renderMobileItem)}</div>
+                        )}
+                      </div>
                     )}
-                    {item.id === 'notifications' && unreadNotifications > 0 && (
-                      <span className="text-xs font-mono tabular-nums text-blue-500">{unreadNotifications}</span>
-                    )}
-                  </button>
+                  </>
                 );
-              })}
+              })()}
               <Link
                 href={billingHref}
                 onClick={() => setMobileMenuOpen(false)}

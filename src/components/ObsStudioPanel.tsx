@@ -109,6 +109,7 @@ export function ObsStudioPanel({
   openAuthModal,
   pushToast,
   setFeedback,
+  initialSubTab,
 }: {
   data: BootstrapPayload;
   activeCamp: CampaignItem | null;
@@ -117,9 +118,16 @@ export function ObsStudioPanel({
   openAuthModal: (mode: 'signin' | 'register') => void;
   pushToast: (msg: string, variant?: 'success' | 'info' | 'error') => void;
   setFeedback: (msg: string | null) => void;
+  initialSubTab?: ObsSubTab;
 }) {
   const { apiFetch } = useAuth();
-  const [subTab, setSubTab] = useState<ObsSubTab>('bridge');
+  const [subTab, setSubTab] = useState<ObsSubTab>(initialSubTab || 'bridge');
+  const [prevInitialSubTab, setPrevInitialSubTab] = useState<ObsSubTab | undefined>(initialSubTab);
+
+  if (initialSubTab !== prevInitialSubTab) {
+    setPrevInitialSubTab(initialSubTab);
+    if (initialSubTab) setSubTab(initialSubTab);
+  }
 
   // Bridge & Pairing state
   const [obsDeviceName, setObsDeviceName] = useState('Creator Windows PC');

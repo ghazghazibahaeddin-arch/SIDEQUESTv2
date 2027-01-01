@@ -12,6 +12,9 @@ import {
   servers,
 } from '@/src/db/schema.ts';
 import {
+  isCommunityBoardPubliclyAccessible,
+  PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES,
+  resolveCommunityLinkedServerId,
   resolvePublicServerState,
   sanitizeDiscordInviteUrl,
 } from '@/src/lib/community-board.ts';
@@ -36,9 +39,9 @@ export default async function CommunityTrustBoardPage({
     .where(and(eq(communities.slug, slug), eq(communities.visibility, 'public'), eq(communities.isDemoData, false)))
     .limit(1);
 
-  if (!community) notFound();
+  if (!isCommunityBoardPubliclyAccessible(community)) notFound();
 
-  const linkedServerId = Number(community.discordConfig?.linkedServerId || 0);
+  const linkedServerId = resolveCommunityLinkedServerId(community.discordConfig as Record<string, unknown> | null);
   const [server] = linkedServerId
     ? await db
         .select()
@@ -100,18 +103,18 @@ export default async function CommunityTrustBoardPage({
         and(
           eq(issues.serverId, server.id),
           eq(issues.isPublic, true),
-          notInArray(issues.status, ['Duplicate', "Won't Fix"])
+          notInArray(issues.status, [...PUBLIC_OPEN_ISSUE_EXCLUDED_STATUSES])
         )
       )
       .orderBy(desc(issues.createdAt))
       .limit(3);
 
     const [{ r }] = await db
-      .select({ r: sql<number>`count(*)::int` })
+      .select({ r: sql<number>`count(distinct ${fixVerifications.issueId})::int` })
       .from(fixVerifications)
       .where(and(eq(fixVerifications.serverId, server.id), eq(fixVerifications.verificationType, 'fix_released')));
     const [{ v }] = await db
-      .select({ v: sql<number>`count(*)::int` })
+      .select({ v: sql<number>`count(distinct ${fixVerifications.issueId})::int` })
       .from(fixVerifications)
       .where(
         and(eq(fixVerifications.serverId, server.id), eq(fixVerifications.verificationType, 'player_confirmed'))
@@ -123,7 +126,14 @@ export default async function CommunityTrustBoardPage({
   const [upcomingEvent] = await db
     .select({ id: communityEvents.id, title: communityEvents.title, startsAt: communityEvents.startsAt })
     .from(communityEvents)
-    .where(and(eq(communityEvents.communityId, community.id), gte(communityEvents.startsAt, new Date())))
+    .where(
+      and(
+        eq(communityEvents.communityId, community.id),
+        eq(communityEvents.isPublished, true),
+        eq(communityEvents.isDemoData, false),
+        gte(communityEvents.startsAt, new Date())
+      )
+    )
     .orderBy(asc(communityEvents.startsAt))
     .limit(1);
 
