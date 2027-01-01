@@ -1,8 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
-import { assetProjects, blenderAssetVersions, creatorBuildStories } from '@/src/db/schema.ts';
+import {
+  assetCollaborators,
+  assetProjects,
+  blenderAssetVersions,
+  creatorBuildStories,
+  organizationMembers,
+} from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
 import {
   canPublishBuildStory,
@@ -17,7 +23,7 @@ import { parseJsonBody } from '@/src/lib/validation.ts';
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/build-stories — authenticated creator lists their own Build Stories.
+ * GET /api/build-stories — authenticated creator or project/org admin lists manageable Build Stories.
  */
 export async function GET(req: NextRequest) {
   if (!isDatabaseConfigured()) {
@@ -27,10 +33,56 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
 
   try {
-    const stories = await db
+    const isPlatformAdmin = user.roles.includes('super_admin') || user.roles.includes('admin');
+    let whereClause = eq(creatorBuildStories.ownerUserId, user.id);
+
+    if (!isPlatformAdmin) {
+      const [collabRows, memberRows] = await Promise.all([
+        db
+          .select({ assetProjectId: assetCollaborators.assetProjectId })
+          .from(assetCollaborators)
+          .where(eq(assetCollaborators.userId, user.id)),
+        db
+          .select({ organizationId: organizationMembers.organizationId })
+          .from(organizationMembers)
+          .where(eq(organizationMembers.userId, user.id)),
+      ]);
+      const collabProjectIds = Array.from(new Set(collabRows.map((r) => r.assetProjectId)));
+      const orgIds = Array.from(new Set(memberRows.map((r) => r.organizationId)));
+
+      const projectFilters = [eq(assetProjects.ownerId, user.id)];
+      if (collabProjectIds.length > 0) {
+        projectFilters.push(inArray(assetProjects.id, collabProjectIds));
+      }
+      if (orgIds.length > 0) {
+        projectFilters.push(inArray(assetProjects.organizationId, orgIds));
+      }
+
+      const candidateProjects = await db
+        .select()
+        .from(assetProjects)
+        .where(projectFilters.length === 1 ? projectFilters[0] : or(...projectFilters));
+
+      const manageableProjectIds: number[] = [];
+      for (const proj of candidateProjects) {
+        if (await canAdminAssetProject(user.id, proj, user.roles)) {
+          manageableProjectIds.push(proj.id);
+        }
+      }
+
+      if (manageableProjectIds.length > 0) {
+        whereClause = or(
+          eq(creatorBuildStories.ownerUserId, user.id),
+          inArray(creatorBuildStories.assetProjectId, manageableProjectIds)
+        )!;
+      }
+    }
+
+    const baseQuery = db
       .select({
         id: creatorBuildStories.id,
         slug: creatorBuildStories.slug,
+        ownerUserId: creatorBuildStories.ownerUserId,
         assetProjectId: creatorBuildStories.assetProjectId,
         assetVersionId: creatorBuildStories.assetVersionId,
         youtubeVideoId: creatorBuildStories.youtubeVideoId,
@@ -46,8 +98,9 @@ export async function GET(req: NextRequest) {
         publishedAt: creatorBuildStories.publishedAt,
         updatedAt: creatorBuildStories.updatedAt,
       })
-      .from(creatorBuildStories)
-      .where(eq(creatorBuildStories.ownerUserId, user.id))
+      .from(creatorBuildStories);
+
+    const stories = await (isPlatformAdmin ? baseQuery : baseQuery.where(whereClause))
       .orderBy(desc(creatorBuildStories.updatedAt))
       .limit(30);
 
@@ -179,6 +232,7 @@ export async function POST(req: NextRequest) {
       })
       .onConflictDoUpdate({
         target: [creatorBuildStories.assetProjectId, creatorBuildStories.assetVersionId],
+        // Item 118: Intentionally omit ownerUserId and slug so admin edits never hijack ownership or break links.
         set: {
           title,
           summary,
@@ -203,6 +257,7 @@ export async function POST(req: NextRequest) {
         story: {
           id: story.id,
           slug: story.slug,
+          ownerUserId: story.ownerUserId,
           url: `${resolveRequestOrigin(req)}/build/${story.slug}`,
           assetProjectId: story.assetProjectId,
           assetVersionId: story.assetVersionId,

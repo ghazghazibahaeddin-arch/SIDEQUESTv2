@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import type { BootstrapPayload, NavSection, ResourceItem } from '../types/platform';
 import { useAuth } from '../context/AuthContext';
+import { canUserActInOrgClient } from '../lib/org-permissions';
 import { safeReadJson } from '../lib/safe-json';
 import { buildDeveloperResourceVelocityRows } from '../lib/analytics';
 import {
@@ -401,7 +402,16 @@ export function DevelopersView({
       .filter(
         (s) =>
           currentUser &&
-          (s.ownerId === currentUser.id || (s.organizationId !== null && userOrgIds.has(s.organizationId)))
+          (s.ownerId === currentUser.id ||
+            canUserActInOrgClient(
+              {
+                userId: currentUser.id,
+                organizations: data.organizations,
+                organizationMembers: data.organizationMembers,
+              },
+              s.organizationId,
+              'manage_servers'
+            ))
       )
       .map((s) => s.id)
   );
@@ -412,7 +422,15 @@ export function DevelopersView({
       activeRes &&
       (isGlobalMod ||
         activeRes.developerId === currentUser.id ||
-        (activeRes.organizationId !== null && userOrgIds.has(activeRes.organizationId)))
+        canUserActInOrgClient(
+          {
+            userId: currentUser.id,
+            organizations: data.organizations,
+            organizationMembers: data.organizationMembers,
+          },
+          activeRes.organizationId,
+          'manage_resources'
+        ))
   );
   const resReleases = activeRes ? data.releases.filter((r) => r.resourceId === activeRes.id) : [];
   const resTests = activeRes ? data.compatibilityTests.filter((t) => t.resourceId === activeRes.id) : [];

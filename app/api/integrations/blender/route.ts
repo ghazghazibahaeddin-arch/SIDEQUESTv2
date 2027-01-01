@@ -266,8 +266,8 @@ export async function POST(req: NextRequest) {
       if (body.organizationId && !organizationId) {
         return NextResponse.json({ error: 'Invalid organizationId' }, { status: 400 });
       }
-      if (organizationId && !(await canUserActInOrg(user.id, organizationId))) {
-        return NextResponse.json({ error: 'You are not a member of the selected organization.' }, { status: 403 });
+      if (organizationId && !(await canUserActInOrg(user.id, organizationId, 'manage_assets'))) {
+        return NextResponse.json({ error: 'Insufficient organization permissions to manage asset projects.' }, { status: 403 });
       }
       const quotaRes = await enforceQuotaGate({
         workspaceType: organizationId ? 'organization' : 'personal',

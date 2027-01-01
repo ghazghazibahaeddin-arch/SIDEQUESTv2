@@ -289,8 +289,8 @@ export async function POST(req: NextRequest) {
       if (body.organizationId && !organizationId) {
         return NextResponse.json({ error: 'Invalid organizationId' }, { status: 400 });
       }
-      if (organizationId && !(await canUserActInOrg(user.id, organizationId))) {
-        return NextResponse.json({ error: 'You are not a member of the selected organization' }, { status: 403 });
+      if (organizationId && !(await canUserActInOrg(user.id, organizationId, 'manage_assets'))) {
+        return NextResponse.json({ error: 'Insufficient organization permissions to manage asset projects' }, { status: 403 });
       }
       const previewImages = Array.isArray(body.previewImages)
         ? body.previewImages
@@ -550,8 +550,8 @@ export async function POST(req: NextRequest) {
       const organizationId = parsePositiveInt(body.organizationId);
       if (!organizationId) return NextResponse.json({ error: 'Valid organizationId required' }, { status: 400 });
       const [org] = await db.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
-      if (!org || !(await canUserActInOrg(user.id, organizationId))) {
-        return NextResponse.json({ error: 'Only provider organization staff can update hosting profile' }, { status: 403 });
+      if (!org || !(await canUserActInOrg(user.id, organizationId, 'manage_org'))) {
+        return NextResponse.json({ error: 'Only provider organization staff with manage_org permission can update hosting profile' }, { status: 403 });
       }
       const nextCaps = sanitizeHostingCapabilities(body.hostingCapabilities || org.hostingCapabilities);
       const nextSupportUrl =
@@ -584,8 +584,8 @@ export async function POST(req: NextRequest) {
       const name = String(body.name || '').trim();
       if (name.length < 2) return NextResponse.json({ error: 'Hosting plan name is required' }, { status: 400 });
       const providerOrgId = body.providerOrgId ? parsePositiveInt(body.providerOrgId) : null;
-      if (providerOrgId && !(await canUserActInOrg(user.id, providerOrgId))) {
-        return NextResponse.json({ error: 'Not authorized for selected provider organization' }, { status: 403 });
+      if (providerOrgId && !(await canUserActInOrg(user.id, providerOrgId, 'manage_plans'))) {
+        return NextResponse.json({ error: 'Not authorized to manage hosting plans for selected provider organization' }, { status: 403 });
       }
       const ramGb = Number(body.ramGb ?? 16);
       const storageGb = Number(body.storageGb ?? 120);
@@ -629,7 +629,8 @@ export async function POST(req: NextRequest) {
       const [plan] = await db.select().from(managedHostingPlans).where(eq(managedHostingPlans.id, planId)).limit(1);
       if (!plan) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
       const authorized =
-        plan.ownerId === user.id || (plan.providerOrgId && (await canUserActInOrg(user.id, plan.providerOrgId)));
+        plan.ownerId === user.id ||
+        (plan.providerOrgId && (await canUserActInOrg(user.id, plan.providerOrgId, 'manage_plans')));
       if (!authorized) {
         return NextResponse.json({ error: 'Not authorized to modify this hosting plan' }, { status: 403 });
       }
@@ -655,8 +656,8 @@ export async function POST(req: NextRequest) {
       if (body.providerOrgId && !providerOrgId) {
         return NextResponse.json({ error: 'Invalid providerOrgId' }, { status: 400 });
       }
-      if (providerOrgId && !(await canUserActInOrg(user.id, providerOrgId))) {
-        return NextResponse.json({ error: 'You are not a member of the selected provider organization' }, { status: 403 });
+      if (providerOrgId && !(await canUserActInOrg(user.id, providerOrgId, 'manage_clients'))) {
+        return NextResponse.json({ error: 'Insufficient organization permissions to manage hosting clients' }, { status: 403 });
       }
       const planId = body.planId ? parsePositiveInt(body.planId) : null;
       let chosenPlan: typeof managedHostingPlans.$inferSelect | null = null;

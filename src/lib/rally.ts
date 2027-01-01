@@ -9,6 +9,15 @@ export const RALLY_MAX_PARTICIPANTS = 50;
 export const RALLY_MAX_EXPIRY_DAYS = 14;
 export const RALLY_GUEST_COOKIE_NAME = 'sq_rally_guest';
 
+export function getRallyGuestCookieName(tokenHash: string): string {
+  return `${RALLY_GUEST_COOKIE_NAME}_${tokenHash.slice(0, 12)}`;
+}
+
+export {
+  resolveRallyRegistrationPhase,
+  type RallyRegistrationPhase,
+} from './rally-shared.ts';
+
 export const RALLY_TEMPLATE_META: Record<
   RallyTemplate,
   {
@@ -30,7 +39,7 @@ export const RALLY_TEMPLATE_META: Record<
       { key: 'support', label: 'Support' },
     ],
     ctaLabel: 'Open Discover',
-    ctaHref: '/?view=discover',
+    ctaHref: '/?tab=discover',
   },
   test: {
     labelEn: 'Test a Fix',
@@ -42,7 +51,7 @@ export const RALLY_TEMPLATE_META: Record<
       { key: 'reviewer', label: 'Reviewer' },
     ],
     ctaLabel: 'Open FIXLOOP',
-    ctaHref: '/?view=issues',
+    ctaHref: '/?tab=fixloop',
   },
   build: {
     labelEn: 'Review a Build',
@@ -54,7 +63,7 @@ export const RALLY_TEMPLATE_META: Record<
       { key: 'helper', label: 'Helper' },
     ],
     ctaLabel: 'Open Studios',
-    ctaHref: '/?view=creators',
+    ctaHref: '/?tab=creators',
   },
   watch: {
     labelEn: 'Watch Together',
@@ -66,7 +75,7 @@ export const RALLY_TEMPLATE_META: Record<
       { key: 'editor', label: 'Editor' },
     ],
     ctaLabel: 'Open Creator Studio',
-    ctaHref: '/?view=creators',
+    ctaHref: '/?tab=creators',
   },
   help: {
     labelEn: 'Ask for Help',
@@ -78,7 +87,7 @@ export const RALLY_TEMPLATE_META: Record<
       { key: 'tester', label: 'Tester' },
     ],
     ctaLabel: 'Open Messages',
-    ctaHref: '/?view=messages',
+    ctaHref: '/?tab=messages',
   },
 };
 

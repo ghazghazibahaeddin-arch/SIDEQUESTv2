@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
     }
     if (organizationId) {
       const [existingOrg] = await db.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
-      if (!existingOrg || !(await canUserActInOrg(user.id, existingOrg.id))) {
+      if (!existingOrg || !(await canUserActInOrg(user.id, existingOrg.id, 'manage_servers'))) {
         return NextResponse.json({ error: 'Organization not found or unauthorized' }, { status: 403 });
       }
       const entitlement = await resolveWorkspaceEntitlement({

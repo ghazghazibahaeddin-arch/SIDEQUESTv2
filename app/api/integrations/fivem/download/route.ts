@@ -4,6 +4,7 @@ import { servers } from '@/src/db/schema.ts';
 import { verifyBearerUser } from '@/src/lib/auth.ts';
 import { buildFiveMResourceZip } from '@/src/lib/fivem-resource.ts';
 import { resolveRequestOrigin } from '@/src/lib/oauth.ts';
+import { canManageServerRow } from '@/src/lib/rbac.ts';
 import { eq } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
@@ -44,8 +45,8 @@ export async function GET(req: NextRequest) {
         const caller = await verifyBearerUser(req);
         const isAllowed = Boolean(
           caller &&
-            (caller.id === srv.ownerId ||
-              caller.roles.some((r) => r === 'SIDEQUEST Moderator' || r === 'SIDEQUEST Administrator'))
+            (caller.roles.some((r) => r === 'SIDEQUEST Moderator' || r === 'SIDEQUEST Administrator') ||
+              (await canManageServerRow(caller.id, srv)))
         );
         if (!isAllowed) {
           return NextResponse.json({ error: 'Server not found' }, { status: 404 });

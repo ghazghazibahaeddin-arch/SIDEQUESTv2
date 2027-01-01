@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, Copy, Flag, Share2, Users } from 'lucide-react';
+import { Check, Clock, Copy, Flag, Share2, Users } from 'lucide-react';
 import { copyTextToClipboard } from '@/src/lib/clipboard';
+import { resolveRallyRegistrationPhase, type RallyRegistrationPhase } from '@/src/lib/rally-shared';
 
 interface RallyParticipantDto {
   displayName: string;
@@ -18,6 +19,7 @@ export function RallyBoardClient({
   initialParticipants,
   initialJoinedCount,
   initialWaitlistCount,
+  initialTotalCount,
   initialMe,
 }: {
   token: string;
@@ -31,25 +33,34 @@ export function RallyBoardClient({
     expiresAt: string;
     maxParticipants: number;
     status: string;
+    phase?: RallyRegistrationPhase;
     allowedRoles: string[];
     cta: { label: string; href: string };
   };
   initialParticipants: RallyParticipantDto[];
   initialJoinedCount: number;
   initialWaitlistCount: number;
+  initialTotalCount?: number;
   initialMe: { displayName: string; roleKey: string; status: string } | null;
 }) {
+  const [boardStatus, setBoardStatus] = useState(initialBoard.status);
   const [participants, setParticipants] = useState(initialParticipants);
   const [joinedCount, setJoinedCount] = useState(initialJoinedCount);
   const [waitlistCount, setWaitlistCount] = useState(initialWaitlistCount);
+  const [totalCount, setTotalCount] = useState(
+    initialTotalCount ?? initialJoinedCount + initialWaitlistCount
+  );
   const [me, setMe] = useState(initialMe);
   const [displayName, setDisplayName] = useState(initialMe?.displayName || '');
   const [roleKey, setRoleKey] = useState(initialMe?.roleKey || initialBoard.allowedRoles[0] || 'player');
   const [busy, setBusy] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [reported, setReported] = useState(false);
   const [reportNote, setReportNote] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const userEditedNameRef = useRef(false);
 
   const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
 
@@ -57,35 +68,115 @@ export function RallyBoardClient({
     ([k, v]) => k !== 'template' && (typeof v === 'string' || typeof v === 'number') && String(v).trim().length > 0
   );
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     try {
-      const res = await fetch(`/api/public/rally/${encodeURIComponent(token)}`, { cache: 'no-store' });
+      const res = await fetch(`/api/public/rally/${encodeURIComponent(token)}?limit=50&offset=0`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(json.error || 'Could not refresh board participants.');
         return;
       }
-      setParticipants(json.participants || []);
-      setJoinedCount(json.joinedCount || 0);
-      setWaitlistCount(json.waitlistCount || 0);
-      setMe(json.me || null);
+      if (json.board?.status) {
+        setBoardStatus(String(json.board.status));
+      }
+      const nextParticipants: RallyParticipantDto[] = json.participants || [];
+      const nextJoined = Number(json.joinedCount ?? 0);
+      const nextWaitlist = Number(json.waitlistCount ?? 0);
+      setParticipants(nextParticipants);
+      setJoinedCount(nextJoined);
+      setWaitlistCount(nextWaitlist);
+      setTotalCount(Number(json.totalCount ?? nextJoined + nextWaitlist));
+      const recoveredMe = json.me || null;
+      setMe(recoveredMe);
+      if (recoveredMe && !userEditedNameRef.current) {
+        setDisplayName((prev) => prev || recoveredMe.displayName || '');
+        setRoleKey((prev) => recoveredMe.roleKey || prev);
+      }
     } catch {
       setError('Network error refreshing Rally board.');
     }
+  }, [token]);
+
+  const loadMoreParticipants = async () => {
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const offset = participants.length;
+      const res = await fetch(
+        `/api/public/rally/${encodeURIComponent(token)}?limit=50&offset=${offset}`,
+        { cache: 'no-store', credentials: 'include' }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error || 'Could not load more participants.');
+        return;
+      }
+      const extra: RallyParticipantDto[] = json.participants || [];
+      if (extra.length > 0) {
+        setParticipants((prev) => [...prev, ...extra]);
+      }
+      setJoinedCount(Number(json.joinedCount ?? joinedCount));
+      setWaitlistCount(Number(json.waitlistCount ?? waitlistCount));
+      setTotalCount(Number(json.totalCount ?? totalCount));
+    } catch {
+      setError('Network error loading more participants.');
+    } finally {
+      setLoadingMore(false);
+    }
   };
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void refresh();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [refresh]);
+
+  useEffect(() => {
+    const expiresMs = new Date(initialBoard.expiresAt).getTime();
+    const tick = setInterval(() => setNowMs(Date.now()), 5_000);
+    let boundaryTimeout: ReturnType<typeof setTimeout> | null = null;
+    const msLeft = expiresMs - Date.now();
+    if (msLeft > 0 && msLeft <= 2_147_483_647) {
+      boundaryTimeout = setTimeout(() => setNowMs(Date.now()), msLeft + 50);
+    }
+    return () => {
+      clearInterval(tick);
+      if (boundaryTimeout) clearTimeout(boundaryTimeout);
+    };
+  }, [initialBoard.expiresAt]);
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const livePhase = resolveRallyRegistrationPhase(
+      boardStatus,
+      initialBoard.startsAt,
+      initialBoard.expiresAt,
+      Date.now()
+    );
+    if (livePhase.effectiveStatus !== 'open') {
+      setNowMs(Date.now());
+      setBoardStatus(livePhase.effectiveStatus);
+      setError(`This Rally board is ${livePhase.effectiveStatus} and no longer accepts new participants.`);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/public/rally/${encodeURIComponent(token)}`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'join', displayName, roleKey }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 410) {
+          setBoardStatus('expired');
+        }
         setError(json.error || 'Could not join this Rally.');
         return;
       }
@@ -103,6 +194,7 @@ export function RallyBoardClient({
     try {
       const res = await fetch(`/api/public/rally/${encodeURIComponent(token)}`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'leave' }),
       });
@@ -164,7 +256,24 @@ export function RallyBoardClient({
     }
   };
 
-  const isOpen = initialBoard.status === 'open';
+  const { effectiveStatus, phase, isPreRegistration } = resolveRallyRegistrationPhase(
+    boardStatus,
+    initialBoard.startsAt,
+    initialBoard.expiresAt,
+    nowMs
+  );
+  const isOpen = effectiveStatus === 'open';
+  const formatWithTz = (iso: string) => {
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZoneName: 'short',
+      }).format(new Date(iso));
+    } catch {
+      return new Date(iso).toLocaleString();
+    }
+  };
 
   return (
     <main className="min-h-screen bg-[#0B0F17] text-slate-100 py-10 px-4">
@@ -179,13 +288,30 @@ export function RallyBoardClient({
                 isOpen ? 'text-emerald-400' : 'text-amber-400'
               }`}
             >
-              {initialBoard.status} · {joinedCount}/{initialBoard.maxParticipants} seats
+              {isPreRegistration ? 'pre-registration' : effectiveStatus} · {joinedCount}/{initialBoard.maxParticipants} seats
               {waitlistCount > 0 ? ` · ${waitlistCount} waitlist` : ''}
             </span>
           </div>
           <h1 className="text-xl font-bold text-white break-words">{initialBoard.title}</h1>
           {initialBoard.description && (
             <p className="text-sm text-slate-300 whitespace-pre-wrap break-words">{initialBoard.description}</p>
+          )}
+          {initialBoard.startsAt && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${
+                isPreRegistration
+                  ? 'border-blue-500/40 bg-blue-500/10 text-blue-200'
+                  : 'border-slate-800 bg-[#0B0F17] text-slate-300'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+              <span>
+                Starts <strong>{formatWithTz(initialBoard.startsAt)}</strong>
+                {phase === 'pre_registration'
+                  ? ' — Scheduled session: pre-registration is open before the start time.'
+                  : ''}
+              </span>
+            </div>
           )}
           {contextEntries.length > 0 && (
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-800/80 text-xs">
@@ -282,13 +408,19 @@ export function RallyBoardClient({
                 minLength={2}
                 maxLength={40}
                 value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
+                onChange={(e) => {
+                  userEditedNameRef.current = true;
+                  setDisplayName(e.target.value);
+                }}
                 placeholder="Display name (2–40 chars)"
                 className="rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-slate-100"
               />
               <select
                 value={roleKey}
-                onChange={(e) => setRoleKey(e.target.value)}
+                onChange={(e) => {
+                  userEditedNameRef.current = true;
+                  setRoleKey(e.target.value);
+                }}
                 className="rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-slate-100"
               >
                 {initialBoard.allowedRoles.map((r) => (
@@ -300,7 +432,7 @@ export function RallyBoardClient({
             </div>
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || !isOpen}
               className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium disabled:opacity-50"
             >
               {busy ? 'Saving...' : me ? 'Update Seat' : initialBoard.actionLabel}
@@ -308,28 +440,43 @@ export function RallyBoardClient({
           </form>
         ) : (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
-            This Rally board is {initialBoard.status} and no longer accepts new participants.
+            This Rally board is {effectiveStatus} and no longer accepts new participants.
           </div>
         )}
 
         <div className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-3 text-xs">
           <h3 className="font-semibold text-sm text-white flex items-center gap-2">
             <Users className="w-4 h-4 text-blue-400" />
-            <span>Participants ({participants.length})</span>
+            <span>
+              Participants ({totalCount})
+              {participants.length < totalCount ? ` · showing ${participants.length}` : ''}
+            </span>
           </h3>
           {participants.length === 0 ? (
             <p className="text-slate-400">No one has joined yet.</p>
           ) : (
-            <ul className="divide-y divide-slate-800">
-              {participants.map((p, idx) => (
-                <li key={`${p.displayName}-${idx}`} className="py-2 flex items-center justify-between gap-2">
-                  <span className="font-medium text-slate-100 break-words">{p.displayName}</span>
-                  <span className="font-mono text-[11px] text-slate-400 shrink-0">
-                    {p.roleKey.replace(/_/g, ' ')} · {p.status}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="divide-y divide-slate-800">
+                {participants.map((p, idx) => (
+                  <li key={`${p.displayName}-${p.joinedAt}-${idx}`} className="py-2 flex items-center justify-between gap-2">
+                    <span className="font-medium text-slate-100 break-words">{p.displayName}</span>
+                    <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                      {p.roleKey.replace(/_/g, ' ')} · {p.status}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {participants.length < totalCount && (
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void loadMoreParticipants()}
+                  className="px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-200 disabled:opacity-50"
+                >
+                  {loadingMore ? 'Loading...' : `Load more (${totalCount - participants.length} remaining)`}
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -338,7 +485,7 @@ export function RallyBoardClient({
           <Link href="/rally" className="text-blue-400 hover:underline">
             SIDEQUEST
           </Link>{' '}
-          · Expires {new Date(initialBoard.expiresAt).toLocaleString()}
+          · Expires {formatWithTz(initialBoard.expiresAt)}
         </footer>
       </div>
     </main>

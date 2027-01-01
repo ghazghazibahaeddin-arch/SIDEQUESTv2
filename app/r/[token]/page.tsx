@@ -1,12 +1,17 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne, or, sql } from 'drizzle-orm';
 import { db, isDatabaseConfigured } from '@/src/db/index.ts';
 import { rallyBoards, rallyParticipants } from '@/src/db/schema.ts';
 import {
+  RALLY_GUEST_COOKIE_NAME,
   RALLY_TEMPLATE_META,
   getAllowedRolesFromContext,
+  getRallyGuestCookieName,
+  hashRallyGuestToken,
   hashRallyToken,
+  resolveRallyRegistrationPhase,
   type RallyTemplate,
 } from '@/src/lib/rally.ts';
 import { RallyBoardClient } from '@/src/components/rally/RallyBoardClient';
@@ -18,9 +23,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-function resolveEffectiveRallyStatus(status: string, expiresAt: Date): string {
-  return status === 'open' && expiresAt.getTime() <= Date.now() ? 'expired' : status;
-}
+const INITIAL_PARTICIPANTS_LIMIT = 50;
 
 export default async function PublicRallyBoardPage({
   params,
@@ -51,7 +54,23 @@ export default async function PublicRallyBoardPage({
 
   if (!board) notFound();
 
-  const effectiveStatus = resolveEffectiveRallyStatus(board.status, new Date(board.expiresAt));
+  const { effectiveStatus, phase } = resolveRallyRegistrationPhase(
+    board.status,
+    board.startsAt,
+    board.expiresAt
+  );
+
+  const [countRow] = await db
+    .select({
+      joinedCount: sql<number>`count(*) filter (where ${rallyParticipants.status} = 'joined')::int`,
+      waitlistCount: sql<number>`count(*) filter (where ${rallyParticipants.status} = 'waitlist')::int`,
+    })
+    .from(rallyParticipants)
+    .where(and(eq(rallyParticipants.boardId, board.id), ne(rallyParticipants.status, 'left')));
+
+  const joinedCount = countRow?.joinedCount ?? 0;
+  const waitlistCount = countRow?.waitlistCount ?? 0;
+  const totalParticipants = joinedCount + waitlistCount;
 
   const participants = await db
     .select({
@@ -63,7 +82,36 @@ export default async function PublicRallyBoardPage({
     .from(rallyParticipants)
     .where(and(eq(rallyParticipants.boardId, board.id), ne(rallyParticipants.status, 'left')))
     .orderBy(asc(rallyParticipants.createdAt))
-    .limit(100);
+    .limit(INITIAL_PARTICIPANTS_LIMIT);
+
+  const cookieStore = await cookies();
+  const scopedCookie = cookieStore.get(getRallyGuestCookieName(tokenHash))?.value || '';
+  const legacyCookie = cookieStore.get(RALLY_GUEST_COOKIE_NAME)?.value || '';
+  const guestHashes = Array.from(
+    new Set(
+      [scopedCookie, legacyCookie]
+        .map((c) => (c ? hashRallyGuestToken(c) : null))
+        .filter((h): h is string => Boolean(h))
+    )
+  );
+
+  let initialMe: { displayName: string; roleKey: string; status: string } | null = null;
+  if (guestHashes.length > 0) {
+    const guestCond =
+      guestHashes.length === 1
+        ? eq(rallyParticipants.guestTokenHash, guestHashes[0])
+        : or(...guestHashes.map((h) => eq(rallyParticipants.guestTokenHash, h)))!;
+    const [myRow] = await db
+      .select({
+        displayName: rallyParticipants.displayName,
+        roleKey: rallyParticipants.roleKey,
+        status: rallyParticipants.status,
+      })
+      .from(rallyParticipants)
+      .where(and(eq(rallyParticipants.boardId, board.id), ne(rallyParticipants.status, 'left'), guestCond))
+      .limit(1);
+    if (myRow) initialMe = myRow;
+  }
 
   const template = board.template as RallyTemplate;
   const meta = RALLY_TEMPLATE_META[template];
@@ -82,6 +130,7 @@ export default async function PublicRallyBoardPage({
         expiresAt: board.expiresAt.toISOString(),
         maxParticipants: board.maxParticipants,
         status: effectiveStatus,
+        phase,
         allowedRoles,
         cta: { label: meta.ctaLabel, href: meta.ctaHref },
       }}
@@ -91,9 +140,10 @@ export default async function PublicRallyBoardPage({
         status: p.status,
         joinedAt: p.createdAt.toISOString(),
       }))}
-      initialJoinedCount={participants.filter((p) => p.status === 'joined').length}
-      initialWaitlistCount={participants.filter((p) => p.status === 'waitlist').length}
-      initialMe={null}
+      initialJoinedCount={joinedCount}
+      initialWaitlistCount={waitlistCount}
+      initialTotalCount={totalParticipants}
+      initialMe={initialMe}
     />
   );
 }

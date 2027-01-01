@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Users, Calendar, Ticket, Plus, Hash, ShieldAlert, Settings2, Send, RefreshCw, ExternalLink, Copy, Bot } from 'lucide-react';
 import type { BootstrapPayload, CommunityItem } from '../types/platform';
 import { useAuth } from '../context/AuthContext';
+import { canUserActInOrgClient } from '../lib/org-permissions';
 import { sanitizeHttpUrl } from '../lib/url-safety';
 import { copyTextToClipboard } from '../lib/clipboard';
 
@@ -308,7 +309,16 @@ export function CommunitiesView({
       .filter(
         (s) =>
           currentUser &&
-          (s.ownerId === currentUser.id || (s.organizationId !== null && userOrgIds.has(s.organizationId)))
+          (s.ownerId === currentUser.id ||
+            canUserActInOrgClient(
+              {
+                userId: currentUser.id,
+                organizations: data.organizations,
+                organizationMembers: data.organizationMembers,
+              },
+              s.organizationId,
+              'manage_servers'
+            ))
       )
       .map((s) => s.id)
   );

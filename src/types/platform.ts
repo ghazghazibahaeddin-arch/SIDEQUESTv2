@@ -1035,7 +1035,7 @@ export interface BootstrapPayload {
   clipProjects: ClipProjectItem[];
   userReactions: { id: number; postId: number; type: string }[];
   moderationReports: { id: number; communityId: number | null; targetType: string; targetId: string; reason: string; details: string | null; status: string; resolutionNote: string | null; createdAt: string }[];
-  organizationMembers: { id: number; organizationId: number; userId: number; role: string }[];
+  organizationMembers: { id: number; organizationId: number; userId: number; role: string; permissions?: string[] }[];
   auditLogs: { id: number; action: string; targetType: string; entityId?: string; targetId: string; createdAt: string }[];
   recentEvents: { id: number; eventType: string; entityType: string; entityId: string; createdAt: string }[];
   resourceBenchmarks: ResourceBenchmarkItem[];

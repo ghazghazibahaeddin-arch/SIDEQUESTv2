@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, or, sql } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { classifyDatabaseSetupError, db, isDatabaseConfigured } from '@/src/db/index.ts';
 import { rallyBoards, rallyParticipants, rallyReports } from '@/src/db/schema.ts';
@@ -8,20 +8,36 @@ import { checkEndpointRateLimit, extractClientIp, rateLimitHeaders } from '@/src
 import {
   RALLY_GUEST_COOKIE_NAME,
   RALLY_TEMPLATE_META,
+  clampInt,
   cleanText,
   getAllowedRolesFromContext,
+  getRallyGuestCookieName,
   hashRallyGuestToken,
   hashRallyToken,
+  resolveRallyRegistrationPhase,
   type RallyTemplate,
 } from '@/src/lib/rally.ts';
 import { parseJsonBody } from '@/src/lib/validation.ts';
 
 export const dynamic = 'force-dynamic';
 
-function buildGuestCookieValue(rawToken: string, expiresAt: Date): string {
+function buildGuestCookieValue(cookieName: string, rawToken: string, expiresAt: Date): string {
   const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000));
   const isProd = process.env.NODE_ENV === 'production';
-  return `${RALLY_GUEST_COOKIE_NAME}=${rawToken}; HttpOnly; SameSite=Lax; Path=/api/public/rally; Max-Age=${maxAge}${isProd ? '; Secure' : ''}`;
+  return `${cookieName}=${rawToken}; HttpOnly; SameSite=Lax; Path=/api/public/rally; Max-Age=${maxAge}${isProd ? '; Secure' : ''}`;
+}
+
+function readGuestCookieHashes(req: NextRequest, tokenHash: string): {
+  scopedHash: string | null;
+  legacyHash: string | null;
+  allHashes: string[];
+} {
+  const scopedRaw = req.cookies.get(getRallyGuestCookieName(tokenHash))?.value || '';
+  const legacyRaw = req.cookies.get(RALLY_GUEST_COOKIE_NAME)?.value || '';
+  const scopedHash = scopedRaw ? hashRallyGuestToken(scopedRaw) : null;
+  const legacyHash = legacyRaw ? hashRallyGuestToken(legacyRaw) : null;
+  const allHashes = Array.from(new Set([scopedHash, legacyHash].filter((h): h is string => Boolean(h))));
+  return { scopedHash, legacyHash, allHashes };
 }
 
 export async function GET(
@@ -59,10 +75,26 @@ export async function GET(
       return NextResponse.json({ error: 'Rally board not found' }, { status: 404 });
     }
 
-    const effectiveStatus =
-      board.status === 'open' && new Date(board.expiresAt).getTime() <= Date.now()
-        ? 'expired'
-        : board.status;
+    const { effectiveStatus, phase, isPreRegistration } = resolveRallyRegistrationPhase(
+      board.status,
+      board.startsAt,
+      board.expiresAt
+    );
+
+    const limit = clampInt(req.nextUrl.searchParams.get('limit'), 1, 100, 50);
+    const offset = clampInt(req.nextUrl.searchParams.get('offset'), 0, 100_000, 0);
+
+    const [countRow] = await db
+      .select({
+        joinedCount: sql<number>`count(*) filter (where ${rallyParticipants.status} = 'joined')::int`,
+        waitlistCount: sql<number>`count(*) filter (where ${rallyParticipants.status} = 'waitlist')::int`,
+      })
+      .from(rallyParticipants)
+      .where(and(eq(rallyParticipants.boardId, board.id), ne(rallyParticipants.status, 'left')));
+
+    const joinedCount = countRow?.joinedCount ?? 0;
+    const waitlistCount = countRow?.waitlistCount ?? 0;
+    const totalCount = joinedCount + waitlistCount;
 
     const participants = await db
       .select({
@@ -70,29 +102,44 @@ export async function GET(
         roleKey: rallyParticipants.roleKey,
         status: rallyParticipants.status,
         createdAt: rallyParticipants.createdAt,
-        guestTokenHash: rallyParticipants.guestTokenHash,
-        userId: rallyParticipants.userId,
       })
       .from(rallyParticipants)
       .where(and(eq(rallyParticipants.boardId, board.id), ne(rallyParticipants.status, 'left')))
       .orderBy(asc(rallyParticipants.createdAt))
-      .limit(100);
+      .limit(limit)
+      .offset(offset);
 
-    const rawGuestCookie = req.cookies.get(RALLY_GUEST_COOKIE_NAME)?.value || '';
-    const guestHash = rawGuestCookie ? hashRallyGuestToken(rawGuestCookie) : null;
+    const { allHashes } = readGuestCookieHashes(req, tokenHash);
     const authUser = await verifyBearerUser(req).catch(() => null);
 
-    const myEntry = participants.find(
-      (p) =>
-        (authUser && p.userId === authUser.id) ||
-        (guestHash && p.guestTokenHash === guestHash)
-    );
+    const identityMatchers = [];
+    if (authUser) identityMatchers.push(eq(rallyParticipants.userId, authUser.id));
+    for (const h of allHashes) identityMatchers.push(eq(rallyParticipants.guestTokenHash, h));
+
+    let myEntry: { displayName: string; roleKey: string; status: string } | null = null;
+    if (identityMatchers.length > 0) {
+      const [row] = await db
+        .select({
+          displayName: rallyParticipants.displayName,
+          roleKey: rallyParticipants.roleKey,
+          status: rallyParticipants.status,
+        })
+        .from(rallyParticipants)
+        .where(
+          and(
+            eq(rallyParticipants.boardId, board.id),
+            ne(rallyParticipants.status, 'left'),
+            identityMatchers.length === 1 ? identityMatchers[0] : or(...identityMatchers)!
+          )
+        )
+        .limit(1);
+      if (row) myEntry = row;
+    }
 
     const template = board.template as RallyTemplate;
     const meta = RALLY_TEMPLATE_META[template];
     const allowedRoles = getAllowedRolesFromContext(template, board.context);
 
-    // Explicit safe public DTO — never return board.id, ownerUserId, guestTokenHash, or userId.
     return NextResponse.json({
       board: {
         template: board.template,
@@ -104,6 +151,8 @@ export async function GET(
         expiresAt: board.expiresAt,
         maxParticipants: board.maxParticipants,
         status: effectiveStatus,
+        phase,
+        registrationMode: isPreRegistration ? 'pre_registration' : effectiveStatus === 'open' ? 'live' : 'closed',
         allowedRoles,
         cta: { label: meta.ctaLabel, href: meta.ctaHref },
       },
@@ -113,11 +162,15 @@ export async function GET(
         status: p.status,
         joinedAt: p.createdAt,
       })),
-      joinedCount: participants.filter((p) => p.status === 'joined').length,
-      waitlistCount: participants.filter((p) => p.status === 'waitlist').length,
-      me: myEntry
-        ? { displayName: myEntry.displayName, roleKey: myEntry.roleKey, status: myEntry.status }
-        : null,
+      joinedCount,
+      waitlistCount,
+      totalCount,
+      pagination: {
+        limit,
+        offset,
+        hasMore: offset + participants.length < totalCount,
+      },
+      me: myEntry,
     });
   } catch (err) {
     const setupErr = classifyDatabaseSetupError(err);
@@ -160,8 +213,9 @@ export async function POST(
 
   const action = String(body.action || 'join');
   const authUser = await verifyBearerUser(req).catch(() => null);
-  const existingCookie = req.cookies.get(RALLY_GUEST_COOKIE_NAME)?.value || '';
-  const existingGuestHash = existingCookie ? hashRallyGuestToken(existingCookie) : null;
+  const { scopedHash, allHashes } = readGuestCookieHashes(req, tokenHash);
+  const existingGuestHash = scopedHash || allHashes[0] || null;
+  const scopedCookieName = getRallyGuestCookieName(tokenHash);
 
   if (action === 'report') {
     const reason = cleanText(body.reason, 400) || 'Reported via public Rally page';
@@ -227,9 +281,13 @@ export async function POST(
       }
 
       if (action === 'leave') {
-        if (!authUser && !existingGuestHash) {
+        if (!authUser && allHashes.length === 0) {
           return { error: 'No active participation found', status: 403 as const };
         }
+        const guestLeaveCond =
+          allHashes.length === 1
+            ? eq(rallyParticipants.guestTokenHash, allHashes[0])
+            : or(...allHashes.map((h) => eq(rallyParticipants.guestTokenHash, h)))!;
         const cond = authUser
           ? and(
               eq(rallyParticipants.boardId, board.id),
@@ -238,7 +296,7 @@ export async function POST(
             )
           : and(
               eq(rallyParticipants.boardId, board.id),
-              eq(rallyParticipants.guestTokenHash, existingGuestHash!),
+              guestLeaveCond,
               ne(rallyParticipants.status, 'left')
             );
         const [leftRow] = await tx
@@ -273,7 +331,12 @@ export async function POST(
         return { error: 'Unsupported action', status: 400 as const };
       }
 
-      if (board.status !== 'open' || new Date(board.expiresAt).getTime() <= Date.now()) {
+      const { effectiveStatus, isPreRegistration } = resolveRallyRegistrationPhase(
+        board.status,
+        board.startsAt,
+        board.expiresAt
+      );
+      if (effectiveStatus !== 'open') {
         return { error: 'This Rally board is closed or has expired.', status: 410 as const };
       }
 
@@ -302,14 +365,16 @@ export async function POST(
           )
           .limit(1);
 
-        const [existingByGuest] = existingGuestHash
+        const [existingByGuest] = allHashes.length > 0
           ? await tx
               .select()
               .from(rallyParticipants)
               .where(
                 and(
                   eq(rallyParticipants.boardId, board.id),
-                  eq(rallyParticipants.guestTokenHash, existingGuestHash),
+                  allHashes.length === 1
+                    ? eq(rallyParticipants.guestTokenHash, allHashes[0])
+                    : or(...allHashes.map((h) => eq(rallyParticipants.guestTokenHash, h)))!,
                   ne(rallyParticipants.status, 'left')
                 )
               )
@@ -354,14 +419,16 @@ export async function POST(
             });
           return { ok: true, updated: true, merged: true, participant: merged };
         }
-      } else if (existingGuestHash) {
+      } else if (allHashes.length > 0) {
         const [existing] = await tx
           .select()
           .from(rallyParticipants)
           .where(
             and(
               eq(rallyParticipants.boardId, board.id),
-              eq(rallyParticipants.guestTokenHash, existingGuestHash),
+              allHashes.length === 1
+                ? eq(rallyParticipants.guestTokenHash, allHashes[0])
+                : or(...allHashes.map((h) => eq(rallyParticipants.guestTokenHash, h)))!,
               ne(rallyParticipants.status, 'left')
             )
           )
@@ -376,7 +443,12 @@ export async function POST(
               roleKey: rallyParticipants.roleKey,
               status: rallyParticipants.status,
             });
-          return { ok: true, updated: true, participant: updated };
+          return {
+            ok: true,
+            updated: true,
+            participant: updated,
+            registrationMode: isPreRegistration ? 'pre_registration' : 'live',
+          };
         }
       }
 
@@ -389,7 +461,7 @@ export async function POST(
         joinedCount >= board.maxParticipants ? 'waitlist' : 'joined';
 
       let rawGuestTokenToSet: string | null = null;
-      let guestHashToStore: string | null = existingGuestHash;
+      let guestHashToStore: string | null = scopedHash;
       if (!authUser && !guestHashToStore) {
         rawGuestTokenToSet = randomBytes(32).toString('base64url');
         guestHashToStore = hashRallyGuestToken(rawGuestTokenToSet);
@@ -415,6 +487,7 @@ export async function POST(
         ok: true,
         joined: true,
         participant: inserted,
+        registrationMode: isPreRegistration ? 'pre_registration' : 'live',
         setGuestCookie: rawGuestTokenToSet,
         boardExpiresAt: new Date(board.expiresAt),
       };
@@ -429,13 +502,14 @@ export async function POST(
       joined: 'joined' in txResult ? txResult.joined : false,
       updated: 'updated' in txResult ? txResult.updated : false,
       left: 'left' in txResult ? txResult.left : false,
+      registrationMode: 'registrationMode' in txResult ? txResult.registrationMode : undefined,
       participant: 'participant' in txResult ? txResult.participant : null,
     });
 
     if ('setGuestCookie' in txResult && txResult.setGuestCookie && txResult.boardExpiresAt) {
       res.headers.append(
         'Set-Cookie',
-        buildGuestCookieValue(txResult.setGuestCookie, txResult.boardExpiresAt)
+        buildGuestCookieValue(scopedCookieName, txResult.setGuestCookie, txResult.boardExpiresAt)
       );
     }
     return res;

@@ -44,6 +44,7 @@ import type {
   WorkspaceId,
 } from '../types/platform';
 import { useAuth } from '../context/AuthContext';
+import { canUserActInOrgClient } from '../lib/org-permissions';
 import { BuildStoryKitPanel } from './creators/BuildStoryKitPanel';
 import { BlenderStudioExtras } from './studio/BlenderStudioExtras';
 import { PlatformAdminPanel } from './PlatformAdminPanel';
@@ -2549,7 +2550,19 @@ export function WorkspaceStudioView({
       (c) => c.assetProjectId === asset.id && c.userId === data.currentUser?.id
     );
     if (collab) return collab.role;
-    if (asset.organizationId && userOrgIds.has(asset.organizationId)) return 'admin';
+    if (
+      canUserActInOrgClient(
+        {
+          userId: data.currentUser.id,
+          organizations: data.organizations,
+          organizationMembers: data.organizationMembers,
+        },
+        asset.organizationId,
+        'manage_assets'
+      )
+    ) {
+      return 'admin';
+    }
     return null;
   };
   const canEditAsset = (asset: AssetProjectItem) => {

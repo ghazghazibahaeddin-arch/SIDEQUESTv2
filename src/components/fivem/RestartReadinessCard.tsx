@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, HelpCircle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useAuth } from '@/src/context/AuthContext';
 
@@ -42,28 +42,56 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number | null>(null);
 
+  const abortRef = useRef<AbortController | null>(null);
+  const seqRef = useRef(0);
+
   const loadSnapshots = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++seqRef.current;
+
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch(`/api/integrations/fivem?serverId=${serverId}`);
+      const res = await apiFetch(`/api/integrations/fivem?serverId=${serverId}`, {
+        signal: controller.signal,
+      });
       const json = await res.json().catch(() => ({}));
+      if (controller.signal.aborted || seq !== seqRef.current) return;
       if (!res.ok) {
+        setLatest(null);
+        setPrevious(null);
         setError(json.error || 'Could not load readiness snapshot.');
         return;
       }
-      setLatest(json.latestOpsSnapshot || null);
-      setPrevious(json.previousOpsSnapshot || null);
+      const nextLatest: OpsSnapshotRow | null =
+        json.latestOpsSnapshot && Number(json.latestOpsSnapshot.serverId) === serverId
+          ? json.latestOpsSnapshot
+          : null;
+      const nextPrevious: OpsSnapshotRow | null =
+        json.previousOpsSnapshot && Number(json.previousOpsSnapshot.serverId) === serverId
+          ? json.previousOpsSnapshot
+          : null;
+      setLatest(nextLatest);
+      setPrevious(nextPrevious);
       setNowMs(Date.now());
-    } catch {
+    } catch (err) {
+      if (controller.signal.aborted || seq !== seqRef.current) return;
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       setError('Network error loading readiness status.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && seq === seqRef.current) {
+        setLoading(false);
+      }
     }
   }, [apiFetch, serverId]);
 
   useEffect(() => {
     const t = setTimeout(() => {
+      setLatest(null);
+      setPrevious(null);
+      setError(null);
       void loadSnapshots();
     }, 0);
     const interval = setInterval(() => {
@@ -72,27 +100,32 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
     return () => {
       clearTimeout(t);
       clearInterval(interval);
+      abortRef.current?.abort();
+      seqRef.current += 1;
     };
-  }, [loadSnapshots]);
+  }, [loadSnapshots, serverId]);
+
+  const activeLatest = latest && Number(latest.serverId) === serverId ? latest : null;
+  const activePrevious = previous && Number(previous.serverId) === serverId ? previous : null;
 
   const ageMs =
-    latest && nowMs !== null ? Math.max(0, nowMs - new Date(latest.reportedAt).getTime()) : null;
+    activeLatest && nowMs !== null ? Math.max(0, nowMs - new Date(activeLatest.reportedAt).getTime()) : null;
   const isStale = ageMs !== null && ageMs > STALE_AFTER_MS;
   const ageLabel =
     ageMs === null ? 'unknown age' : ageMs < 60_000 ? `${Math.round(ageMs / 1000)}s ago` : `${Math.round(ageMs / 60_000)}m ago`;
 
   const displayStatus: 'ready' | 'warning' | 'blocked' | 'incomplete' | 'unknown' =
-    !latest || isStale
+    !activeLatest || isStale
       ? 'unknown'
-      : latest.truncated || latest.snapshotValid === false || latest.checks.length === 0
+      : activeLatest.truncated || activeLatest.snapshotValid === false || activeLatest.checks.length === 0
         ? 'incomplete'
-        : latest.status;
+        : activeLatest.status;
 
   // Short diff against previous snapshot
   const diffs: string[] = [];
-  if (latest && previous) {
-    const prevMap = new Map(previous.checks.map((c) => [`${c.kind}:${c.name}`, c]));
-    for (const c of latest.checks) {
+  if (activeLatest && activePrevious) {
+    const prevMap = new Map(activePrevious.checks.map((c) => [`${c.kind}:${c.name}`, c]));
+    for (const c of activeLatest.checks) {
       const p = prevMap.get(`${c.kind}:${c.name}`);
       if (!p) {
         diffs.push(`Added check: ${c.name}`);
@@ -136,7 +169,7 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
         <div className="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-500">{error}</div>
       )}
 
-      {!latest ? (
+      {!activeLatest ? (
         <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] text-slate-500">
           Unknown — run <span className="font-mono text-slate-300">/sqready</span> from the FXServer console (or as an ACE <span className="font-mono">sidequest.ops</span> admin) to record a preflight snapshot. Browser diagnostics cannot write FXServer snapshots.
         </div>
@@ -168,33 +201,33 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
               <span className="text-slate-500 block">{isStale ? 'Last Known Blockers' : 'Blockers'}</span>
               <span className={`font-mono font-semibold ${isStale ? 'text-slate-400' : ''}`}>
-                {isStale ? '—' : latest.blockerCount}
+                {isStale ? '—' : activeLatest.blockerCount}
               </span>
             </div>
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
               <span className="text-slate-500 block">{isStale ? 'Last Known Warnings' : 'Warnings'}</span>
               <span className={`font-mono font-semibold ${isStale ? 'text-slate-400' : ''}`}>
-                {isStale ? '—' : latest.warningCount}
+                {isStale ? '—' : activeLatest.warningCount}
               </span>
             </div>
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800">
               <span className="text-slate-500 block">Freshness / Source</span>
               <span className="font-mono text-[11px]">
-                {ageLabel} · v{latest.sourceVersion || latest.resourceVersion}
+                {ageLabel} · v{activeLatest.sourceVersion || activeLatest.resourceVersion}
               </span>
             </div>
           </div>
 
           {isStale && (
             <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300">
-              Last known snapshot ({new Date(latest.reportedAt).toLocaleString()}, {ageLabel}) is stale and NOT a current readiness verdict.
-              Previous counts: {latest.blockerCount} blocker(s), {latest.warningCount} warning(s). Re-run <span className="font-mono">/sqready</span> on FXServer.
+              Last known snapshot ({new Date(activeLatest.reportedAt).toLocaleString()}, {ageLabel}) is stale and NOT a current readiness verdict.
+              Previous counts: {activeLatest.blockerCount} blocker(s), {activeLatest.warningCount} warning(s). Re-run <span className="font-mono">/sqready</span> on FXServer.
             </div>
           )}
 
-          {!isStale && (latest.truncated || latest.snapshotValid === false) && (
+          {!isStale && (activeLatest.truncated || activeLatest.snapshotValid === false) && (
             <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300">
-              Incomplete snapshot: received {latest.checksReceived ?? latest.checks.length} of {latest.checksExpected ?? latest.checks.length} expected checks. Readiness cannot be marked READY.
+              Incomplete snapshot: received {activeLatest.checksReceived ?? activeLatest.checks.length} of {activeLatest.checksExpected ?? activeLatest.checks.length} expected checks. Readiness cannot be marked READY.
             </div>
           )}
 
@@ -210,7 +243,7 @@ export function RestartReadinessCard({ serverId }: { serverId: number }) {
           )}
 
           <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 max-h-48 overflow-y-auto">
-            {latest.checks.map((c, idx) => (
+            {activeLatest.checks.map((c, idx) => (
               <div key={`${c.kind}-${c.name}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-2">
                 <span className="font-mono truncate">
                   {c.name}{' '}

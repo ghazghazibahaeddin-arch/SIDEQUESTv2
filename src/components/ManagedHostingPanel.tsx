@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type { BootstrapPayload, NavSection } from '../types/platform';
 import { useAuth } from '../context/AuthContext';
+import { canUserActInOrgClient } from '../lib/org-permissions';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { sanitizeHttpUrl } from '../lib/url-safety';
 
@@ -55,11 +56,16 @@ export function ManagedHostingPanel({
       )
     : [];
   const userOrgIds = new Set(userOrgs.map((o) => o.id));
+  const rbacCtx = {
+    userId: currentUser?.id,
+    organizations: data.organizations,
+    organizationMembers: data.organizationMembers,
+  };
   const managedServers = currentUser
     ? data.servers.filter(
         (s) =>
           s.ownerId === currentUser.id ||
-          (s.organizationId ? userOrgIds.has(s.organizationId) : false)
+          canUserActInOrgClient(rbacCtx, s.organizationId, 'manage_servers')
       )
     : [];
 
@@ -67,7 +73,7 @@ export function ManagedHostingPanel({
     Boolean(
       currentUser &&
         (mc.ownerId === currentUser.id ||
-          (mc.providerOrgId ? userOrgIds.has(mc.providerOrgId) : false))
+          canUserActInOrgClient(rbacCtx, mc.providerOrgId, 'manage_clients'))
     );
 
   const clientPortalTenants = currentUser
@@ -1304,7 +1310,10 @@ export function ManagedHostingPanel({
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {providerOrgs.map((org) => {
-                  const canEditOrg = userOrgIds.has(org.id) || org.ownerId === currentUser?.id;
+                  const canEditOrg =
+                    Boolean(currentUser) &&
+                    (org.ownerId === currentUser?.id ||
+                      canUserActInOrgClient(rbacCtx, org.id, 'manage_org'));
                   const caps = org.hostingCapabilities;
                   const isEditing = editingOrgId === org.id;
                   return (
@@ -1410,7 +1419,8 @@ export function ManagedHostingPanel({
                 {plans.map((p) => {
                   const canToggle =
                     Boolean(currentUser) &&
-                    (p.ownerId === currentUser?.id || (p.providerOrgId ? userOrgIds.has(p.providerOrgId) : false));
+                    (p.ownerId === currentUser?.id ||
+                      canUserActInOrgClient(rbacCtx, p.providerOrgId, 'manage_plans'));
                   return (
                     <div
                       key={p.id}

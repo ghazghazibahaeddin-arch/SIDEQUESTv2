@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ORG_TEAM_ROLES, type BootstrapPayload, type NavSection, type ServerItem } from '../types/platform';
 import { useAuth } from '../context/AuthContext';
+import { canUserActInOrgClient } from '../lib/org-permissions';
 import { safeReadJson } from '../lib/safe-json';
 import { buildServerResourceComparisonRows } from '../lib/analytics';
 import { auditServerCfg, type ServerCfgAuditResult } from '../lib/fivem-parser';
@@ -454,13 +455,14 @@ export function ServersView({
   const canManageOrg = (orgId: number) => {
     if (!currentUser) return false;
     if (isGlobalMod) return true;
-    const org = data.organizations.find((o) => o.id === orgId);
-    if (org?.ownerId === currentUser.id) return true;
-    return data.organizationMembers.some(
-      (m) =>
-        m.organizationId === orgId &&
-        m.userId === currentUser.id &&
-        ['Server Owner', 'Server Administrator', 'Enterprise Organization Owner'].includes(m.role)
+    return canUserActInOrgClient(
+      {
+        userId: currentUser.id,
+        organizations: data.organizations,
+        organizationMembers: data.organizationMembers,
+      },
+      orgId,
+      'manage_team'
     );
   };
   const manageableOrgs = data.organizations.filter((o) => canManageOrg(o.id));
@@ -476,7 +478,15 @@ export function ServersView({
     currentUser &&
       activeServer &&
       (isActiveServerOwner ||
-        (activeServer.organizationId !== null && userOrgIds.has(activeServer.organizationId)))
+        canUserActInOrgClient(
+          {
+            userId: currentUser.id,
+            organizations: data.organizations,
+            organizationMembers: data.organizationMembers,
+          },
+          activeServer.organizationId,
+          'manage_servers'
+        ))
   );
   const serverRegs = activeServer
     ? data.serverResources.filter((r) => r.serverId === activeServer.id)
@@ -1957,7 +1967,7 @@ export function ServersView({
               </div>
 
               <div className="grid grid-cols-1 gap-4">
-                <RestartReadinessCard serverId={activeServer.id} />
+                <RestartReadinessCard key={activeServer.id} serverId={activeServer.id} />
                 <SquadPassCreatorCard
                   serverId={activeServer.id}
                   serverName={activeServer.name}

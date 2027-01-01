@@ -7,6 +7,7 @@ import {
   sanitizeAssetFilename,
 } from '@/src/lib/asset-storage.ts';
 import { authenticateBlenderOrWebUser } from '@/src/lib/blender-auth.ts';
+import { canPublishBuildStory } from '@/src/lib/build-story.ts';
 import { canViewAssetProject } from '@/src/lib/rbac.ts';
 import { eq, sql } from 'drizzle-orm';
 
@@ -39,23 +40,25 @@ export async function GET(
       return NextResponse.json({ error: 'Asset version not found' }, { status: 404 });
     }
 
-    const isPublicApproved = ver.visibility === 'public' && ver.publishApproved;
+    const [proj] = await db
+      .select()
+      .from(assetProjects)
+      .where(eq(assetProjects.id, ver.assetProjectId))
+      .limit(1);
+
+    if (!proj) {
+      return NextResponse.json({ error: 'Parent asset project not found' }, { status: 404 });
+    }
+
+    const isPublicApproved = canPublishBuildStory(proj, ver);
     if (!isPublicApproved) {
       const auth = await authenticateBlenderOrWebUser(req);
       if (!auth) {
         return NextResponse.json({ error: 'Unauthorized to download private asset version' }, { status: 403 });
       }
-      let authorized = auth.user.id === ver.uploadedByUserId;
-      if (!authorized) {
-        const [proj] = await db
-          .select()
-          .from(assetProjects)
-          .where(eq(assetProjects.id, ver.assetProjectId))
-          .limit(1);
-        if (proj) {
-          authorized = await canViewAssetProject(auth.user.id, proj, auth.user.roles);
-        }
-      }
+      const authorized =
+        auth.user.id === ver.uploadedByUserId ||
+        (await canViewAssetProject(auth.user.id, proj, auth.user.roles));
       if (!authorized) {
         return NextResponse.json({ error: 'Unauthorized to download private asset version' }, { status: 403 });
       }
